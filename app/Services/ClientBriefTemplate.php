@@ -15,6 +15,118 @@ class ClientBriefTemplate
     }
 
     /**
+     * Progressive client brief stages (DED & RAB use compiled data from stages 1-3).
+     *
+     * @return array<string, array{key: string, step: int, label: string, short_label: string, description: string}>
+     */
+    public static function stages(): array
+    {
+        return [
+            'survey' => [
+                'key' => 'survey',
+                'step' => 1,
+                'label' => 'Tahap 1 — Form Survey & Data Eksisting',
+                'short_label' => '1. Survey & Eksisting',
+                'description' => 'Data klien, kondisi lahan, arah hadap, estimasi budget, dan foto lokasi eksisting.',
+            ],
+            'conceptual' => [
+                'key' => 'conceptual',
+                'step' => 2,
+                'label' => 'Tahap 2 — Form Brief Konseptual',
+                'short_label' => '2. Tahap Konseptual',
+                'description' => 'Data penghuni/aktivitas, kebutuhan ruang per lantai, prioritas, dan referensi gaya desain.',
+            ],
+            'development' => [
+                'key' => 'development',
+                'step' => 3,
+                'label' => 'Tahap 3 — Form Brief Pengembangan',
+                'short_label' => '3. Tahap Pengembangan',
+                'description' => 'Preferensi material, warna, detail fasad, sanitair, MEP & furniture sebelum DED & RAB.',
+            ],
+        ];
+    }
+
+    /**
+     * Return official Client Brief fields matching building type and workflow stage.
+     *
+     * @return array<int, array{key: string, section: string, label: string, type: string, required: bool, options?: array<int, string>, help?: string}>
+     */
+    public static function forBuildingTypeAndStage(?string $buildingType, string $stageKey = 'survey'): array
+    {
+        return match ($stageKey) {
+            'conceptual' => self::conceptualFields($buildingType),
+            'development' => self::developmentFields($buildingType),
+            default => self::forBuildingType($buildingType),
+        };
+    }
+
+    /**
+     * Stage 2 (Konseptual): Penghuni/aktivitas, kebutuhan ruang, prioritas, dan gaya desain.
+     *
+     * @return array<int, array{key: string, section: string, label: string, type: string, required: bool, options?: array<int, string>, help?: string}>
+     */
+    public static function conceptualFields(?string $buildingType = null): array
+    {
+        if ($buildingType === 'komersial') {
+            return [
+                ['key' => 'konsep_bisnis', 'section' => 'Konsep & Target Pasar', 'label' => 'Konsep Usaha & Karakter Brand yang Diinginkan', 'type' => 'textarea', 'required' => true],
+                ['key' => 'kapasitas_pengunjung', 'section' => 'Konsep & Target Pasar', 'label' => 'Target Kapasitas Pengunjung / Pengguna (orang)', 'type' => 'number', 'required' => false],
+                ['key' => 'jam_operasional', 'section' => 'Konsep & Target Pasar', 'label' => 'Jam Operasional & Alur Aktivitas Harian', 'type' => 'textarea', 'required' => false],
+                ['key' => 'kebutuhan_ruang_lantai', 'section' => 'Kebutuhan Ruang per Lantai', 'label' => 'Daftar Kebutuhan Ruang Utama & Penunjang per Lantai', 'type' => 'textarea', 'required' => true, 'help' => 'Contoh: Lt 1: Area Kasir, Dine-in 40 seat, Kitchen, Toilet. Lt 2: VIP Room, Musholla, Gudang.'],
+                ['key' => 'kebutuhan_parkir', 'section' => 'Kebutuhan Ruang per Lantai', 'label' => 'Kebutuhan Parkir (Mobil / Motor)', 'type' => 'text', 'required' => false],
+                ['key' => 'gaya_desain', 'section' => 'Gaya Desain & Referensi', 'label' => 'Gaya Arsitektur / Suasana yang Diinginkan', 'type' => 'multiselect', 'required' => false, 'options' => ['Modern Minimalis', 'Tropis Kontemporer', 'Industrial', 'Japandi', 'Scandinavian', 'Klasik Modern']],
+                ['key' => 'referensi_visual', 'section' => 'Gaya Desain & Referensi', 'label' => 'Upload Referensi Desain / Moodboard (Pinterest / IG)', 'type' => 'files', 'required' => false],
+                ['key' => 'catatan_konseptual', 'section' => 'Catatan Tambahan', 'label' => 'Hal yang Wajib Ada / Harus Dihindari pada Denah', 'type' => 'textarea', 'required' => false],
+            ];
+        }
+
+        if ($buildingType === 'interior') {
+            return [
+                ['key' => 'ruangan_didesain', 'section' => 'Lingkup Ruangan Interior', 'label' => 'Daftar Ruangan yang Akan Didesain Interiornya', 'type' => 'textarea', 'required' => true, 'help' => 'Contoh: Ruang Tamu, Ruang Keluarga + Backdrop TV, Kitchen Set, Master Bedroom.'],
+                ['key' => 'aktivitas_penghuni', 'section' => 'Aktivitas & Kebiasaan', 'label' => 'Aktivitas Harian Pengguna Ruangan', 'type' => 'textarea', 'required' => true],
+                ['key' => 'furniture_eksisting', 'section' => 'Aktivitas & Kebiasaan', 'label' => 'Furniture Eksisting yang Tetap Dipakai (jika ada)', 'type' => 'textarea', 'required' => false],
+                ['key' => 'gaya_desain', 'section' => 'Gaya Interior & Suasana', 'label' => 'Gaya Interior yang Disukai', 'type' => 'multiselect', 'required' => false, 'options' => ['Modern Minimalis', 'Japandi', 'Scandinavian', 'Klasik Modern', 'Industrial', 'Tropis Kontemporer']],
+                ['key' => 'suasana_ruang', 'section' => 'Gaya Interior & Suasana', 'label' => 'Nuansa Ruang yang Diharapkan', 'type' => 'multiselect', 'required' => false, 'options' => ['Hangat & Cozy', 'Terang & Lega', 'Mewah & Elegan', 'Simpel & Fungsional', 'Natural / Kayu']],
+                ['key' => 'referensi_visual', 'section' => 'Gaya Interior & Suasana', 'label' => 'Upload Referensi Interior / Moodboard', 'type' => 'files', 'required' => false],
+            ];
+        }
+
+        return [
+            ['key' => 'jumlah_penghuni', 'section' => 'Data Penghuni & Aktivitas', 'label' => 'Jumlah Penghuni & Profil Singkat (Usia / Aktivitas)', 'type' => 'textarea', 'required' => true, 'help' => 'Contoh: Ayah (40 th, WFH), Ibu (37 th, memasak), 2 Anak (10 & 6 th).'],
+            ['key' => 'penghuni_khusus', 'section' => 'Data Penghuni & Aktivitas', 'label' => 'Kebutuhan Penghuni Khusus', 'type' => 'multiselect', 'required' => false, 'options' => ['Anak kecil', 'Lansia', 'Difabel', 'ART', 'Sopir', 'Hewan Peliharaan']],
+            ['key' => 'kebutuhan_ruang_lt1', 'section' => 'Kebutuhan Ruang per Lantai', 'label' => 'Kebutuhan Ruang Lantai 1', 'type' => 'textarea', 'required' => true, 'help' => 'Contoh: Carport 2 mobil, Ruang Tamu, 1 Kamar Tidur Tamu/Lansia, Dapur Bersih & Kotor, Taman Belakang.'],
+            ['key' => 'kebutuhan_ruang_lt2', 'section' => 'Kebutuhan Ruang per Lantai', 'label' => 'Kebutuhan Ruang Lantai 2 / Lantai Atas (jika bertingkat)', 'type' => 'textarea', 'required' => false, 'help' => 'Contoh: Master Bedroom + WIC, 2 Kamar Anak, Ruang Keluarga, Area Cuci Jemur, Balkon.'],
+            ['key' => 'jumlah_kendaraan', 'section' => 'Kebutuhan Ruang per Lantai', 'label' => 'Jumlah Kendaraan (Mobil & Motor)', 'type' => 'text', 'required' => false],
+            ['key' => 'prioritas_utama', 'section' => 'Prioritas & Gaya Desain', 'label' => 'Prioritas Utama Desain', 'type' => 'multiselect', 'required' => true, 'options' => ['Sirkulasi & Pencahayaan Alami', 'Estetika Fasad', 'Efisiensi Budget', 'Privasi Ruang', 'Banyak Storage', 'Ramah Anak / Lansia']],
+            ['key' => 'gaya_desain', 'section' => 'Prioritas & Gaya Desain', 'label' => 'Gaya Arsitektur yang Disukai', 'type' => 'multiselect', 'required' => false, 'options' => ['Modern Minimalis', 'Tropis Kontemporer', 'Japandi', 'Scandinavian', 'Industrial', 'Klasik Modern']],
+            ['key' => 'referensi_visual', 'section' => 'Prioritas & Gaya Desain', 'label' => 'Upload Gambar Referensi Denah / Fasad / Suasana', 'type' => 'files', 'required' => false],
+            ['key' => 'catatan_konseptual', 'section' => 'Catatan Tambahan', 'label' => 'Permintaan Khusus atau Hal yang Harus Dihindari', 'type' => 'textarea', 'required' => false],
+        ];
+    }
+
+    /**
+     * Stage 3 (Pengembangan): Material, warna, fasad, MEP, sanitair & interior sebelum DED & RAB.
+     *
+     * @return array<int, array{key: string, section: string, label: string, type: string, required: bool, options?: array<int, string>, help?: string}>
+     */
+    public static function developmentFields(?string $buildingType = null): array
+    {
+        return [
+            ['key' => 'palet_warna', 'section' => 'Material & Palet Warna', 'label' => 'Palet Warna Dominan (Eksterior & Interior)', 'type' => 'text', 'required' => true, 'help' => 'Contoh: Putih hangat, abu muda, aksen kayu natural & hitam doff.'],
+            ['key' => 'material_lantai', 'section' => 'Material & Palet Warna', 'label' => 'Preferensi Material Lantai', 'type' => 'multiselect', 'required' => false, 'options' => ['Granit Tile 60x60 / 80x80', 'Keramik', 'Vinyl / SPC Motif Kayu', 'Parket Kayu', 'Batu Alam (Outdoor)', 'Semen Ekspos / Acian']],
+            ['key' => 'material_kusen', 'section' => 'Material & Palet Warna', 'label' => 'Preferensi Kusen Pintu & Jendela', 'type' => 'select', 'required' => false, 'options' => ['Aluminium (Hitam/Putih/Coklat)', 'UPVC', 'Kayu Solid (Kamper/Jati)', 'Kombinasi Kayu & Aluminium']],
+            ['key' => 'material_atap', 'section' => 'Material & Palet Warna', 'label' => 'Preferensi Penutup Atap & Plafon', 'type' => 'text', 'required' => false, 'help' => 'Contoh: Genteng beton flat / bitumen / dak beton, plafon gypsum rata atau aksen PVC kayu.'],
+            ['key' => 'detail_fasad', 'section' => 'Fasad & Eksterior', 'label' => 'Aksen Fasad yang Diinginkan', 'type' => 'multiselect', 'required' => false, 'options' => ['Kisi-kisi Kayu / Conwood', 'Batu Alam / Travertine', 'Roster / Secondary Skin', 'Kaca Lebar', 'Pagar Minimalis + Kanopi']],
+            ['key' => 'spesifikasi_sanitair', 'section' => 'Sanitair & MEP (Listrik / Air)', 'label' => 'Preferensi Kelas Sanitair & Kamar Mandi', 'type' => 'select', 'required' => false, 'options' => ['Standar (TOTO / American Standard Eco)', 'Menengah (TOTO / Kohler)', 'Premium (Grohe / Hansgrohe)', 'Sesuaikan Rekomendasi Tim RIM']],
+            ['key' => 'kebutuhan_mep', 'section' => 'Sanitair & MEP (Listrik / Air)', 'label' => 'Kebutuhan MEP & Smart Home', 'type' => 'multiselect', 'required' => false, 'options' => ['Water Heater (Listrik/Solar)', 'Titik AC di Semua Kamar', 'Smart Door Lock', 'CCTV', 'Tandon Atas + Pompa Booster', 'Sumur Bor / PDAM', 'Panel Surya']],
+            ['key' => 'daya_listrik', 'section' => 'Sanitair & MEP (Listrik / Air)', 'label' => 'Rencana Daya Listrik (VA)', 'type' => 'select', 'required' => false, 'options' => ['2.200 VA', '3.500 VA', '4.400 VA', '5.500 VA', '> 5.500 VA / 3 Phase']],
+            ['key' => 'kebutuhan_furniture', 'section' => 'Interior & Furniture Built-in', 'label' => 'Kebutuhan Built-in Furniture (untuk acuan 3D & RAB)', 'type' => 'multiselect', 'required' => false, 'options' => ['Kitchen Set', 'Backdrop TV', 'Wardrobe / Lemari Tanam', 'Meja Kerja / Belajar', 'Kabinet Bawah Tangga', 'Belum Perlu Built-in']],
+            ['key' => 'referensi_material', 'section' => 'Referensi & Konfirmasi Akhir', 'label' => 'Upload Contoh Material / Fasad / Lampu yang Disukai (Opsional)', 'type' => 'files', 'required' => false],
+            ['key' => 'catatan_ded_rab', 'section' => 'Referensi & Konfirmasi Akhir', 'label' => 'Catatan Penting untuk Tahap DED & RAB (Merk Khusus / Batas Budget Material)', 'type' => 'textarea', 'required' => false],
+        ];
+    }
+
+    /**
      * Official template labels for each building type.
      *
      * @return array<string, string>

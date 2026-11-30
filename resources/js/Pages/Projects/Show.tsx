@@ -193,6 +193,7 @@ interface Props extends PageProps {
     packages?: PackageOption[];
     addons?: AddonOption[];
     clientBrief: ProjectBriefData;
+    clientBriefs?: ProjectBriefData[];
 }
 
 const statusOptions: { value: ProjectDetailData['status']; label: string }[] = [
@@ -250,6 +251,7 @@ export default function ProjectShow({
     packages = [],
     addons = [],
     clientBrief,
+    clientBriefs,
 }: Props) {
     const isAdmin = auth.user.role === 'super_admin' || auth.user.role === 'admin';
     const initialRole = isAdmin ? 'admin' : 'karyawan';
@@ -2187,6 +2189,7 @@ export default function ProjectShow({
                         clientPhone={project.client_phone}
                         isOwnerOrLead={isOwnerOrLead}
                         brief={clientBrief}
+                        briefs={clientBriefs}
                     />
                 )}
             </div>

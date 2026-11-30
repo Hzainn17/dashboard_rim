@@ -529,14 +529,20 @@ class ProjectController extends Controller
             'packages' => ProjectPackageService::packages(),
             'addons' => ProjectPackageService::addons(),
             'clientBrief' => (function () use ($project): array {
-                $brief = ProjectClientBrief::forProject($project);
+                $brief = ProjectClientBrief::forProject($project, 'survey');
+                $stageMeta = ClientBriefTemplate::stages()['survey'];
 
                 return [
+                    'stage_key' => 'survey',
+                    'stage_label' => $stageMeta['label'],
+                    'stage_short_label' => $stageMeta['short_label'],
+                    'stage_description' => $stageMeta['description'],
                     'status' => $brief->status,
                     'building_type' => $project->resolvedBuildingType(),
                     'template_title' => ClientBriefTemplate::templateLabels()[$project->resolvedBuildingType()] ?? 'Formulir Informasi Klien',
                     'public_url' => route('brief.show', $brief->token),
-                    'print_url' => route('projects.brief.print', $project->id),
+                    'print_url' => route('projects.brief.print', ['project' => $project->id, 'stage' => 'survey']),
+                    'print_all_url' => route('projects.brief.print', ['project' => $project->id, 'stage' => 'all']),
                     'compass_options' => ClientBriefTemplate::compassOptions(),
                     'fields' => $brief->fields ?? [],
                     'responses' => (object) ($brief->responses ?? []),
@@ -544,6 +550,46 @@ class ProjectController extends Controller
                     'submitted_at' => $brief->submitted_at?->translatedFormat('d M Y, H:i'),
                     'field_types' => ClientBriefTemplate::fieldTypes(),
                 ];
+            })(),
+            'clientBriefs' => (function () use ($project): array {
+                $stagesMeta = ClientBriefTemplate::stages();
+                $allBriefs = ProjectClientBrief::allStagesForProject($project);
+                $buildingType = $project->resolvedBuildingType();
+                $templateLabels = ClientBriefTemplate::templateLabels();
+                $fieldTypes = ClientBriefTemplate::fieldTypes();
+                $compassOptions = ClientBriefTemplate::compassOptions();
+
+                return collect($allBriefs)->map(function (ProjectClientBrief $b, string $sKey) use (
+                    $project,
+                    $stagesMeta,
+                    $buildingType,
+                    $templateLabels,
+                    $fieldTypes,
+                    $compassOptions
+                ): array {
+                    $meta = $stagesMeta[$sKey];
+
+                    return [
+                        'stage_key' => $sKey,
+                        'stage_label' => $meta['label'],
+                        'stage_short_label' => $meta['short_label'],
+                        'stage_description' => $meta['description'],
+                        'status' => $b->status,
+                        'building_type' => $buildingType,
+                        'template_title' => $sKey === 'survey'
+                            ? ($templateLabels[$buildingType] ?? 'Formulir Informasi Klien')
+                            : $meta['label'],
+                        'public_url' => route('brief.show', $b->token),
+                        'print_url' => route('projects.brief.print', ['project' => $project->id, 'stage' => $sKey]),
+                        'print_all_url' => route('projects.brief.print', ['project' => $project->id, 'stage' => 'all']),
+                        'compass_options' => $compassOptions,
+                        'fields' => $b->fields ?? [],
+                        'responses' => (object) ($b->responses ?? []),
+                        'sent_at' => $b->sent_at?->translatedFormat('d M Y, H:i'),
+                        'submitted_at' => $b->submitted_at?->translatedFormat('d M Y, H:i'),
+                        'field_types' => $fieldTypes,
+                    ];
+                })->values()->all();
             })(),
         ]);
     }

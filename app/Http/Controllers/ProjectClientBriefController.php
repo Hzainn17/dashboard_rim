@@ -53,9 +53,10 @@ class ProjectClientBriefController extends Controller
             'help' => $field['help'] ?? null,
         ], fn ($value) => $value !== null))->values()->all();
 
-        ProjectClientBrief::forProject($project)->update(['fields' => $fields]);
+        $stageKey = $this->resolveStageKey($request);
+        ProjectClientBrief::forProject($project, $stageKey)->update(['fields' => $fields]);
 
-        return redirect()->back()->with('success', 'Form data klien berhasil disimpan.');
+        return redirect()->back()->with('success', 'Pertanyaan formulir berhasil disimpan.');
     }
 
     /**
@@ -65,20 +66,24 @@ class ProjectClientBriefController extends Controller
     {
         $this->authorizeManage($request, $project);
 
-        $brief = ProjectClientBrief::forProject($project);
+        $stageKey = $this->resolveStageKey($request);
+        $stageMeta = ClientBriefTemplate::stages()[$stageKey] ?? null;
+        $brief = ProjectClientBrief::forProject($project, $stageKey);
         $brief->update([
             'status' => $brief->status === 'submitted' ? 'submitted' : 'sent',
             'sent_at' => now(),
         ]);
 
+        $stageLabel = $stageMeta['short_label'] ?? 'Data Klien';
+
         ActivityLog::record(
             action: 'project.brief_sent',
-            description: "{$request->user()->name} mengirim form data eksisting ke klien {$project->client_name}",
+            description: "{$request->user()->name} mengirim form {$stageLabel} ke klien {$project->client_name}",
             reference: $project,
             user: $request->user(),
         );
 
-        return redirect()->back()->with('success', 'Form ditandai sudah dikirim ke klien.');
+        return redirect()->back()->with('success', "Form {$stageLabel} ditandai sudah dikirim ke klien.");
     }
 
     /**
@@ -88,7 +93,8 @@ class ProjectClientBriefController extends Controller
     {
         $this->authorizeManage($request, $project);
 
-        ProjectClientBrief::forProject($project)->update(['token' => Str::random(40)]);
+        $stageKey = $this->resolveStageKey($request);
+        ProjectClientBrief::forProject($project, $stageKey)->update(['token' => Str::random(40)]);
 
         return redirect()->back()->with('success', 'Link form baru berhasil dibuat. Link lama tidak berlaku lagi.');
     }
@@ -105,10 +111,11 @@ class ProjectClientBriefController extends Controller
         ]);
 
         $templateType = $validated['building_type'];
+        $stageKey = $this->resolveStageKey($request);
 
         $project->update(['building_type' => $templateType]);
-        ProjectClientBrief::forProject($project)->update([
-            'fields' => ClientBriefTemplate::forBuildingType($templateType),
+        ProjectClientBrief::forProject($project, $stageKey)->update([
+            'fields' => ClientBriefTemplate::forBuildingTypeAndStage($templateType, $stageKey),
         ]);
 
         $label = Project::BUILDING_TYPES[$templateType] ?? $templateType;
@@ -124,17 +131,18 @@ class ProjectClientBriefController extends Controller
     {
         $this->authorizeManage($request, $project);
 
-        $brief = ProjectClientBrief::forProject($project);
+        $stageKey = $this->resolveStageKey($request);
+        $brief = ProjectClientBrief::forProject($project, $stageKey);
         $this->saveBriefResponses($request, $brief, false);
 
         ActivityLog::record(
             action: 'project.brief_updated',
-            description: "{$request->user()->name} mengisi/memperbarui data eksisting proyek {$project->name}",
+            description: "{$request->user()->name} mengisi/memperbarui data form klien proyek {$project->name}",
             reference: $project,
             user: $request->user(),
         );
 
-        return redirect()->back()->with('success', 'Data eksisting / hasil survey berhasil disimpan.');
+        return redirect()->back()->with('success', 'Data jawaban klien berhasil disimpan.');
     }
 
     /**
@@ -146,23 +154,58 @@ class ProjectClientBriefController extends Controller
             abort(403);
         }
 
-        $brief = ProjectClientBrief::forProject($project);
+        $stageParam = (string) $request->query('stage', 'survey');
         $office = OfficeSetting::current();
         $buildingType = $project->resolvedBuildingType();
         $templateLabels = ClientBriefTemplate::templateLabels();
-        $hasResponses = ! empty(array_filter((array) ($brief->responses ?? []), fn ($v) => $v !== null && $v !== '' && $v !== []));
-        $mode = $request->query('mode', $hasResponses ? 'filled' : 'blank');
-        if (! in_array($mode, ['blank', 'filled'], true)) {
-            $mode = 'blank';
-        }
+        $stagesMeta = ClientBriefTemplate::stages();
 
-        $sections = [];
-        foreach (($brief->fields ?? []) as $field) {
-            $sec = $field['section'] ?? 'Umum';
-            if (! isset($sections[$sec])) {
-                $sections[$sec] = [];
+        if ($stageParam === 'all') {
+            $allBriefs = ProjectClientBrief::allStagesForProject($project);
+            $brief = $allBriefs['survey'];
+            $sections = [];
+            $combinedResponses = [];
+
+            foreach ($allBriefs as $sKey => $stageBrief) {
+                $sTitle = $stagesMeta[$sKey]['label'] ?? strtoupper($sKey);
+                foreach (($stageBrief->fields ?? []) as $field) {
+                    $prefixedKey = "{$sKey}__{$field['key']}";
+                    $sec = "{$sTitle} — ".($field['section'] ?? 'Umum');
+                    $sections[$sec][] = [...$field, 'key' => $prefixedKey];
+                    if (array_key_exists($field['key'], (array) ($stageBrief->responses ?? []))) {
+                        $combinedResponses[$prefixedKey] = $stageBrief->responses[$field['key']];
+                    }
+                }
             }
-            $sections[$sec][] = $field;
+
+            $hasResponses = ! empty(array_filter($combinedResponses, fn ($v) => $v !== null && $v !== '' && $v !== []));
+            $mode = $request->query('mode', $hasResponses ? 'filled' : 'blank');
+            if (! in_array($mode, ['blank', 'filled'], true)) {
+                $mode = 'blank';
+            }
+            $responses = $mode === 'filled' ? $combinedResponses : [];
+            $templateTitle = 'Rangkuman Lengkap Brief Klien (Tahap 1–3)';
+        } else {
+            $stageKey = array_key_exists($stageParam, $stagesMeta) ? $stageParam : 'survey';
+            $brief = ProjectClientBrief::forProject($project, $stageKey);
+            $hasResponses = ! empty(array_filter((array) ($brief->responses ?? []), fn ($v) => $v !== null && $v !== '' && $v !== []));
+            $mode = $request->query('mode', $hasResponses ? 'filled' : 'blank');
+            if (! in_array($mode, ['blank', 'filled'], true)) {
+                $mode = 'blank';
+            }
+
+            $sections = [];
+            foreach (($brief->fields ?? []) as $field) {
+                $sec = $field['section'] ?? 'Umum';
+                if (! isset($sections[$sec])) {
+                    $sections[$sec] = [];
+                }
+                $sections[$sec][] = $field;
+            }
+            $responses = $mode === 'filled' ? ($brief->responses ?? []) : [];
+            $templateTitle = $stageKey === 'survey'
+                ? ($templateLabels[$buildingType] ?? 'Formulir Informasi Klien')
+                : ($stagesMeta[$stageKey]['label'] ?? 'Formulir Informasi Klien');
         }
 
         $logoRel = $office->company_logo_url ?: '/rim-projects-logo.png';
@@ -176,9 +219,9 @@ class ProjectClientBriefController extends Controller
             'brief' => $brief,
             'office' => $office,
             'buildingType' => $buildingType,
-            'templateTitle' => $templateLabels[$buildingType] ?? 'Formulir Informasi Klien',
+            'templateTitle' => $templateTitle,
             'sections' => $sections,
-            'responses' => $mode === 'filled' ? ($brief->responses ?? []) : [],
+            'responses' => $responses,
             'mode' => $mode,
             'hasResponses' => $hasResponses,
             'isInterior' => $buildingType === 'interior',
@@ -187,7 +230,7 @@ class ProjectClientBriefController extends Controller
 
         if ($request->boolean('download')) {
             $slugName = Str::slug($project->name) ?: 'proyek';
-            $modeLabel = $mode === 'blank' ? 'blanko-survey' : 'data-eksisting';
+            $modeLabel = $stageParam === 'all' ? 'lengkap-tahap-1-3' : ($mode === 'blank' ? "blanko-{$stageParam}" : "hasil-{$stageParam}");
             $filename = "Formulir-Klien-{$slugName}-{$modeLabel}.pdf";
 
             return Pdf::loadView('projects.brief-pdf', $viewData)
@@ -207,6 +250,11 @@ class ProjectClientBriefController extends Controller
         $office = OfficeSetting::current();
         $buildingType = $brief->project->resolvedBuildingType();
         $templateLabels = ClientBriefTemplate::templateLabels();
+        $stagesMeta = ClientBriefTemplate::stages();
+        $stageKey = $brief->stage_key ?: 'survey';
+        $stageTitle = $stageKey === 'survey'
+            ? ($templateLabels[$buildingType] ?? 'Formulir Informasi Klien')
+            : ($stagesMeta[$stageKey]['label'] ?? 'Formulir Informasi Klien');
 
         return Inertia::render('ClientBrief/Form', [
             'token' => $brief->token,
@@ -215,7 +263,7 @@ class ProjectClientBriefController extends Controller
                 'client_name' => $brief->project->client_name,
                 'package_name' => $brief->project->package_name ?: $brief->project->category,
                 'building_type' => $buildingType,
-                'template_title' => $templateLabels[$buildingType] ?? 'Formulir Informasi Klien',
+                'template_title' => $stageTitle,
             ],
             'studioInfo' => [
                 'name' => $office->office_name ?: config('app.name'),
@@ -378,6 +426,13 @@ class ProjectClientBriefController extends Controller
             'status' => 'submitted',
             'submitted_at' => now(),
         ]);
+    }
+
+    private function resolveStageKey(Request $request): string
+    {
+        $raw = (string) $request->input('stage_key', $request->query('stage', 'survey'));
+
+        return array_key_exists($raw, ClientBriefTemplate::stages()) ? $raw : 'survey';
     }
 
     private function authorizeManage(Request $request, Project $project): void

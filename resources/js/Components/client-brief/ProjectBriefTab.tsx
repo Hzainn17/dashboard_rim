@@ -39,11 +39,16 @@ import {
 import { cn } from '@/lib/utils';
 
 export interface ProjectBriefData {
+    stage_key?: 'survey' | 'conceptual' | 'development' | string;
+    stage_label?: string;
+    stage_short_label?: string;
+    stage_description?: string;
     status: 'draft' | 'sent' | 'submitted' | string;
     building_type?: 'rumah_hunian' | 'komersial' | 'interior';
     template_title?: string;
     public_url: string;
     print_url?: string;
+    print_all_url?: string;
     compass_options?: string[];
     fields: BriefField[];
     responses: BriefResponses;
@@ -59,6 +64,7 @@ interface Props {
     clientPhone?: string | null;
     isOwnerOrLead: boolean;
     brief: ProjectBriefData;
+    briefs?: ProjectBriefData[];
 }
 
 function formatWaPhone(raw?: string | null): string {
@@ -82,8 +88,18 @@ export function ProjectBriefTab({
     clientName,
     clientPhone,
     isOwnerOrLead,
-    brief,
+    brief: defaultBrief,
+    briefs,
 }: Props) {
+    const stageList = briefs && briefs.length > 0 ? briefs : [defaultBrief];
+    const [activeStageKey, setActiveStageKey] = useState<string>(
+        defaultBrief.stage_key || 'survey'
+    );
+    const brief =
+        stageList.find((b) => (b.stage_key || 'survey') === activeStageKey) ||
+        defaultBrief;
+    const currentStageKey = brief.stage_key || 'survey';
+
     const [copied, setCopied] = useState(false);
     const [isBuilderOpen, setIsBuilderOpen] = useState(false);
     const [draftFields, setDraftFields] = useState<BriefField[]>(brief.fields);
@@ -96,6 +112,13 @@ export function ProjectBriefTab({
     }));
     const [manualNewFiles, setManualNewFiles] = useState<Record<string, File[]>>({});
     const [savingResponses, setSavingResponses] = useState(false);
+
+    const handleSwitchStage = (stageKey: string) => {
+        setActiveStageKey(stageKey);
+        setIsBuilderOpen(false);
+        setIsEditingResponses(false);
+        setCopied(false);
+    };
 
     const compassOptions = brief.compass_options || [
         'Utara',
@@ -140,6 +163,7 @@ export function ProjectBriefTab({
         setSavingResponses(true);
 
         const formData = new FormData();
+        formData.append('stage_key', currentStageKey);
         brief.fields.forEach((field) => {
             const val = manualAnswers[field.key];
 
@@ -206,13 +230,14 @@ export function ProjectBriefTab({
     const handleSendWhatsApp = () => {
         router.post(
             route('projects.brief.send', projectId),
-            {},
+            { stage_key: currentStageKey },
             { preserveScroll: true }
         );
 
         const waNumber = formatWaPhone(clientPhone);
+        const stageTitle = brief.stage_label || 'Form Data Eksisting & Brief Desain';
         const text = encodeURIComponent(
-            `Halo Bapak/Ibu ${clientName},\n\nBerikut link Form Data Eksisting & Brief Desain untuk proyek *${projectName}* di RIM Projects:\n${brief.public_url}\n\nMohon dapat dilengkapi (termasuk titik Google Maps, arah hadap, serta referensi desain) agar tim arsitek kami bisa segera melakukan brainstorming. Terima kasih!`
+            `Halo Bapak/Ibu ${clientName},\n\nBerikut link *${stageTitle}* untuk proyek *${projectName}* di RIM Projects:\n${brief.public_url}\n\nMohon dapat dilengkapi agar tim arsitek kami bisa segera melanjutkan proses perancangan. Terima kasih!`
         );
         const url = waNumber
             ? `https://wa.me/${waNumber}?text=${text}`
@@ -230,7 +255,7 @@ export function ProjectBriefTab({
         }
         router.post(
             route('projects.brief.regenerate', projectId),
-            {},
+            { stage_key: currentStageKey },
             { preserveScroll: true }
         );
     };
@@ -303,7 +328,7 @@ export function ProjectBriefTab({
 
         router.put(
             route('projects.brief.update', projectId),
-            { fields: normalized },
+            { stage_key: currentStageKey, fields: normalized },
             {
                 preserveScroll: true,
                 onSuccess: () => setIsBuilderOpen(false),
@@ -320,14 +345,14 @@ export function ProjectBriefTab({
         };
         if (
             !confirm(
-                `Ganti seluruh daftar pertanyaan form ini ke template resmi "${labels[templateType]}"?`
+                `Ganti seluruh daftar pertanyaan form tahap ini ke template resmi "${labels[templateType]}"?`
             )
         ) {
             return;
         }
         router.post(
             route('projects.brief.apply-template', projectId),
-            { building_type: templateType },
+            { stage_key: currentStageKey, building_type: templateType },
             { preserveScroll: true }
         );
     };
@@ -350,6 +375,82 @@ export function ProjectBriefTab({
 
     return (
         <div className="flex flex-col gap-5">
+            {/* Multi-Stage Stepper Bar (Survey -> Konseptual -> Pengembangan; DED & RAB use compiled summary) */}
+            {stageList.length > 1 && (
+                <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <p className="text-xs font-bold text-foreground">
+                                Formulir Klien per Tahapan Perencanaan
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                                Setiap tahap memiliki link &amp; pertanyaan yang dapat disesuaikan. Tahap <strong>DED &amp; RAB</strong> memakai rangkuman dari Form 1–3.
+                            </p>
+                        </div>
+                        {brief.print_all_url && (
+                            <a
+                                href={`${brief.print_all_url}&download=1`}
+                                className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3 py-1.5 text-[11px] font-semibold text-foreground hover:bg-muted"
+                            >
+                                <Printer className="size-3.5 text-primary" />
+                                Download Rangkuman Lengkap (Tahap 1–3)
+                            </a>
+                        )}
+                    </div>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                        {stageList.map((st) => {
+                            const sKey = st.stage_key || 'survey';
+                            const isActive = sKey === currentStageKey;
+                            const badgeCls =
+                                st.status === 'submitted'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : st.status === 'sent'
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : 'bg-slate-100 text-slate-600';
+                            const badgeText =
+                                st.status === 'submitted'
+                                    ? 'Sudah Diisi ✓'
+                                    : st.status === 'sent'
+                                      ? 'Terkirim'
+                                      : 'Draft';
+
+                            return (
+                                <button
+                                    key={sKey}
+                                    type="button"
+                                    onClick={() => handleSwitchStage(sKey)}
+                                    className={cn(
+                                        'flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition',
+                                        isActive
+                                            ? 'border-primary bg-primary/5 ring-1 ring-primary/30'
+                                            : 'bg-background hover:bg-muted/40'
+                                    )}
+                                >
+                                    <div className="flex w-full items-center justify-between gap-2">
+                                        <span className="text-xs font-bold text-foreground">
+                                            {st.stage_short_label || st.stage_label || sKey}
+                                        </span>
+                                        <span
+                                            className={cn(
+                                                'rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                                                badgeCls
+                                            )}
+                                        >
+                                            {badgeText}
+                                        </span>
+                                    </div>
+                                    {st.stage_description && (
+                                        <p className="line-clamp-2 text-[11px] text-muted-foreground">
+                                            {st.stage_description}
+                                        </p>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+
             {/* Share & Custom Form Header Card — Clean 2-Row Layout */}
             <div className="rounded-2xl border bg-card p-5 shadow-2xs">
                 {/* Row 1: Title, Status Badges, and Primary Actions */}
@@ -357,7 +458,7 @@ export function ProjectBriefTab({
                     <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                             <h3 className="text-sm font-bold text-foreground">
-                                Data Eksisting &amp; Brief Desain
+                                {brief.stage_label || 'Data Eksisting & Brief Desain'}
                             </h3>
                             <span
                                 className={cn(
@@ -481,7 +582,7 @@ export function ProjectBriefTab({
                             </span>
                             <div className="grid grid-cols-2 gap-1.5">
                                 <a
-                                    href={`${brief.print_url}?mode=blank&download=1`}
+                                    href={`${brief.print_url}${brief.print_url.includes('?') ? '&' : '?'}mode=blank&download=1`}
                                     className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border bg-background px-2 text-[11px] font-semibold text-foreground hover:bg-muted"
                                     title="Langsung unduh file PDF blanko kosong untuk wawancara survey lapangan"
                                 >
@@ -489,7 +590,7 @@ export function ProjectBriefTab({
                                     <span className="truncate">PDF Blanko</span>
                                 </a>
                                 <a
-                                    href={`${brief.print_url}?mode=filled&download=1`}
+                                    href={`${brief.print_url}${brief.print_url.includes('?') ? '&' : '?'}mode=filled&download=1`}
                                     className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border bg-background px-2 text-[11px] font-semibold text-foreground hover:bg-muted"
                                     title="Langsung unduh file PDF berisi jawaban klien / hasil survey"
                                 >

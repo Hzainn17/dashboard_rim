@@ -270,7 +270,15 @@ class Project extends Model
      */
     public function clientBrief(): HasOne
     {
-        return $this->hasOne(ProjectClientBrief::class);
+        return $this->hasOne(ProjectClientBrief::class)->where('stage_key', 'survey');
+    }
+
+    /**
+     * @return HasMany<ProjectClientBrief, $this>
+     */
+    public function clientBriefs(): HasMany
+    {
+        return $this->hasMany(ProjectClientBrief::class);
     }
 
     /**
