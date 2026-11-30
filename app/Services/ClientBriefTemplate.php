@@ -105,24 +105,37 @@ class ClientBriefTemplate
     }
 
     /**
-     * Stage 3 (Pengembangan): Material, warna, fasad, MEP, sanitair & interior sebelum DED & RAB.
+     * Stage 3 (Pengembangan): Preferensi desain & interior, material finishing, teknis/MEP, dan kebutuhan dapur sebelum DED & RAB.
      *
      * @return array<int, array{key: string, section: string, label: string, type: string, required: bool, options?: array<int, string>, help?: string}>
      */
     public static function developmentFields(?string $buildingType = null): array
     {
         return [
-            ['key' => 'palet_warna', 'section' => 'Material & Palet Warna', 'label' => 'Palet Warna Dominan (Eksterior & Interior)', 'type' => 'text', 'required' => true, 'help' => 'Contoh: Putih hangat, abu muda, aksen kayu natural & hitam doff.'],
-            ['key' => 'material_lantai', 'section' => 'Material & Palet Warna', 'label' => 'Preferensi Material Lantai', 'type' => 'multiselect', 'required' => false, 'options' => ['Granit Tile 60x60 / 80x80', 'Keramik', 'Vinyl / SPC Motif Kayu', 'Parket Kayu', 'Batu Alam (Outdoor)', 'Semen Ekspos / Acian']],
-            ['key' => 'material_kusen', 'section' => 'Material & Palet Warna', 'label' => 'Preferensi Kusen Pintu & Jendela', 'type' => 'select', 'required' => false, 'options' => ['Aluminium (Hitam/Putih/Coklat)', 'UPVC', 'Kayu Solid (Kamper/Jati)', 'Kombinasi Kayu & Aluminium']],
-            ['key' => 'material_atap', 'section' => 'Material & Palet Warna', 'label' => 'Preferensi Penutup Atap & Plafon', 'type' => 'text', 'required' => false, 'help' => 'Contoh: Genteng beton flat / bitumen / dak beton, plafon gypsum rata atau aksen PVC kayu.'],
-            ['key' => 'detail_fasad', 'section' => 'Fasad & Eksterior', 'label' => 'Aksen Fasad yang Diinginkan', 'type' => 'multiselect', 'required' => false, 'options' => ['Kisi-kisi Kayu / Conwood', 'Batu Alam / Travertine', 'Roster / Secondary Skin', 'Kaca Lebar', 'Pagar Minimalis + Kanopi']],
-            ['key' => 'spesifikasi_sanitair', 'section' => 'Sanitair & MEP (Listrik / Air)', 'label' => 'Preferensi Kelas Sanitair & Kamar Mandi', 'type' => 'select', 'required' => false, 'options' => ['Standar (TOTO / American Standard Eco)', 'Menengah (TOTO / Kohler)', 'Premium (Grohe / Hansgrohe)', 'Sesuaikan Rekomendasi Tim RIM']],
-            ['key' => 'kebutuhan_mep', 'section' => 'Sanitair & MEP (Listrik / Air)', 'label' => 'Kebutuhan MEP & Smart Home', 'type' => 'multiselect', 'required' => false, 'options' => ['Water Heater (Listrik/Solar)', 'Titik AC di Semua Kamar', 'Smart Door Lock', 'CCTV', 'Tandon Atas + Pompa Booster', 'Sumur Bor / PDAM', 'Panel Surya']],
-            ['key' => 'daya_listrik', 'section' => 'Sanitair & MEP (Listrik / Air)', 'label' => 'Rencana Daya Listrik (VA)', 'type' => 'select', 'required' => false, 'options' => ['2.200 VA', '3.500 VA', '4.400 VA', '5.500 VA', '> 5.500 VA / 3 Phase']],
-            ['key' => 'kebutuhan_furniture', 'section' => 'Interior & Furniture Built-in', 'label' => 'Kebutuhan Built-in Furniture (untuk acuan 3D & RAB)', 'type' => 'multiselect', 'required' => false, 'options' => ['Kitchen Set', 'Backdrop TV', 'Wardrobe / Lemari Tanam', 'Meja Kerja / Belajar', 'Kabinet Bawah Tangga', 'Belum Perlu Built-in']],
-            ['key' => 'referensi_material', 'section' => 'Referensi & Konfirmasi Akhir', 'label' => 'Upload Contoh Material / Fasad / Lampu yang Disukai (Opsional)', 'type' => 'files', 'required' => false],
-            ['key' => 'catatan_ded_rab', 'section' => 'Referensi & Konfirmasi Akhir', 'label' => 'Catatan Penting untuk Tahap DED & RAB (Merk Khusus / Batas Budget Material)', 'type' => 'textarea', 'required' => false],
+            // 1. Preferensi Desain & Interior
+            ['key' => 'gaya_interior', 'section' => 'Preferensi Desain & Interior', 'label' => 'Konsep atau gaya interior yang diinginkan', 'type' => 'multiselect', 'required' => true, 'options' => ['Minimalis', 'Modern', 'Japandi', 'Contemporary', 'Classic Modern', 'Tropis', 'Industrial', 'Scandinavian']],
+            ['key' => 'referensi_interior', 'section' => 'Preferensi Desain & Interior', 'label' => 'Referensi desain interior / material yang disukai (jika ada)', 'type' => 'files', 'required' => false, 'help' => 'Unggah foto referensi ruangan, fasad, atau detail material yang disukai.'],
+            ['key' => 'warna_interior', 'section' => 'Preferensi Desain & Interior', 'label' => 'Palet warna yang disukai untuk interior & eksterior rumah', 'type' => 'text', 'required' => true, 'help' => 'Contoh: Putih hangat, krem/beige, abu muda, aksen kayu natural & hitam doff.'],
+            ['key' => 'suasana_ruang', 'section' => 'Preferensi Desain & Interior', 'label' => 'Suasana ruang yang paling disukai', 'type' => 'multiselect', 'required' => true, 'options' => ['Terang & Lega', 'Hangat & Cozy', 'Natural / Kayu', 'Mewah & Elegan', 'Simpel & Fungsional']],
+
+            // 2. Material Finishing & Fasad
+            ['key' => 'material_lantai', 'section' => 'Material Finishing & Fasad', 'label' => 'Preferensi material lantai utama', 'type' => 'multiselect', 'required' => false, 'options' => ['Granit Tile 60x60 / 80x80', 'Vinyl / SPC Motif Kayu', 'Keramik', 'Parket Kayu', 'Batu Alam (Outdoor)', 'Semen Ekspos / Acian']],
+            ['key' => 'material_kusen', 'section' => 'Material Finishing & Fasad', 'label' => 'Preferensi kusen pintu & jendela', 'type' => 'select', 'required' => false, 'options' => ['Aluminium (Hitam / Putih / Coklat)', 'UPVC', 'Kayu Solid (Kamper / Jati)', 'Kombinasi Kayu & Aluminium']],
+            ['key' => 'material_atap_fasad', 'section' => 'Material Finishing & Fasad', 'label' => 'Preferensi penutup atap & aksen fasad', 'type' => 'textarea', 'required' => false, 'help' => 'Contoh: Genteng beton flat / bitumen / dak beton; aksen kisi-kisi kayu, batu alam, roster, atau kaca lebar.'],
+
+            // 3. Kebutuhan Teknis, Arsitektural & MEP
+            ['key' => 'ketinggian_plafon', 'section' => 'Kebutuhan Teknis, Arsitektural & MEP', 'label' => 'Berapa ketinggian plafon yang diinginkan untuk area open plan?', 'type' => 'text', 'required' => false, 'help' => 'Contoh: 3,2 meter / 3,5 meter / double ceiling (void).'],
+            ['key' => 'rencana_ac', 'section' => 'Kebutuhan Teknis, Arsitektural & MEP', 'label' => 'Apakah ada rencana penggunaan AC? Jika iya, di ruangan apa saja?', 'type' => 'textarea', 'required' => false, 'help' => 'Contoh: Ya — Ruang Keluarga, Master Bedroom, dan 2 Kamar Anak.'],
+            ['key' => 'rencana_water_heater', 'section' => 'Kebutuhan Teknis, Arsitektural & MEP', 'label' => 'Apakah kamar mandi menggunakan Water Heater? (Semua kamar mandi atau kamar mandi tertentu?)', 'type' => 'textarea', 'required' => false, 'help' => 'Contoh: Ya — khusus Kamar Mandi Utama & Kamar Mandi Lantai 2 (listrik / solar).'],
+            ['key' => 'daya_listrik', 'section' => 'Kebutuhan Teknis, Arsitektural & MEP', 'label' => 'Rencana daya listrik (VA)', 'type' => 'select', 'required' => false, 'options' => ['2.200 VA', '3.500 VA', '4.400 VA', '5.500 VA', '> 5.500 VA / 3 Phase']],
+            ['key' => 'sumber_air_mep', 'section' => 'Kebutuhan Teknis, Arsitektural & MEP', 'label' => 'Sumber air & fitur tambahan MEP / keamanan', 'type' => 'multiselect', 'required' => false, 'options' => ['PDAM', 'Sumur Bor', 'Tandon Atas + Pompa Booster', 'CCTV', 'Smart Door Lock', 'Panel Surya']],
+            ['key' => 'kelas_sanitair', 'section' => 'Kebutuhan Teknis, Arsitektural & MEP', 'label' => 'Preferensi kelas sanitair kamar mandi (untuk acuan RAB)', 'type' => 'select', 'required' => false, 'options' => ['Standar (TOTO Eco / American Standard)', 'Menengah (TOTO / Kohler)', 'Premium (Grohe / Hansgrohe)', 'Ikut Rekomendasi Tim RIM']],
+
+            // 4. Kebutuhan Dapur & Furniture Built-in
+            ['key' => 'intensitas_dapur', 'section' => 'Kebutuhan Dapur & Furniture Built-in', 'label' => 'Apakah dapur akan digunakan untuk memasak sehari-hari atau hanya aktivitas ringan?', 'type' => 'select', 'required' => true, 'options' => ['Memasak berat sehari-hari', 'Hanya aktivitas masak ringan', 'Perlu dapur bersih & dapur kotor terpisah']],
+            ['key' => 'elektronik_dapur', 'section' => 'Kebutuhan Dapur & Furniture Built-in', 'label' => 'Peralatan elektronik apa saja yang akan digunakan di dapur?', 'type' => 'multiselect', 'required' => false, 'options' => ['Kulkas / Side by Side Refrigerator', 'Oven', 'Microwave', 'Kompor Tanam', 'Cooker Hood', 'Dishwasher', 'Wine Chiller', 'Coffee Machine', 'Lainnya']],
+            ['key' => 'kitchen_island', 'section' => 'Kebutuhan Dapur & Furniture Built-in', 'label' => 'Apakah membutuhkan Kitchen Island?', 'type' => 'select', 'required' => true, 'options' => ['Ya, membutuhkan Kitchen Island', 'Tidak perlu Kitchen Island', 'Kondisional sesuai luas ruang']],
+            ['key' => 'catatan_ded_rab', 'section' => 'Kebutuhan Dapur & Furniture Built-in', 'label' => 'Kebutuhan built-in furniture lain & catatan khusus untuk DED / RAB', 'type' => 'textarea', 'required' => false, 'help' => 'Contoh: Backdrop TV, Wardrobe, kabinet bawah tangga, merk material khusus, atau batas budget finishing.'],
         ];
     }
 
