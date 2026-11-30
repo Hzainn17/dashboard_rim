@@ -289,6 +289,38 @@ export default function ClientBriefForm({
                                             <p className="text-[11px] text-slate-500">{field.help}</p>
                                         )}
 
+                                        {field.reference_images &&
+                                            field.reference_images.length > 0 && (
+                                                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+                                                    <p className="mb-2 text-[10.5px] font-semibold uppercase tracking-wide text-[#46797b]">
+                                                        Contoh / Referensi Gambar (klik untuk perbesar)
+                                                    </p>
+                                                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                                                        {field.reference_images.map((refImg, rIdx) => (
+                                                            <a
+                                                                key={`${refImg.url}-${rIdx}`}
+                                                                href={refImg.url}
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                className="group overflow-hidden rounded-lg border border-slate-200 bg-white transition hover:border-[#46797b]"
+                                                            >
+                                                                <img
+                                                                    src={refImg.url}
+                                                                    alt={refImg.name || 'Referensi'}
+                                                                    loading="lazy"
+                                                                    className="h-28 w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                                                />
+                                                                {refImg.name && (
+                                                                    <p className="truncate px-2 py-1 text-[10px] text-slate-600">
+                                                                        {refImg.name}
+                                                                    </p>
+                                                                )}
+                                                            </a>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            )}
+
                                         {(field.type === 'text' || field.type === 'url') && (
                                             <input
                                                 type={field.type === 'url' ? 'url' : 'text'}

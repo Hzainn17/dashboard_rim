@@ -9,6 +9,7 @@ use App\Models\ProjectClientBrief;
 use App\Services\ClientBriefTemplate;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -39,6 +40,9 @@ class ProjectClientBriefController extends Controller
             'fields.*.options' => ['nullable', 'array', 'max:30'],
             'fields.*.options.*' => ['string', 'max:100'],
             'fields.*.help' => ['nullable', 'string', 'max:300'],
+            'fields.*.reference_images' => ['nullable', 'array', 'max:6'],
+            'fields.*.reference_images.*.url' => ['required_with:fields.*.reference_images', 'string', 'max:500'],
+            'fields.*.reference_images.*.name' => ['nullable', 'string', 'max:180'],
         ]);
 
         $fields = collect($validated['fields'])->map(fn (array $field): array => array_filter([
@@ -51,12 +55,51 @@ class ProjectClientBriefController extends Controller
                 ? array_values(array_filter($field['options'] ?? []))
                 : null,
             'help' => $field['help'] ?? null,
+            'reference_images' => ! empty($field['reference_images'])
+                ? collect($field['reference_images'])
+                    ->filter(fn (array $img): bool => ! empty($img['url']))
+                    ->map(fn (array $img): array => [
+                        'url' => (string) $img['url'],
+                        'name' => (string) ($img['name'] ?? 'Referensi'),
+                    ])
+                    ->values()
+                    ->all()
+                : null,
         ], fn ($value) => $value !== null))->values()->all();
 
         $stageKey = $this->resolveStageKey($request);
         ProjectClientBrief::forProject($project, $stageKey)->update(['fields' => $fields]);
 
         return redirect()->back()->with('success', 'Pertanyaan formulir berhasil disimpan.');
+    }
+
+    /**
+     * Upload a reference image for a brief question (visible to both client filling the form & owner/team).
+     */
+    public function uploadReferenceImage(Request $request, Project $project): JsonResponse
+    {
+        $this->authorizeManage($request, $project);
+
+        $request->validate([
+            'image' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'stage_key' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        $stageKey = $this->resolveStageKey($request);
+        $brief = ProjectClientBrief::forProject($project, $stageKey);
+        $uploadDir = storage_path("app/private/client-briefs/{$brief->id}");
+        File::ensureDirectoryExists($uploadDir);
+
+        /** @var UploadedFile $image */
+        $image = $request->file('image');
+        $ext = strtolower($image->guessExtension() ?: 'jpg');
+        $filename = 'ref-'.(string) Str::uuid().'.'.$ext;
+        $image->move($uploadDir, $filename);
+
+        return response()->json([
+            'url' => route('brief.file', ['token' => $brief->token, 'filename' => $filename], false),
+            'name' => $image->getClientOriginalName(),
+        ]);
     }
 
     /**

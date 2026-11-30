@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\ProjectClientBrief;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 class ClientBriefMultiStageTest extends TestCase
@@ -38,7 +39,21 @@ class ClientBriefMultiStageTest extends TestCase
         $this->assertNotSame($briefs['survey']->token, $briefs['conceptual']->token);
         $this->assertNotSame($briefs['conceptual']->token, $briefs['development']->token);
 
-        // 2. Admin can customize questions specifically for stage 2 (conceptual) without touching stage 1
+        // 2. Admin can upload a reference image and attach it to a stage 2 (conceptual) question
+        $refUpload = $this->actingAs($admin)
+            ->post(route('projects.brief.reference-image', $project), [
+                'stage_key' => 'conceptual',
+                'image' => UploadedFile::fake()->image('referensi-plafon.jpg', 640, 480),
+            ])
+            ->assertOk()
+            ->json();
+
+        $this->assertArrayHasKey('url', $refUpload);
+        $this->assertStringStartsWith('/brief/', $refUpload['url']);
+
+        // Reference image is viewable by client filling the form & owner
+        $this->get($refUpload['url'])->assertOk();
+
         $this->actingAs($admin)
             ->put(route('projects.brief.update', $project), [
                 'stage_key' => 'conceptual',
@@ -49,6 +64,7 @@ class ClientBriefMultiStageTest extends TestCase
                         'label' => 'Apakah butuh ruang kerja / studio khusus?',
                         'type' => 'text',
                         'required' => true,
+                        'reference_images' => [$refUpload],
                     ],
                 ],
             ])
@@ -57,6 +73,7 @@ class ClientBriefMultiStageTest extends TestCase
         $briefs['conceptual']->refresh();
         $this->assertCount(1, $briefs['conceptual']->fields);
         $this->assertSame('kebutuhan_khusus_studio', $briefs['conceptual']->fields[0]['key']);
+        $this->assertCount(1, $briefs['conceptual']->fields[0]['reference_images'] ?? []);
         $this->assertGreaterThan(1, count($briefs['survey']->fresh()->fields));
 
         // 3. Client submits stage 2 form via its own public token

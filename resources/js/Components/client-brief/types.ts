@@ -17,6 +17,7 @@ export interface BriefField {
     required: boolean;
     options?: string[];
     help?: string;
+    reference_images?: BriefFile[];
 }
 
 export interface BriefFile {

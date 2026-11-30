@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useState } from 'react';
+import axios from 'axios';
 import { router } from '@inertiajs/react';
 import {
     ArrowDown,
@@ -104,6 +105,7 @@ export function ProjectBriefTab({
     const [isBuilderOpen, setIsBuilderOpen] = useState(false);
     const [draftFields, setDraftFields] = useState<BriefField[]>(brief.fields);
     const [savingFields, setSavingFields] = useState(false);
+    const [uploadingRefIdx, setUploadingRefIdx] = useState<number | null>(null);
 
     // Manual response editor state (for Admin / Survey team interview entry)
     const [isEditingResponses, setIsEditingResponses] = useState(false);
@@ -261,8 +263,69 @@ export function ProjectBriefTab({
     };
 
     const openBuilder = () => {
-        setDraftFields(brief.fields.map((f) => ({ ...f, options: f.options ? [...f.options] : [] })));
+        setDraftFields(
+            brief.fields.map((f) => ({
+                ...f,
+                options: f.options ? [...f.options] : [],
+                reference_images: f.reference_images ? [...f.reference_images] : [],
+            }))
+        );
         setIsBuilderOpen(true);
+    };
+
+    const handleUploadReferenceImages = async (idx: number, fileList: FileList | null) => {
+        if (!fileList || fileList.length === 0) return;
+        setUploadingRefIdx(idx);
+        try {
+            const uploaded: BriefFile[] = [];
+            for (const file of Array.from(fileList)) {
+                const fd = new FormData();
+                fd.append('image', file);
+                fd.append('stage_key', currentStageKey);
+                const res = await axios.post<BriefFile>(
+                    route('projects.brief.reference-image', projectId),
+                    fd,
+                    { headers: { 'Content-Type': 'multipart/form-data' } }
+                );
+                if (res.data?.url) {
+                    uploaded.push(res.data);
+                }
+            }
+            if (uploaded.length > 0) {
+                setDraftFields((prev) =>
+                    prev.map((item, i) =>
+                        i === idx
+                            ? {
+                                  ...item,
+                                  reference_images: [
+                                      ...(item.reference_images || []),
+                                      ...uploaded,
+                                  ].slice(0, 6),
+                              }
+                            : item
+                    )
+                );
+            }
+        } catch {
+            window.alert('Gagal mengunggah gambar referensi. Pastikan format JPG/PNG/WebP maksimal 5MB.');
+        } finally {
+            setUploadingRefIdx(null);
+        }
+    };
+
+    const removeReferenceImage = (fieldIdx: number, imgIdx: number) => {
+        setDraftFields((prev) =>
+            prev.map((item, i) =>
+                i === fieldIdx
+                    ? {
+                          ...item,
+                          reference_images: (item.reference_images || []).filter(
+                              (_, rIdx) => rIdx !== imgIdx
+                          ),
+                      }
+                    : item
+            )
+        );
     };
 
     const updateDraftField = (index: number, patch: Partial<BriefField>) => {
@@ -323,6 +386,10 @@ export function ProjectBriefTab({
                         ? (f.options || []).map((o) => o.trim()).filter(Boolean)
                         : [],
                 help: f.help?.trim() || '',
+                reference_images: (f.reference_images || []).map((img) => ({
+                    url: img.url,
+                    name: img.name,
+                })),
             };
         });
 
@@ -995,6 +1062,29 @@ export function ProjectBriefTab({
                                             {field.label}
                                         </span>
 
+                                        {field.reference_images &&
+                                            field.reference_images.length > 0 && (
+                                                <div className="my-1 flex flex-wrap gap-1.5">
+                                                    {field.reference_images.map((refImg, rIdx) => (
+                                                        <a
+                                                            key={`${refImg.url}-${rIdx}`}
+                                                            href={refImg.url}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="group relative overflow-hidden rounded-lg border bg-muted/30"
+                                                            title={`Referensi: ${refImg.name}`}
+                                                        >
+                                                            <img
+                                                                src={refImg.url}
+                                                                alt={refImg.name || 'Referensi'}
+                                                                loading="lazy"
+                                                                className="h-14 w-20 object-cover transition-transform group-hover:scale-105"
+                                                            />
+                                                        </a>
+                                                    ))}
+                                                </div>
+                                            )}
+
                                         {field.type === 'maps' ? (() => {
                                             const mapVal = val as BriefMapsValue | undefined;
                                             const embed = mapsEmbedUrl(mapVal);
@@ -1310,6 +1400,64 @@ export function ProjectBriefTab({
                                                 />
                                             </div>
                                         )}
+
+                                        {/* Upload Gambar Referensi Pertanyaan (tampil ke klien & owner) */}
+                                        <div className="rounded-lg border border-dashed bg-muted/15 p-2.5">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <span className="text-[11px] font-semibold text-muted-foreground">
+                                                    Gambar Referensi Pertanyaan (tampil ke Klien &amp; Owner)
+                                                </span>
+                                                <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border bg-background px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-muted">
+                                                    <ImagePlus className="size-3.5 text-[#46797b]" />
+                                                    <span>
+                                                        {uploadingRefIdx === idx
+                                                            ? 'Mengunggah...'
+                                                            : '+ Upload Gambar'}
+                                                    </span>
+                                                    <input
+                                                        type="file"
+                                                        accept="image/jpeg,image/png,image/webp"
+                                                        multiple
+                                                        disabled={uploadingRefIdx === idx}
+                                                        onChange={(e) => {
+                                                            handleUploadReferenceImages(
+                                                                idx,
+                                                                e.target.files
+                                                            );
+                                                            e.target.value = '';
+                                                        }}
+                                                        className="hidden"
+                                                    />
+                                                </label>
+                                            </div>
+                                            {field.reference_images &&
+                                                field.reference_images.length > 0 && (
+                                                    <div className="mt-2 flex flex-wrap gap-2">
+                                                        {field.reference_images.map((img, rIdx) => (
+                                                            <div
+                                                                key={`${img.url}-${rIdx}`}
+                                                                className="relative overflow-hidden rounded-lg border bg-background"
+                                                            >
+                                                                <img
+                                                                    src={img.url}
+                                                                    alt={img.name || 'Referensi'}
+                                                                    className="h-16 w-24 object-cover"
+                                                                />
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        removeReferenceImage(idx, rIdx)
+                                                                    }
+                                                                    className="absolute top-1 right-1 rounded-full bg-black/70 p-0.5 text-white hover:bg-rose-600"
+                                                                    title="Hapus gambar referensi"
+                                                                >
+                                                                    <X className="size-3" />
+                                                                </button>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                        </div>
                                     </div>
                                 ))}
 

@@ -85,6 +85,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Client Brief (Data Eksisting Klien)
     Route::put('/projects/{project}/brief', [ProjectClientBriefController::class, 'updateFields'])->name('projects.brief.update');
+    Route::post('/projects/{project}/brief/reference-image', [ProjectClientBriefController::class, 'uploadReferenceImage'])->name('projects.brief.reference-image');
     Route::post('/projects/{project}/brief/responses', [ProjectClientBriefController::class, 'updateResponses'])->name('projects.brief.responses');
     Route::post('/projects/{project}/brief/send', [ProjectClientBriefController::class, 'markSent'])->name('projects.brief.send');
     Route::post('/projects/{project}/brief/regenerate', [ProjectClientBriefController::class, 'regenerate'])->name('projects.brief.regenerate');
