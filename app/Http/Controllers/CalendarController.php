@@ -278,6 +278,13 @@ class CalendarController extends Controller
             'participant_ids.*' => ['exists:users,id'],
         ]);
 
+        if (! empty($validated['project_id'])) {
+            $linkedProject = Project::query()->find($validated['project_id']);
+            if ($linkedProject && ! $linkedProject->isAccessibleBy($user)) {
+                abort(403, 'Anda tidak memiliki akses untuk menautkan agenda ke proyek ini.');
+            }
+        }
+
         $checklistItems = collect($validated['checklist_items'] ?? [])
             ->map(fn (array $item): array => [
                 'text' => trim($item['text']),
@@ -334,6 +341,12 @@ class CalendarController extends Controller
     public function toggleFieldSchedule(Request $request, CalendarEvent $event): RedirectResponse
     {
         $user = $request->user();
+        $isParticipant = $event->participants()->where('users.id', $user->id)->exists();
+        $canAccessProject = $event->project ? $event->project->isAccessibleBy($user) : false;
+
+        if (! $user->isAdmin() && $event->created_by !== $user->id && ! $isParticipant && ! $canAccessProject) {
+            abort(403, 'Anda tidak memiliki izin untuk mengubah status jadwal ini.');
+        }
 
         $validated = $request->validate([
             'is_completed' => ['sometimes', 'boolean'],

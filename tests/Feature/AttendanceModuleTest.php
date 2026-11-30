@@ -22,13 +22,14 @@ class AttendanceModuleTest extends TestCase
     public function test_employee_can_check_in_and_check_out_with_shortage_calculation(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-11-20 08:00:00'));
-        OfficeSetting::current();
+        $office = OfficeSetting::current();
         $user = User::factory()->create();
 
         $this->actingAs($user)
             ->post('/attendance/check-in', [
                 'mode' => 'office',
-                'distance_meters' => 35,
+                'latitude' => $office->latitude,
+                'longitude' => $office->longitude,
             ])
             ->assertRedirect();
 
@@ -38,10 +39,11 @@ class AttendanceModuleTest extends TestCase
             'status' => 'hadir',
         ]);
 
+        Carbon::setTestNow(Carbon::parse('2026-11-20 16:00:00'));
         $this->actingAs($user)
             ->post('/attendance/check-out', [
-                'simulated_minutes' => 480,
-                'distance_meters' => 35,
+                'latitude' => $office->latitude,
+                'longitude' => $office->longitude,
             ])
             ->assertRedirect();
 
@@ -56,7 +58,8 @@ class AttendanceModuleTest extends TestCase
         $this->actingAs($user)
             ->post('/attendance/check-in', [
                 'mode' => 'office',
-                'distance_meters' => 30,
+                'latitude' => $office->latitude,
+                'longitude' => $office->longitude,
             ])
             ->assertRedirect();
 
@@ -124,6 +127,7 @@ class AttendanceModuleTest extends TestCase
 
     public function test_employee_can_start_and_stop_overtime_and_admin_can_approve(): void
     {
+        $office = OfficeSetting::current();
         $admin = User::factory()->superAdmin()->create();
         $employee = User::factory()->create();
         $project = Project::factory()->create(['owner_id' => $admin->id]);
@@ -132,6 +136,8 @@ class AttendanceModuleTest extends TestCase
             ->post('/attendance/overtime/start', [
                 'project_id' => $project->id,
                 'task_description' => 'Revisi gambar denah lantai 2',
+                'latitude' => $office->latitude,
+                'longitude' => $office->longitude,
             ])
             ->assertRedirect();
 
@@ -139,9 +145,7 @@ class AttendanceModuleTest extends TestCase
         $this->assertSame('active', $overtime->status);
 
         $this->actingAs($employee)
-            ->post("/attendance/overtime/{$overtime->id}/stop", [
-                'duration_minutes' => 120,
-            ])
+            ->post("/attendance/overtime/{$overtime->id}/stop")
             ->assertRedirect();
 
         $this->assertSame('pending', $overtime->fresh()->status);
@@ -337,10 +341,13 @@ class AttendanceModuleTest extends TestCase
             'status' => 'hadir',
         ]);
 
+        $office = OfficeSetting::current();
         $this->actingAs($employee)
             ->post('/attendance/checkout-and-overtime', [
                 'project_id' => $project->id,
                 'task_description' => 'Lembur asistensi gambar tender malam',
+                'latitude' => $office->latitude,
+                'longitude' => $office->longitude,
             ])
             ->assertRedirect();
 
@@ -429,7 +436,7 @@ class AttendanceModuleTest extends TestCase
 
     public function test_weekend_compensation_is_strictly_determined_by_calendar_day_and_work_type(): void
     {
-        OfficeSetting::current();
+        $office = OfficeSetting::current();
 
         // 1. Wednesday (weekday): office worker cannot spoof is_weekend=true
         Carbon::setTestNow(Carbon::parse('2026-11-18 08:05:00')); // Wednesday
@@ -446,7 +453,8 @@ class AttendanceModuleTest extends TestCase
         $this->actingAs($officeWorker)
             ->post('/attendance/check-in', [
                 'mode' => 'office',
-                'distance_meters' => 25,
+                'latitude' => $office->latitude,
+                'longitude' => $office->longitude,
                 'is_weekend' => true,
                 'compensation_type' => 'day_off_exchange',
                 'exchange_date' => '2026-11-23',
@@ -475,7 +483,8 @@ class AttendanceModuleTest extends TestCase
         $this->actingAs($officeWorker2)
             ->post('/attendance/check-in', [
                 'mode' => 'office',
-                'distance_meters' => 25,
+                'latitude' => $office->latitude,
+                'longitude' => $office->longitude,
                 'compensation_type' => 'day_off_exchange',
                 'exchange_date' => '2026-11-25',
             ])
@@ -501,7 +510,8 @@ class AttendanceModuleTest extends TestCase
         $this->actingAs($fieldWorker)
             ->post('/attendance/check-in', [
                 'mode' => 'office',
-                'distance_meters' => 25,
+                'latitude' => $office->latitude,
+                'longitude' => $office->longitude,
             ])
             ->assertRedirect();
 
@@ -516,7 +526,8 @@ class AttendanceModuleTest extends TestCase
         $this->actingAs($fieldWorker)
             ->post('/attendance/check-in', [
                 'mode' => 'office',
-                'distance_meters' => 25,
+                'latitude' => $office->latitude,
+                'longitude' => $office->longitude,
                 'compensation_type' => 'overtime',
             ])
             ->assertRedirect();
@@ -564,7 +575,8 @@ class AttendanceModuleTest extends TestCase
         $this->assertSame($project->id, $att->site_visit_project_id);
         $this->assertNull($att->notes);
         $this->assertNotNull($att->site_visit_photo_url);
-        $this->assertFileExists(public_path(ltrim($att->site_visit_photo_url, '/')));
+        $this->assertStringStartsWith('/attendance/site-visit-photo/', (string) $att->site_visit_photo_url);
+        $this->actingAs($employee)->get((string) $att->site_visit_photo_url)->assertOk();
     }
 
     public function test_office_overtime_blocks_outside_radius_while_site_visit_overtime_is_allowed(): void
@@ -731,8 +743,9 @@ class AttendanceModuleTest extends TestCase
         ]);
 
         // Field worker checks out after 8 hours -> zero shortage
+        Carbon::setTestNow(Carbon::parse('2026-11-21 16:00:00'));
         $this->actingAs($fieldEmployee)
-            ->post('/attendance/check-out', ['simulated_minutes' => 480])
+            ->post('/attendance/check-out')
             ->assertRedirect();
 
         $this->assertDatabaseHas('attendances', [
@@ -811,10 +824,10 @@ class AttendanceModuleTest extends TestCase
         $this->assertNotNull($attendance->check_out_at);
         $this->assertSame($project->id, $attendance->site_visit_project_id);
         $this->assertSame('pending', $attendance->site_visit_status);
-        $this->assertStringStartsWith('/uploads/site-visits/site_visit_checkout_', (string) $attendance->site_visit_photo_url);
+        $this->assertStringStartsWith('/attendance/site-visit-photo/', (string) $attendance->site_visit_photo_url);
 
         // Clean up uploaded test file
-        $uploadedPath = public_path(ltrim((string) $attendance->site_visit_photo_url, '/'));
+        $uploadedPath = storage_path('app/private/site-visits/'.basename((string) $attendance->site_visit_photo_url));
         if (file_exists($uploadedPath)) {
             @unlink($uploadedPath);
         }

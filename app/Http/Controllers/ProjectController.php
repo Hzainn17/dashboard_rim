@@ -690,10 +690,14 @@ class ProjectController extends Controller
      */
     public function storeTask(Request $request, Project $project): RedirectResponse
     {
+        if (! $project->isAccessibleBy($request->user())) {
+            abort(403, 'Anda tidak memiliki akses untuk mengubah proyek ini.');
+        }
+
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
-            'stage_id' => ['nullable', 'exists:project_stages,id'],
+            'stage_id' => ['nullable', Rule::exists('project_stages', 'id')->where('project_id', $project->id)],
             'assignee_id' => ['nullable', 'exists:users,id'],
             'status' => ['required', Rule::in(['todo', 'in_progress', 'review', 'done'])],
             'priority' => ['required', Rule::in(['low', 'medium', 'high'])],
@@ -731,6 +735,10 @@ class ProjectController extends Controller
      */
     public function updateTask(Request $request, Project $project, ProjectTask $task): RedirectResponse
     {
+        if (! $project->isAccessibleBy($request->user())) {
+            abort(403, 'Anda tidak memiliki akses untuk mengubah proyek ini.');
+        }
+
         if ($task->project_id !== $project->id) {
             abort(404);
         }
@@ -738,7 +746,7 @@ class ProjectController extends Controller
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
-            'stage_id' => ['nullable', 'exists:project_stages,id'],
+            'stage_id' => ['nullable', Rule::exists('project_stages', 'id')->where('project_id', $project->id)],
             'assignee_id' => ['nullable', 'exists:users,id'],
             'status' => ['required', Rule::in(['todo', 'in_progress', 'review', 'done'])],
             'priority' => ['required', Rule::in(['low', 'medium', 'high'])],
@@ -773,6 +781,10 @@ class ProjectController extends Controller
      */
     public function updateTaskStatus(Request $request, Project $project, ProjectTask $task): RedirectResponse
     {
+        if (! $project->isAccessibleBy($request->user())) {
+            abort(403, 'Anda tidak memiliki akses untuk mengubah proyek ini.');
+        }
+
         if ($task->project_id !== $project->id) {
             abort(404);
         }
@@ -811,6 +823,10 @@ class ProjectController extends Controller
      */
     public function destroyTask(Request $request, Project $project, ProjectTask $task): RedirectResponse
     {
+        if (! $project->isAccessibleBy($request->user())) {
+            abort(403, 'Anda tidak memiliki akses untuk mengubah proyek ini.');
+        }
+
         if ($task->project_id !== $project->id) {
             abort(404);
         }
@@ -829,6 +845,9 @@ class ProjectController extends Controller
     public function storeUpdate(Request $request, Project $project): RedirectResponse
     {
         $user = $request->user();
+        if (! $project->isAccessibleBy($user)) {
+            abort(403, 'Anda tidak memiliki akses untuk mengubah proyek ini.');
+        }
 
         $validated = $request->validate([
             'content' => ['required', 'string', 'max:2000'],
@@ -854,6 +873,10 @@ class ProjectController extends Controller
      */
     public function storeStage(Request $request, Project $project): RedirectResponse
     {
+        if (! $project->isAccessibleBy($request->user())) {
+            abort(403, 'Anda tidak memiliki akses untuk mengubah proyek ini.');
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'status' => ['nullable', Rule::in(['pending', 'active', 'completed'])],
@@ -894,6 +917,10 @@ class ProjectController extends Controller
      */
     public function updateStage(Request $request, Project $project, ProjectStage $stage): RedirectResponse
     {
+        if (! $project->isAccessibleBy($request->user())) {
+            abort(403, 'Anda tidak memiliki akses untuk mengubah proyek ini.');
+        }
+
         if ($stage->project_id !== $project->id) {
             abort(404);
         }
@@ -937,6 +964,10 @@ class ProjectController extends Controller
      */
     public function reorderStages(Request $request, Project $project): RedirectResponse
     {
+        if (! $project->isAccessibleBy($request->user())) {
+            abort(403, 'Anda tidak memiliki akses untuk mengubah proyek ini.');
+        }
+
         $validated = $request->validate([
             'stage_ids' => ['required', 'array', 'min:1'],
             'stage_ids.*' => ['integer', 'exists:project_stages,id'],
@@ -1016,6 +1047,10 @@ class ProjectController extends Controller
      */
     public function destroyStage(Request $request, Project $project, ProjectStage $stage): RedirectResponse
     {
+        if (! $project->isAccessibleBy($request->user())) {
+            abort(403, 'Anda tidak memiliki akses untuk mengubah proyek ini.');
+        }
+
         if ($stage->project_id !== $project->id) {
             abort(404);
         }

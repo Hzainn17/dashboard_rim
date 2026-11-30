@@ -16,9 +16,11 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AttendanceController extends Controller
@@ -252,21 +254,19 @@ class AttendanceController extends Controller
         }
 
         if ($validated['mode'] === 'office') {
-            if (! $hasCoords && ! isset($validated['distance_meters'])) {
+            if (! $hasCoords) {
                 return redirect()->back()->with(
                     'error',
                     'Izin lokasi (GPS) browser wajib diaktifkan untuk Check-in Kantor. Silakan izinkan akses lokasi lalu coba lagi.',
                 );
             }
 
-            $distance = $hasCoords
-                ? $this->calculateHaversineMeters(
-                    (float) $validated['latitude'],
-                    (float) $validated['longitude'],
-                    (float) $officeSetting->latitude,
-                    (float) $officeSetting->longitude,
-                )
-                : (int) $validated['distance_meters'];
+            $distance = $this->calculateHaversineMeters(
+                (float) $validated['latitude'],
+                (float) $validated['longitude'],
+                (float) $officeSetting->latitude,
+                (float) $officeSetting->longitude,
+            );
 
             if ($distance > $officeSetting->radius_meters) {
                 return redirect()->back()->with(
@@ -281,15 +281,15 @@ class AttendanceController extends Controller
 
         $siteVisitPhotoUrl = null;
         if ($validated['mode'] === 'site_visit' && $request->hasFile('site_visit_photo')) {
-            $dir = public_path('uploads/site-visits');
+            $dir = storage_path('app/private/site-visits');
             if (! File::isDirectory($dir)) {
                 File::makeDirectory($dir, 0755, true);
             }
             $file = $request->file('site_visit_photo');
-            $ext = $file->guessExtension() ?: 'jpg';
-            $filename = 'site_visit_'.$user->id.'_'.$today->format('Ymd').'_'.time().'.'.$ext;
+            $ext = strtolower($file->guessExtension() ?: 'jpg');
+            $filename = (string) Str::uuid().'.'.$ext;
             $file->move($dir, $filename);
-            $siteVisitPhotoUrl = "/uploads/site-visits/{$filename}";
+            $siteVisitPhotoUrl = route('attendance.site-visit-photo', ['filename' => $filename], false);
         }
 
         $checkInNotes = $validated['notes'] ?? ($approvedWfh ? "WFH (Disetujui): {$approvedWfh->reason}" : null);
@@ -343,7 +343,12 @@ class AttendanceController extends Controller
             ->where('user_id', $user->id)
             ->whereDate('date', $today)
             ->whereNotNull('check_in_at')
-            ->firstOrFail();
+            ->whereNull('check_out_at')
+            ->first();
+
+        if (! $attendance) {
+            return redirect()->back()->with('error', 'Anda belum check-in atau sudah melakukan check-out hari ini.');
+        }
 
         $validated = $request->validate([
             'simulated_minutes' => ['nullable', 'integer', 'min:0'],
@@ -366,21 +371,19 @@ class AttendanceController extends Controller
             $officeSetting = OfficeSetting::current();
             $hasCoords = isset($validated['latitude'], $validated['longitude']);
 
-            if (! $hasCoords && ! isset($validated['distance_meters'])) {
+            if (! $hasCoords) {
                 return redirect()->back()->with(
                     'error',
                     'Izin lokasi (GPS) browser wajib diaktifkan untuk Check-out Kantor, atau gunakan opsi "Pulang dari Site Visit" dengan foto bukti lokasi.',
                 );
             }
 
-            $distance = $hasCoords
-                ? $this->calculateHaversineMeters(
-                    (float) $validated['latitude'],
-                    (float) $validated['longitude'],
-                    (float) $officeSetting->latitude,
-                    (float) $officeSetting->longitude,
-                )
-                : (int) $validated['distance_meters'];
+            $distance = $this->calculateHaversineMeters(
+                (float) $validated['latitude'],
+                (float) $validated['longitude'],
+                (float) $officeSetting->latitude,
+                (float) $officeSetting->longitude,
+            );
 
             if ($distance > $officeSetting->radius_meters) {
                 return redirect()->back()->with(
@@ -392,7 +395,9 @@ class AttendanceController extends Controller
 
         $checkOutAt = now();
         $elapsedMinutes = max(1, (int) $attendance->check_in_at->diffInMinutes($checkOutAt));
-        $actualMinutes = max(1, $request->integer('simulated_minutes', $elapsedMinutes));
+        $actualMinutes = app()->isLocal() && $request->filled('simulated_minutes')
+            ? max(1, $request->integer('simulated_minutes', $elapsedMinutes))
+            : $elapsedMinutes;
         $targetMinutes = $attendance->target_work_minutes ?: $user->dailyTargetWorkMinutes();
         $shortageMinutes = $attendance->is_weekend ? 0 : max(0, $targetMinutes - $actualMinutes);
 
@@ -410,15 +415,15 @@ class AttendanceController extends Controller
         if ($isCheckoutSiteVisit) {
             $siteVisitPhotoUrl = $attendance->site_visit_photo_url;
             if ($request->hasFile('site_visit_photo')) {
-                $dir = public_path('uploads/site-visits');
+                $dir = storage_path('app/private/site-visits');
                 if (! File::isDirectory($dir)) {
                     File::makeDirectory($dir, 0755, true);
                 }
                 $file = $request->file('site_visit_photo');
-                $ext = $file->guessExtension() ?: 'jpg';
-                $filename = 'site_visit_checkout_'.$user->id.'_'.$today->format('Ymd').'_'.time().'.'.$ext;
+                $ext = strtolower($file->guessExtension() ?: 'jpg');
+                $filename = (string) Str::uuid().'.'.$ext;
                 $file->move($dir, $filename);
-                $siteVisitPhotoUrl = "/uploads/site-visits/{$filename}";
+                $siteVisitPhotoUrl = route('attendance.site-visit-photo', ['filename' => $filename], false);
             }
 
             $extraNote = trim((string) ($validated['notes'] ?? ''));
@@ -437,17 +442,21 @@ class AttendanceController extends Controller
         $attendance->update($updateData);
 
         if ($attendance->is_weekend && $attendance->compensation_type === 'overtime') {
-            Overtime::query()->create([
-                'attendance_id' => $attendance->id,
-                'user_id' => $user->id,
-                'project_id' => $attendance->site_visit_project_id,
-                'source' => 'weekend',
-                'start_at' => $attendance->check_in_at,
-                'end_at' => $checkOutAt,
-                'duration_minutes' => $actualMinutes,
-                'task_description' => $attendance->notes ?: 'Lembur kerja akhir pekan (Sabtu/Minggu)',
-                'status' => 'pending',
-            ]);
+            Overtime::query()->firstOrCreate(
+                [
+                    'attendance_id' => $attendance->id,
+                    'user_id' => $user->id,
+                    'source' => 'weekend',
+                ],
+                [
+                    'project_id' => $attendance->site_visit_project_id,
+                    'start_at' => $attendance->check_in_at,
+                    'end_at' => $checkOutAt,
+                    'duration_minutes' => $actualMinutes,
+                    'task_description' => $attendance->notes ?: 'Lembur kerja akhir pekan (Sabtu/Minggu)',
+                    'status' => 'pending',
+                ],
+            );
         }
 
         ActivityLog::record(
@@ -490,7 +499,14 @@ class AttendanceController extends Controller
         $officeSetting = OfficeSetting::current();
         $isRemoteMode = in_array($todayAttendance?->mode, ['site_visit', 'wfh'], true);
 
-        if (! $isRemoteMode && isset($validated['latitude'], $validated['longitude'])) {
+        if (! $isRemoteMode) {
+            if (! isset($validated['latitude'], $validated['longitude'])) {
+                return redirect()->back()->with(
+                    'error',
+                    'Izin lokasi (GPS) browser wajib diaktifkan untuk memulai lembur kantor.',
+                );
+            }
+
             $distance = $this->calculateHaversineMeters(
                 (float) $validated['latitude'],
                 (float) $validated['longitude'],
@@ -549,9 +565,12 @@ class AttendanceController extends Controller
             abort(403);
         }
 
+        if ($overtime->status !== 'active') {
+            return redirect()->back()->with('error', 'Sesi lembur ini sudah berakhir atau tidak aktif.');
+        }
+
         $endAt = now();
-        $elapsedMinutes = max(15, (int) $overtime->start_at->diffInMinutes($endAt));
-        $durationMinutes = $request->integer('duration_minutes', $elapsedMinutes);
+        $durationMinutes = max(15, (int) $overtime->start_at->diffInMinutes($endAt));
 
         $overtime->update([
             'end_at' => $endAt,
@@ -690,6 +709,18 @@ class AttendanceController extends Controller
             ->where('user_id', $user->id)
             ->firstOrFail();
 
+        if (! $attendance->date->lt(Carbon::today())) {
+            return redirect()->back()->with('error', 'Konfirmasi jam pulang hanya berlaku untuk tanggal presensi yang sudah lewat.');
+        }
+
+        if ($attendance->status === 'alpha' || $attendance->site_visit_status === 'rejected') {
+            return redirect()->back()->with('error', 'Presensi berstatus Alpha atau Site Visit ditolak tidak dapat diubah melalui konfirmasi pulang.');
+        }
+
+        if ($attendance->check_out_at !== null && ! $attendance->is_auto_closed) {
+            return redirect()->back()->with('error', 'Presensi ini sudah memiliki jam pulang yang valid.');
+        }
+
         $dateStr = $attendance->date->format('Y-m-d');
         $checkOutAt = Carbon::parse("{$dateStr} {$validated['check_out_time']}");
 
@@ -753,22 +784,25 @@ class AttendanceController extends Controller
             $officeSetting = OfficeSetting::current();
             $hasCoords = isset($validated['latitude'], $validated['longitude']);
 
-            if ($hasCoords || isset($validated['distance_meters'])) {
-                $distance = $hasCoords
-                    ? $this->calculateHaversineMeters(
-                        (float) $validated['latitude'],
-                        (float) $validated['longitude'],
-                        (float) $officeSetting->latitude,
-                        (float) $officeSetting->longitude,
-                    )
-                    : (int) $validated['distance_meters'];
+            if (! $hasCoords) {
+                return redirect()->back()->with(
+                    'error',
+                    'Izin lokasi (GPS) browser wajib diaktifkan untuk Check-out & Langsung Lembur di kantor.',
+                );
+            }
 
-                if ($distance > $officeSetting->radius_meters) {
-                    return redirect()->back()->with(
-                        'error',
-                        "Jarak Anda ({$distance}m) di luar radius kantor ({$officeSetting->radius_meters}m). Check-out & Langsung Lembur hanya tersedia jika GPS terdeteksi masih di dalam kantor.",
-                    );
-                }
+            $distance = $this->calculateHaversineMeters(
+                (float) $validated['latitude'],
+                (float) $validated['longitude'],
+                (float) $officeSetting->latitude,
+                (float) $officeSetting->longitude,
+            );
+
+            if ($distance > $officeSetting->radius_meters) {
+                return redirect()->back()->with(
+                    'error',
+                    "Jarak Anda ({$distance}m) di luar radius kantor ({$officeSetting->radius_meters}m). Check-out & Langsung Lembur hanya tersedia jika GPS terdeteksi masih di dalam kantor.",
+                );
             }
         }
 
@@ -1445,10 +1479,10 @@ class AttendanceController extends Controller
                 $userOts = $monthOvertimes->where('user_id', $u->id);
 
                 fputcsv($handle, [
-                    $u->employee?->employee_code ?? sprintf('RIM-%03d', $u->id),
-                    $u->name,
-                    $u->employee?->position ?? 'Arsitek',
-                    $u->employee?->department ?? 'Perencanaan',
+                    $this->escapeCsvCell($u->employee?->employee_code ?? sprintf('RIM-%03d', $u->id)),
+                    $this->escapeCsvCell($u->name),
+                    $this->escapeCsvCell($u->employee?->position ?? 'Arsitek'),
+                    $this->escapeCsvCell($u->employee?->department ?? 'Perencanaan'),
                     $userAtts->whereIn('status', ['hadir', 'kurang_jam', 'site_visit'])->count(),
                     $userAtts->where('mode', 'site_visit')->count(),
                     $userAtts->where('status', 'kurang_jam')->count(),
@@ -1464,6 +1498,55 @@ class AttendanceController extends Controller
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
+    }
+
+    /**
+     * Serve private site-visit photo proof with authorization & nosniff header.
+     */
+    public function showSiteVisitPhoto(Request $request, string $filename): BinaryFileResponse
+    {
+        if (! preg_match('/^[a-zA-Z0-9._-]+$/', $filename) || str_contains($filename, '..')) {
+            abort(404);
+        }
+
+        $user = $request->user();
+        $expectedUrl = route('attendance.site-visit-photo', ['filename' => $filename], false);
+
+        $attendance = Attendance::query()
+            ->where('site_visit_photo_url', $expectedUrl)
+            ->first();
+
+        if ($attendance && ! $user->isAdmin() && $attendance->user_id !== $user->id) {
+            $project = $attendance->site_visit_project_id ? Project::query()->find($attendance->site_visit_project_id) : null;
+            if (! $project || ! $project->isAccessibleBy($user)) {
+                abort(403);
+            }
+        }
+
+        $baseDir = realpath(storage_path('app/private/site-visits'));
+        $fullPath = $baseDir ? realpath($baseDir.DIRECTORY_SEPARATOR.$filename) : false;
+
+        if (! $baseDir || ! $fullPath || ! str_starts_with($fullPath, $baseDir.DIRECTORY_SEPARATOR) || ! is_file($fullPath)) {
+            abort(404);
+        }
+
+        return response()->file($fullPath, [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=3600',
+        ]);
+    }
+
+    /**
+     * Prevent CSV formula injection (CWE-1236) in spreadsheet exports.
+     */
+    private function escapeCsvCell(mixed $value): string
+    {
+        $str = (string) ($value ?? '');
+        if ($str !== '' && preg_match('/^[\t\r\n ]*[=+\-@]/', $str)) {
+            return "'".$str;
+        }
+
+        return $str;
     }
 
     /**

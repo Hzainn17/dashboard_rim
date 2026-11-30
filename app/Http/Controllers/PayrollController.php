@@ -501,10 +501,14 @@ class PayrollController extends Controller
             $handle = fopen('php://output', 'w');
 
             $writeRow = function (array $fields) use ($handle): void {
-                $quoted = array_map(
-                    fn (mixed $value): string => '"'.str_replace('"', '""', (string) $value).'"',
-                    $fields,
-                );
+                $quoted = array_map(function (mixed $value): string {
+                    $str = (string) ($value ?? '');
+                    if ($str !== '' && preg_match('/^[\t\r\n ]*[=+\-@]/', $str)) {
+                        $str = "'".$str;
+                    }
+
+                    return '"'.str_replace('"', '""', $str).'"';
+                }, $fields);
                 fwrite($handle, implode(',', $quoted)."\n");
             };
 

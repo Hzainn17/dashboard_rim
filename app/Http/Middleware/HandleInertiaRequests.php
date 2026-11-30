@@ -243,6 +243,8 @@ class HandleInertiaRequests extends Middleware
             $query->whereNotIn('action', [
                 'payroll.generated',
                 'payroll.item_updated',
+                'payroll.finalized',
+                'payroll.paid',
                 'employee.created',
                 'employee.updated',
                 'employee.status_toggled',
@@ -250,6 +252,17 @@ class HandleInertiaRequests extends Middleware
                 'settings.updated',
                 'construction.contract_updated',
             ]);
+        }
+
+        if (! $user->canManagePlanningDocuments()) {
+            $query->where('action', 'not like', 'planning_document.%');
+        }
+
+        if (! $user->isAdmin()) {
+            $query->where(function ($sub) use ($user): void {
+                $sub->where('user_id', $user->id)
+                    ->orWhere('action', 'like', 'calendar.%');
+            });
         }
 
         $readAt = $user->notifications_read_at;

@@ -10,7 +10,6 @@ use App\Http\Controllers\MyProfileController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PayrollController;
 use App\Http\Controllers\PlanningDocumentController;
-use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProjectClientBriefController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\StudioSettingController;
@@ -27,12 +26,16 @@ Route::get('/brief/{token}', [ProjectClientBriefController::class, 'show'])
 Route::post('/brief/{token}', [ProjectClientBriefController::class, 'submit'])
     ->middleware('throttle:10,1')
     ->name('brief.submit');
+Route::get('/brief/{token}/files/{filename}', [ProjectClientBriefController::class, 'servePublicFile'])
+    ->middleware('throttle:brief-view')
+    ->name('brief.file');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::post('/notifications/mark-read', [NotificationController::class, 'markRead'])->name('notifications.mark-read');
 
     Route::get('/attendance', [AttendanceController::class, 'index'])->name('attendance.index');
+    Route::get('/attendance/site-visit-photo/{filename}', [AttendanceController::class, 'showSiteVisitPhoto'])->name('attendance.site-visit-photo');
     Route::middleware('throttle:attendance-action')->group(function () {
         Route::post('/attendance/check-in', [AttendanceController::class, 'checkIn'])->name('attendance.check-in');
         Route::post('/attendance/check-out', [AttendanceController::class, 'checkOut'])->name('attendance.check-out');
@@ -148,12 +151,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/settings/portfolios/{portfolio}', [StudioSettingController::class, 'updatePortfolio'])->name('settings.portfolios.update');
         Route::delete('/settings/portfolios/{portfolio}', [StudioSettingController::class, 'destroyPortfolio'])->name('settings.portfolios.destroy');
     });
-});
-
-Route::middleware('auth')->group(function () {
-    Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-    Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 
 require __DIR__.'/auth.php';

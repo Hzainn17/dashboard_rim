@@ -186,12 +186,19 @@ class DashboardController extends Controller
             ->when(! $user->isSuperAdmin(), fn ($q) => $q->whereNotIn('action', [
                 'payroll.generated',
                 'payroll.item_updated',
+                'payroll.finalized',
+                'payroll.paid',
                 'employee.created',
                 'employee.updated',
                 'employee.status_toggled',
                 'employee.deleted',
                 'settings.updated',
             ]))
+            ->when(! $user->canManagePlanningDocuments(), fn ($q) => $q->where('action', 'not like', 'planning_document.%'))
+            ->when(! $user->isAdmin(), fn ($q) => $q->where(function ($sub) use ($user): void {
+                $sub->where('user_id', $user->id)
+                    ->orWhere('action', 'like', 'calendar.%');
+            }))
             ->latest()
             ->take(6)
             ->get()

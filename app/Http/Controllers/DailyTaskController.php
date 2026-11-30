@@ -374,6 +374,10 @@ class DailyTaskController extends Controller
 
             $parentKanban = ProjectTask::query()->with('project')->find($dailyTask->project_task_id);
             if ($parentKanban) {
+                if ($parentKanban->project && ! $parentKanban->project->isAccessibleBy($user)) {
+                    abort(403, 'Anda tidak lagi memiliki akses ke proyek kartu Kanban ini.');
+                }
+
                 $parentKanban->update([
                     'status' => $syncKanban,
                     'completed_at' => $syncKanban === 'done' ? now() : null,

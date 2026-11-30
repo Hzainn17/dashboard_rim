@@ -18,6 +18,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ProjectClientBriefController extends Controller
 {
@@ -233,18 +234,51 @@ class ProjectClientBriefController extends Controller
     public function submit(Request $request, string $token): RedirectResponse
     {
         $brief = ProjectClientBrief::query()->with('project')->where('token', $token)->firstOrFail();
-        $isFirstSubmission = $brief->submitted_at === null;
+
+        if ($brief->status === 'submitted' && $brief->submitted_at !== null) {
+            abort(403, 'Formulir brief ini sudah dikirim dan dikunci. Silakan hubungi tim RIM Projects jika memerlukan perubahan.');
+        }
 
         $this->saveBriefResponses($request, $brief, true);
 
         ActivityLog::record(
             action: 'project.brief_submitted',
-            description: "Klien {$brief->project->client_name} ".($isFirstSubmission ? 'mengisi' : 'memperbarui')." data eksisting proyek {$brief->project->name}",
+            description: "Klien {$brief->project->client_name} mengisi data eksisting proyek {$brief->project->name}",
             reference: $brief->project,
             user: $brief->project->owner,
         );
 
         return redirect()->back()->with('success', 'Terima kasih! Data Anda berhasil dikirim ke tim arsitek RIM.');
+    }
+
+    /**
+     * Serve an uploaded client-brief file from private storage with safe headers.
+     */
+    public function servePublicFile(string $token, string $filename): BinaryFileResponse
+    {
+        if (! preg_match('/^[a-zA-Z0-9._-]+$/', $filename) || str_contains($filename, '..')) {
+            abort(404);
+        }
+
+        $brief = ProjectClientBrief::query()->where('token', $token)->firstOrFail();
+        $baseDir = realpath(storage_path("app/private/client-briefs/{$brief->id}"));
+        $fullPath = $baseDir ? realpath($baseDir.DIRECTORY_SEPARATOR.$filename) : false;
+
+        if (! $baseDir || ! $fullPath || ! str_starts_with($fullPath, $baseDir.DIRECTORY_SEPARATOR) || ! is_file($fullPath)) {
+            abort(404);
+        }
+
+        $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION));
+        $headers = [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=3600',
+        ];
+
+        if ($ext === 'pdf') {
+            return response()->download($fullPath, $filename, $headers);
+        }
+
+        return response()->file($fullPath, $headers);
     }
 
     /**
@@ -270,7 +304,7 @@ class ProjectClientBriefController extends Controller
                     $rules["existing.{$key}.*"] = ['string', 'max:500'];
                     break;
                 case 'maps':
-                    $rules["{$base}.url"] = [$required ? 'required_without:'.$base.'.lat' : 'nullable', 'nullable', 'string', 'max:1000'];
+                    $rules["{$base}.url"] = [$required ? 'required_without:'.$base.'.lat' : 'nullable', 'nullable', 'url:http,https', 'max:1000'];
                     $rules["{$base}.lat"] = ['nullable', 'numeric', 'between:-90,90'];
                     $rules["{$base}.lng"] = ['nullable', 'numeric', 'between:-180,180'];
                     break;
@@ -296,7 +330,7 @@ class ProjectClientBriefController extends Controller
         ])->all());
 
         $responses = [];
-        $uploadDir = public_path("uploads/client-briefs/{$brief->id}");
+        $uploadDir = storage_path("app/private/client-briefs/{$brief->id}");
 
         foreach ($fields as $field) {
             $key = $field['key'];
@@ -307,10 +341,14 @@ class ProjectClientBriefController extends Controller
                     ->filter(fn (array $file) => in_array($file['url'], (array) $request->input("existing.{$key}", []), true))
                     ->values();
 
+                $realUploadDir = realpath($uploadDir);
                 foreach (array_diff($previousUrls, $kept->pluck('url')->all()) as $removedUrl) {
-                    $path = public_path(ltrim($removedUrl, '/'));
-                    if (File::exists($path)) {
-                        File::delete($path);
+                    $removedName = basename((string) parse_url((string) $removedUrl, PHP_URL_PATH));
+                    if ($realUploadDir && $removedName !== '') {
+                        $candidate = realpath($realUploadDir.DIRECTORY_SEPARATOR.$removedName);
+                        if ($candidate && str_starts_with($candidate, $realUploadDir.DIRECTORY_SEPARATOR) && is_file($candidate)) {
+                            File::delete($candidate);
+                        }
                     }
                 }
 
@@ -318,10 +356,11 @@ class ProjectClientBriefController extends Controller
                 $uploads = $request->file("files.{$key}", []);
                 foreach ($uploads as $upload) {
                     File::ensureDirectoryExists($uploadDir);
-                    $filename = $key.'-'.Str::random(12).'.'.($upload->guessExtension() ?: 'jpg');
+                    $ext = strtolower($upload->guessExtension() ?: 'jpg');
+                    $filename = (string) Str::uuid().'.'.$ext;
                     $upload->move($uploadDir, $filename);
                     $kept->push([
-                        'url' => "/uploads/client-briefs/{$brief->id}/{$filename}",
+                        'url' => route('brief.file', ['token' => $brief->token, 'filename' => $filename], false),
                         'name' => $upload->getClientOriginalName(),
                     ]);
                 }

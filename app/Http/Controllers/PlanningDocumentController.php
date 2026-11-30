@@ -448,8 +448,8 @@ class PlanningDocumentController extends Controller
 
         $office = OfficeSetting::current();
         $logoDataUri = $this->resolveLogoDataUri($office);
-        $stampDataUri = $this->resolvePublicImageDataUri('rim-stamp.png');
-        $signatureDataUri = $this->resolvePublicImageDataUri('rim-signature.png');
+        $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
+        $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
         $refNo = $quote->documentNumber('SP');
         $slug = Str::slug($quote->client_name.'-'.$quote->project_title) ?: 'penawaran';
 
@@ -484,8 +484,8 @@ class PlanningDocumentController extends Controller
 
         $office = OfficeSetting::current();
         $logoDataUri = $this->resolveLogoDataUri($office);
-        $stampDataUri = $this->resolvePublicImageDataUri('rim-stamp.png');
-        $signatureDataUri = $this->resolvePublicImageDataUri('rim-signature.png');
+        $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
+        $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
         $invoiceDate = Carbon::today();
         $refNo = $quote->documentNumber('INV', $targetStage['suffix'], $invoiceDate);
         $slug = Str::slug($quote->client_name.'-'.$targetStage['suffix']) ?: 'invoice';
@@ -518,11 +518,14 @@ class PlanningDocumentController extends Controller
         if (! $targetStage) {
             abort(404, 'Tahap pembayaran tidak ditemukan pada dokumen ini.');
         }
+        if (! ($targetStage['is_paid'] ?? false)) {
+            abort(422, 'Kwitansi hanya dapat dicetak untuk tahap pembayaran yang sudah lunas.');
+        }
 
         $office = OfficeSetting::current();
         $logoDataUri = $this->resolveLogoDataUri($office);
-        $stampDataUri = $this->resolvePublicImageDataUri('rim-stamp.png');
-        $signatureDataUri = $this->resolvePublicImageDataUri('rim-signature.png');
+        $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
+        $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
         $paidDate = $targetStage['paid_at'] ? Carbon::parse($targetStage['paid_at']) : Carbon::today();
         $refNo = $quote->documentNumber('KWI', $targetStage['suffix'], $paidDate);
         $terbilang = PlanningQuote::terbilang((int) $targetStage['amount']);
@@ -743,11 +746,12 @@ class PlanningDocumentController extends Controller
     }
 
     /**
-     * Resolve a static image from public/ as a base64 Data URI for DomPDF.
+     * Resolve a private brand asset (signature/stamp) from resources/assets/brand/ as a base64 Data URI for DomPDF.
      */
-    private function resolvePublicImageDataUri(string $filename): ?string
+    private function resolveBrandAssetDataUri(string $filename): ?string
     {
-        $path = public_path(ltrim($filename, '/'));
+        $safeName = basename($filename);
+        $path = resource_path("assets/brand/{$safeName}");
         if (! is_file($path)) {
             return null;
         }

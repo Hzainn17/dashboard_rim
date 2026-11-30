@@ -183,17 +183,12 @@ class StudioSettingController extends Controller
             'location' => ['nullable', 'string', 'max:150'],
             'caption' => ['nullable', 'string', 'max:500'],
             'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
-            'image_url' => ['nullable', 'string', 'max:500'],
+            'image_url' => ['nullable', 'string', 'max:500', 'not_regex:/\.\./'],
         ]);
 
         $imageUrl = ! empty($validated['image_url']) ? $validated['image_url'] : $portfolio->image_url;
         if ($request->hasFile('image')) {
-            if ($portfolio->image_url && str_starts_with($portfolio->image_url, '/uploads/portfolios/')) {
-                $oldPath = public_path(ltrim($portfolio->image_url, '/'));
-                if (File::exists($oldPath)) {
-                    File::delete($oldPath);
-                }
-            }
+            $this->deletePortfolioImageIfLocal($portfolio->image_url);
             $dir = public_path('uploads/portfolios');
             File::ensureDirectoryExists($dir);
             $file = $request->file('image');
@@ -218,15 +213,27 @@ class StudioSettingController extends Controller
      */
     public function destroyPortfolio(LoginPortfolio $portfolio): RedirectResponse
     {
-        if ($portfolio->image_url && str_starts_with($portfolio->image_url, '/uploads/portfolios/')) {
-            $oldPath = public_path(ltrim($portfolio->image_url, '/'));
-            if (File::exists($oldPath)) {
-                File::delete($oldPath);
-            }
-        }
+        $this->deletePortfolioImageIfLocal($portfolio->image_url);
 
         $portfolio->delete();
 
         return redirect()->back()->with('success', 'Portofolio halaman login berhasil dihapus.');
+    }
+
+    /**
+     * Safely delete an uploaded portfolio image only if its resolved realpath stays inside public/uploads/portfolios.
+     */
+    private function deletePortfolioImageIfLocal(?string $imageUrl): void
+    {
+        if (! $imageUrl || ! str_starts_with($imageUrl, '/uploads/portfolios/') || str_contains($imageUrl, '..')) {
+            return;
+        }
+
+        $baseDir = realpath(public_path('uploads/portfolios'));
+        $target = realpath(public_path(ltrim($imageUrl, '/')));
+
+        if ($baseDir && $target && str_starts_with($target, $baseDir.DIRECTORY_SEPARATOR) && is_file($target)) {
+            File::delete($target);
+        }
     }
 }

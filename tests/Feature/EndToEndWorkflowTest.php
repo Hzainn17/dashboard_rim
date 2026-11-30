@@ -147,6 +147,8 @@ class EndToEndWorkflowTest extends TestCase
             ->post(route('attendance.overtime.start'), [
                 'project_id' => $project->id,
                 'task_description' => 'Revisi detail fasad',
+                'latitude' => -6.200010,
+                'longitude' => 106.816670,
             ])
             ->assertRedirect();
 
