@@ -651,6 +651,276 @@ export default function PlanningDocumentsIndex({
         router.delete(route('planning-documents.destroy', q.id), { preserveScroll: true });
     };
 
+    const groupedQuotes = useMemo(() => {
+        const followUp = quotes.filter((q) => q.status === 'follow_up');
+        const activeAndDone = quotes
+            .filter((q) => q.status === 'progress' || q.status === 'done')
+            .sort((a, b) => {
+                if (a.status === b.status) return 0;
+                return a.status === 'progress' ? -1 : 1;
+            });
+        const cancelled = quotes.filter((q) => q.status === 'cancelled');
+
+        return { followUp, activeAndDone, cancelled };
+    }, [quotes]);
+
+    const renderDocumentsTable = ({
+        title,
+        subtitle,
+        accentCls,
+        items,
+        emptyText,
+    }: {
+        title: string;
+        subtitle: string;
+        accentCls: string;
+        items: QuoteRecord[];
+        emptyText: string;
+    }) => {
+        const sectionTotal = items.reduce((sum, item) => sum + (item.total_billable || 0), 0);
+
+        return (
+            <div className="overflow-hidden rounded-xl border bg-card shadow-2xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/25 px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span
+                            className={cn(
+                                'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ring-1',
+                                accentCls,
+                            )}
+                        >
+                            {title}
+                        </span>
+                        <span className="text-xs font-semibold text-muted-foreground">
+                            {items.length} dokumen
+                        </span>
+                        <span className="hidden text-[11px] text-muted-foreground sm:inline">
+                            · {subtitle}
+                        </span>
+                    </div>
+                    <span className="font-mono text-xs font-bold text-foreground">
+                        Total: {formatRp(sectionTotal)}
+                    </span>
+                </div>
+                <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                        <thead>
+                            <tr className="border-b bg-muted/40 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                <th className="px-4 py-3">No / Klien</th>
+                                <th className="px-4 py-3">Proyek &amp; Sinkronisasi</th>
+                                <th className="px-4 py-3">Status &amp; Tahap</th>
+                                <th className="px-4 py-3 text-right">Nilai &amp; Pembayaran</th>
+                                <th className="px-4 py-3 text-right">Dokumen PDF &amp; Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y">
+                            {items.length === 0 ? (
+                                <tr>
+                                    <td
+                                        colSpan={5}
+                                        className="px-6 py-8 text-center text-muted-foreground"
+                                    >
+                                        {emptyText}
+                                    </td>
+                                </tr>
+                            ) : (
+                                items.map((q) => {
+                                    const stBadge = STATUS_BADGE[q.status] ?? STATUS_BADGE.follow_up;
+                                    const kindBadge = KIND_BADGE[q.document_kind] ?? KIND_BADGE.main;
+                                    const paidPct =
+                                        q.total_billable > 0
+                                            ? Math.min(
+                                                  100,
+                                                  Math.round((q.paid_total / q.total_billable) * 100),
+                                              )
+                                            : 0;
+
+                                    return (
+                                        <tr key={q.id} className="hover:bg-muted/20">
+                                            <td className="px-4 py-3.5 align-top">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className="font-mono font-bold text-primary">
+                                                        #{q.client_number_formatted}
+                                                    </span>
+                                                    <span
+                                                        className={cn(
+                                                            'rounded px-1.5 py-0.5 text-[10px] font-semibold',
+                                                            kindBadge.cls,
+                                                        )}
+                                                    >
+                                                        {kindBadge.label}
+                                                    </span>
+                                                </div>
+                                                <p className="mt-1 text-sm font-bold text-foreground">
+                                                    {q.client_name}
+                                                </p>
+                                                <p className="text-[11px] text-muted-foreground">
+                                                    {q.client_phone || 'Tanpa WA'} · {q.quote_date_formatted}
+                                                </p>
+                                            </td>
+
+                                            <td className="px-4 py-3.5 align-top">
+                                                <p className="font-semibold text-foreground">
+                                                    {q.project_title}
+                                                </p>
+                                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                                    {q.items.slice(0, 2).map((it, i) => (
+                                                        <span
+                                                            key={i}
+                                                            className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+                                                        >
+                                                            {it.package_code || 'ITEM'} (
+                                                            {it.unit_type === 'ls'
+                                                                ? 'Ls'
+                                                                : `${it.quantity} m²`}
+                                                            )
+                                                        </span>
+                                                    ))}
+                                                    {q.floor_breakdown && q.floor_breakdown.length > 0 && (
+                                                        <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                                                            {q.floor_breakdown.length} Lantai ·{' '}
+                                                            {q.actual_area ?? 0} m²
+                                                        </span>
+                                                    )}
+                                                    {q.parent_quote_label && (
+                                                        <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-medium text-purple-800">
+                                                            Induk: {q.parent_quote_label}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="mt-1.5">
+                                                    {q.project_id ? (
+                                                        <Link
+                                                            href={route('projects.show', q.project_id)}
+                                                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                                                        >
+                                                            Sinkron: {q.project_name}
+                                                            <ArrowUpRight className="size-3" />
+                                                        </Link>
+                                                    ) : (
+                                                        q.document_kind !== 'survey_only' && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleConvertToProject(q)}
+                                                                className="inline-flex items-center gap-1 rounded-md border border-dashed border-primary/40 bg-primary/5 px-2 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary/10"
+                                                            >
+                                                                <FolderPlus className="size-3" />
+                                                                Jadikan Proyek Perencanaan
+                                                            </button>
+                                                        )
+                                                    )}
+                                                </div>
+                                            </td>
+
+                                            <td className="px-4 py-3.5 align-top">
+                                                <span
+                                                    className={cn(
+                                                        'inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-semibold ring-1',
+                                                        stBadge.cls,
+                                                    )}
+                                                >
+                                                    {stBadge.label}
+                                                </span>
+                                                <p className="mt-1 font-mono text-[11px] font-semibold text-foreground">
+                                                    Tahap: {q.stage_label}
+                                                </p>
+                                                {q.survey_fee > 0 && q.survey_mode !== 'excluded' && (
+                                                    <p className="mt-0.5 text-[10px] text-teal-700">
+                                                        {q.survey_mode === 'included'
+                                                            ? 'Survey (Awal):'
+                                                            : 'Survey Terpisah:'}{' '}
+                                                        {formatRp(q.survey_fee)}{' '}
+                                                        {q.survey_paid_at ? '✓ Lunas' : '(Belum)'}
+                                                    </p>
+                                                )}
+                                            </td>
+
+                                            <td className="px-4 py-3.5 text-right align-top">
+                                                <div className="flex items-center justify-end gap-1.5">
+                                                    {q.agreed_contract_value &&
+                                                    q.agreed_contract_value > 0 ? (
+                                                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800">
+                                                            Harga Deal
+                                                        </span>
+                                                    ) : null}
+                                                    <p className="font-mono text-sm font-bold text-foreground">
+                                                        {formatRp(q.total_billable)}
+                                                    </p>
+                                                </div>
+                                                <p className="mt-0.5 text-[11px] text-emerald-700">
+                                                    Masuk: {formatRp(q.paid_total)} ({paidPct}%)
+                                                </p>
+                                                <div className="mt-1 ml-auto h-1.5 w-28 overflow-hidden rounded-full bg-muted">
+                                                    <div
+                                                        className="h-full rounded-full bg-emerald-600"
+                                                        style={{ width: `${paidPct}%` }}
+                                                    />
+                                                </div>
+                                            </td>
+
+                                            <td className="px-4 py-3.5 text-right align-top">
+                                                <div className="flex flex-wrap justify-end gap-1.5">
+                                                    {q.document_kind !== 'survey_only' && (
+                                                        <a
+                                                            href={route(
+                                                                'planning-documents.pdf.quotation',
+                                                                q.id,
+                                                            )}
+                                                            className="inline-flex h-7 items-center gap-1 rounded-md border bg-background px-2 text-[11px] font-semibold text-foreground hover:bg-muted"
+                                                            title="Download Surat Penawaran PDF"
+                                                        >
+                                                            <FileText className="size-3 text-primary" />
+                                                            SP PDF
+                                                        </a>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openPaymentModal(q)}
+                                                        className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 text-[11px] font-semibold text-primary-foreground hover:bg-primary/90"
+                                                    >
+                                                        <Wallet className="size-3" />
+                                                        Invoice &amp; Kwitansi
+                                                    </button>
+                                                    {q.document_kind === 'main' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openAddendumModal(q)}
+                                                            className="inline-flex h-7 items-center gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 text-[11px] font-semibold text-purple-800 hover:bg-purple-100"
+                                                            title="Buat Adendum / Pekerjaan Tambahan"
+                                                        >
+                                                            <FilePlus2 className="size-3" />
+                                                            + Adendum
+                                                        </button>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openEditModal(q)}
+                                                        className="inline-flex h-7 items-center rounded-md border bg-background px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                                        title="Edit Dokumen"
+                                                    >
+                                                        <Edit3 className="size-3.5" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDelete(q)}
+                                                        className="inline-flex h-7 items-center rounded-md border bg-background px-2 text-muted-foreground hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                                                        title="Hapus Dokumen"
+                                                    >
+                                                        <Trash2 className="size-3.5" />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        );
+    };
+
     return (
         <AppShell initialActive="planning-documents">
             <Head title="Penawaran, Invoice & Kwitansi" />
@@ -798,212 +1068,51 @@ export default function PlanningDocumentsIndex({
                     </div>
                 </div>
 
-                {/* Documents Table */}
-                <div className="overflow-hidden rounded-xl border bg-card shadow-2xs">
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs">
-                            <thead>
-                                <tr className="border-b bg-muted/40 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                    <th className="px-4 py-3">No / Klien</th>
-                                    <th className="px-4 py-3">Proyek &amp; Sinkronisasi</th>
-                                    <th className="px-4 py-3">Status &amp; Tahap</th>
-                                    <th className="px-4 py-3 text-right">Nilai &amp; Pembayaran</th>
-                                    <th className="px-4 py-3 text-right">Dokumen PDF &amp; Aksi</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y">
-                                {quotes.length === 0 ? (
-                                    <tr>
-                                        <td colSpan={5} className="px-6 py-12 text-center text-muted-foreground">
-                                            Belum ada data penawaran/invoice yang cocok dengan filter.
-                                        </td>
-                                    </tr>
-                                ) : (
-                                    quotes.map((q) => {
-                                        const stBadge = STATUS_BADGE[q.status] ?? STATUS_BADGE.follow_up;
-                                        const kindBadge = KIND_BADGE[q.document_kind] ?? KIND_BADGE.main;
-                                        const paidPct =
-                                            q.total_billable > 0
-                                                ? Math.min(100, Math.round((q.paid_total / q.total_billable) * 100))
-                                                : 0;
+                {/* Documents Tables — Separated into Penawaran (Belum Deal) vs Deal (Progress & Lunas) */}
+                {statusFilter === 'all' ? (
+                    <div className="space-y-5">
+                        {renderDocumentsTable({
+                            title: 'Masih Penawaran (Belum Deal)',
+                            subtitle: 'Tahap follow up — belum masuk perhitungan Total Nilai Kontrak',
+                            accentCls: 'bg-amber-50 text-amber-800 ring-amber-200',
+                            items: groupedQuotes.followUp,
+                            emptyText: 'Tidak ada dokumen yang sedang dalam tahap penawaran.',
+                        })}
 
-                                        return (
-                                            <tr key={q.id} className="hover:bg-muted/20">
-                                                <td className="px-4 py-3.5 align-top">
-                                                    <div className="flex items-center gap-1.5">
-                                                        <span className="font-mono font-bold text-primary">
-                                                            #{q.client_number_formatted}
-                                                        </span>
-                                                        <span
-                                                            className={cn(
-                                                                'rounded px-1.5 py-0.5 text-[10px] font-semibold',
-                                                                kindBadge.cls,
-                                                            )}
-                                                        >
-                                                            {kindBadge.label}
-                                                        </span>
-                                                    </div>
-                                                    <p className="mt-1 text-sm font-bold text-foreground">
-                                                        {q.client_name}
-                                                    </p>
-                                                    <p className="text-[11px] text-muted-foreground">
-                                                        {q.client_phone || 'Tanpa WA'} · {q.quote_date_formatted}
-                                                    </p>
-                                                </td>
+                        {renderDocumentsTable({
+                            title: 'Deal · Progress & Lunas',
+                            subtitle: 'Kontrak berjalan (di atas) dan kontrak lunas/selesai',
+                            accentCls: 'bg-emerald-50 text-emerald-800 ring-emerald-200',
+                            items: groupedQuotes.activeAndDone,
+                            emptyText: 'Belum ada kontrak deal (progress / lunas) yang cocok dengan filter.',
+                        })}
 
-                                                <td className="px-4 py-3.5 align-top">
-                                                    <p className="font-semibold text-foreground">{q.project_title}</p>
-                                                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                                                        {q.items.slice(0, 2).map((it, i) => (
-                                                            <span
-                                                                key={i}
-                                                                className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
-                                                            >
-                                                                {it.package_code || 'ITEM'} (
-                                                                {it.unit_type === 'ls'
-                                                                    ? 'Ls'
-                                                                    : `${it.quantity} m²`}
-                                                                )
-                                                            </span>
-                                                        ))}
-                                                        {q.floor_breakdown && q.floor_breakdown.length > 0 && (
-                                                            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-                                                                {q.floor_breakdown.length} Lantai · {q.actual_area ?? 0} m²
-                                                            </span>
-                                                        )}
-                                                        {q.parent_quote_label && (
-                                                            <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-medium text-purple-800">
-                                                                Induk: {q.parent_quote_label}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                    <div className="mt-1.5">
-                                                        {q.project_id ? (
-                                                            <Link
-                                                                href={route('projects.show', q.project_id)}
-                                                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
-                                                            >
-                                                                Sinkron: {q.project_name}
-                                                                <ArrowUpRight className="size-3" />
-                                                            </Link>
-                                                        ) : (
-                                                            q.document_kind !== 'survey_only' && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => handleConvertToProject(q)}
-                                                                    className="inline-flex items-center gap-1 rounded-md border border-dashed border-primary/40 bg-primary/5 px-2 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary/10"
-                                                                >
-                                                                    <FolderPlus className="size-3" />
-                                                                    Jadikan Proyek Perencanaan
-                                                                </button>
-                                                            )
-                                                        )}
-                                                    </div>
-                                                </td>
-
-                                                <td className="px-4 py-3.5 align-top">
-                                                    <span
-                                                        className={cn(
-                                                            'inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-semibold ring-1',
-                                                            stBadge.cls,
-                                                        )}
-                                                    >
-                                                        {stBadge.label}
-                                                    </span>
-                                                    <p className="mt-1 font-mono text-[11px] font-semibold text-foreground">
-                                                        Tahap: {q.stage_label}
-                                                    </p>
-                                                    {q.survey_fee > 0 && q.survey_mode !== 'excluded' && (
-                                                        <p className="mt-0.5 text-[10px] text-teal-700">
-                                                            {q.survey_mode === 'included' ? 'Survey (Awal):' : 'Survey Terpisah:'}{' '}
-                                                            {formatRp(q.survey_fee)}{' '}
-                                                            {q.survey_paid_at ? '✓ Lunas' : '(Belum)'}
-                                                        </p>
-                                                    )}
-                                                </td>
-
-                                                <td className="px-4 py-3.5 text-right align-top">
-                                                    <div className="flex items-center justify-end gap-1.5">
-                                                        {q.agreed_contract_value && q.agreed_contract_value > 0 ? (
-                                                            <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800">
-                                                                Harga Deal
-                                                            </span>
-                                                        ) : null}
-                                                        <p className="font-mono text-sm font-bold text-foreground">
-                                                            {formatRp(q.total_billable)}
-                                                        </p>
-                                                    </div>
-                                                    <p className="mt-0.5 text-[11px] text-emerald-700">
-                                                        Masuk: {formatRp(q.paid_total)} ({paidPct}%)
-                                                    </p>
-                                                    <div className="mt-1 ml-auto h-1.5 w-28 overflow-hidden rounded-full bg-muted">
-                                                        <div
-                                                            className="h-full rounded-full bg-emerald-600"
-                                                            style={{ width: `${paidPct}%` }}
-                                                        />
-                                                    </div>
-                                                </td>
-
-                                                <td className="px-4 py-3.5 text-right align-top">
-                                                    <div className="flex flex-wrap justify-end gap-1.5">
-                                                        {q.document_kind !== 'survey_only' && (
-                                                            <a
-                                                                href={route(
-                                                                    'planning-documents.pdf.quotation',
-                                                                    q.id,
-                                                                )}
-                                                                className="inline-flex h-7 items-center gap-1 rounded-md border bg-background px-2 text-[11px] font-semibold text-foreground hover:bg-muted"
-                                                                title="Download Surat Penawaran PDF"
-                                                            >
-                                                                <FileText className="size-3 text-primary" />
-                                                                SP PDF
-                                                            </a>
-                                                        )}
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => openPaymentModal(q)}
-                                                            className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 text-[11px] font-semibold text-primary-foreground hover:bg-primary/90"
-                                                        >
-                                                            <Wallet className="size-3" />
-                                                            Invoice &amp; Kwitansi
-                                                        </button>
-                                                        {q.document_kind === 'main' && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => openAddendumModal(q)}
-                                                                className="inline-flex h-7 items-center gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 text-[11px] font-semibold text-purple-800 hover:bg-purple-100"
-                                                                title="Buat Adendum / Pekerjaan Tambahan"
-                                                            >
-                                                                <FilePlus2 className="size-3" />
-                                                                + Adendum
-                                                            </button>
-                                                        )}
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => openEditModal(q)}
-                                                            className="inline-flex h-7 items-center rounded-md border bg-background px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                                            title="Edit Dokumen"
-                                                        >
-                                                            <Edit3 className="size-3.5" />
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleDelete(q)}
-                                                            className="inline-flex h-7 items-center rounded-md border bg-background px-2 text-muted-foreground hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
-                                                            title="Hapus Dokumen"
-                                                        >
-                                                            <Trash2 className="size-3.5" />
-                                                        </button>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        );
-                                    })
-                                )}
-                            </tbody>
-                        </table>
+                        {groupedQuotes.cancelled.length > 0 &&
+                            renderDocumentsTable({
+                                title: 'Tidak Deal / Dibatalkan',
+                                subtitle: 'Arsip penawaran yang tidak berlanjut',
+                                accentCls: 'bg-rose-50 text-rose-700 ring-rose-200',
+                                items: groupedQuotes.cancelled,
+                                emptyText: 'Tidak ada penawaran yang dibatalkan.',
+                            })}
                     </div>
-                </div>
+                ) : (
+                    renderDocumentsTable({
+                        title:
+                            statusFilter === 'follow_up'
+                                ? 'Masih Penawaran (Belum Deal)'
+                                : statusFilter === 'progress'
+                                  ? 'Deal · Progress'
+                                  : statusFilter === 'done'
+                                    ? 'Lunas / Selesai'
+                                    : 'Tidak Deal / Dibatalkan',
+                        subtitle: 'Hasil filter status dokumen',
+                        accentCls:
+                            STATUS_BADGE[statusFilter]?.cls ?? 'bg-muted text-foreground ring-border',
+                        items: quotes,
+                        emptyText: 'Belum ada data penawaran/invoice yang cocok dengan filter.',
+                    })
+                )}
             </div>
 
             {/* MODAL 1: PUSAT PEMBAYARAN, INVOICE & KWITANSI PDF */}
