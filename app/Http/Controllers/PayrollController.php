@@ -284,7 +284,8 @@ class PayrollController extends Controller
                 // Aggregate attendances within cut-off date range
                 $attendances = Attendance::query()
                     ->where('user_id', $empUser->id)
-                    ->whereBetween('date', [$startDate, $endDate])
+                    ->whereDate('date', '>=', $startDate)
+                    ->whereDate('date', '<=', $endDate)
                     ->get();
 
                 $presentDays = $attendances

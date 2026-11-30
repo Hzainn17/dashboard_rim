@@ -97,7 +97,8 @@ class CalendarController extends Controller
             ->with(['user.employee', 'siteVisitProject:id,name,location'])
             ->where('mode', 'site_visit')
             ->whereHas('user', fn ($uq) => $uq->whereDoesntHave('employee', fn ($eq) => $eq->where('work_type', 'lapangan')))
-            ->whereBetween('date', [$rangeStart->toDateString(), $rangeEnd->toDateString()])
+            ->whereDate('date', '>=', $rangeStart->toDateString())
+            ->whereDate('date', '<=', $rangeEnd->toDateString())
             ->get()
             ->map(fn (Attendance $att) => [
                 'id' => "site_visit_{$att->id}",
@@ -129,8 +130,12 @@ class CalendarController extends Controller
             ->with(['project.members.employee'])
             ->whereHas('project', fn ($q) => $q->where('status', '!=', 'survey'))
             ->where(function ($q) use ($rangeStart, $rangeEnd): void {
-                $q->whereBetween('update_design_date', [$rangeStart->toDateString(), $rangeEnd->toDateString()])
-                    ->orWhereBetween('client_response_date', [$rangeStart->toDateString(), $rangeEnd->toDateString()]);
+                $q->where(fn ($sub) => $sub
+                    ->whereDate('update_design_date', '>=', $rangeStart->toDateString())
+                    ->whereDate('update_design_date', '<=', $rangeEnd->toDateString()))
+                    ->orWhere(fn ($sub) => $sub
+                        ->whereDate('client_response_date', '>=', $rangeStart->toDateString())
+                        ->whereDate('client_response_date', '<=', $rangeEnd->toDateString()));
             })
             ->get()
             ->flatMap(function (ProjectStage $stage) use ($rangeStart, $rangeEnd): array {
