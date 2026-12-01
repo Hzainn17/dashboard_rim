@@ -27,7 +27,7 @@ Route::post('/brief/{token}', [ProjectClientBriefController::class, 'submit'])
     ->middleware('throttle:10,1')
     ->name('brief.submit');
 Route::get('/brief/{token}/files/{filename}', [ProjectClientBriefController::class, 'servePublicFile'])
-    ->middleware('throttle:brief-view')
+    ->middleware('throttle:brief-file')
     ->name('brief.file');
 
 Route::middleware(['auth', 'verified'])->group(function () {

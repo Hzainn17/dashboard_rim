@@ -38,6 +38,7 @@ import {
     mapsOpenUrl,
 } from '@/Components/client-brief/types';
 import { cn } from '@/lib/utils';
+import { prepareWebImage } from '@/lib/image-upload';
 
 export interface ProjectBriefData {
     stage_key?: 'survey' | 'conceptual' | 'development' | string;
@@ -151,12 +152,25 @@ export function ProjectBriefTab({
         setManualAnswer(key, next);
     };
 
-    const handleManualFileSelect = (key: string, fileList: FileList | null) => {
+    const handleManualFileSelect = async (key: string, fileList: FileList | null) => {
         if (!fileList) return;
-        const added = Array.from(fileList);
+        const prepared: File[] = [];
+        for (const f of Array.from(fileList)) {
+            if (f.type.startsWith('image/')) {
+                const res = await prepareWebImage(f, {
+                    maxWidth: 1400,
+                    maxHeight: 1400,
+                    maxBytes: 10 * 1024 * 1024,
+                    quality: 0.8,
+                });
+                prepared.push(res.file);
+            } else {
+                prepared.push(f);
+            }
+        }
         setManualNewFiles((prev) => ({
             ...prev,
-            [key]: [...(prev[key] || []), ...added],
+            [key]: [...(prev[key] || []), ...prepared],
         }));
     };
 
@@ -278,9 +292,15 @@ export function ProjectBriefTab({
         setUploadingRefIdx(idx);
         try {
             const uploaded: BriefFile[] = [];
-            for (const file of Array.from(fileList)) {
+            for (const rawFile of Array.from(fileList)) {
+                const { file: optimizedFile } = await prepareWebImage(rawFile, {
+                    maxWidth: 1400,
+                    maxHeight: 1400,
+                    maxBytes: 5 * 1024 * 1024,
+                    quality: 0.8,
+                });
                 const fd = new FormData();
-                fd.append('image', file);
+                fd.append('image', optimizedFile);
                 fd.append('stage_key', currentStageKey);
                 const res = await axios.post<BriefFile>(
                     route('projects.brief.reference-image', projectId),

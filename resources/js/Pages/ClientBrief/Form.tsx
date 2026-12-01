@@ -28,6 +28,7 @@ import {
     mapsOpenUrl,
 } from '@/Components/client-brief/types';
 import { type PageProps } from '@/types';
+import { prepareWebImage } from '@/lib/image-upload';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -144,12 +145,26 @@ export default function ClientBriefForm({
         );
     };
 
-    const handleFileSelect = (key: string, fileList: FileList | null) => {
+    const handleFileSelect = async (key: string, fileList: FileList | null) => {
         if (isLocked || !fileList) return;
-        const added = Array.from(fileList);
+        const rawFiles = Array.from(fileList);
+        const prepared: File[] = [];
+        for (const f of rawFiles) {
+            if (f.type.startsWith('image/')) {
+                const res = await prepareWebImage(f, {
+                    maxWidth: 1400,
+                    maxHeight: 1400,
+                    maxBytes: 10 * 1024 * 1024,
+                    quality: 0.8,
+                });
+                prepared.push(res.file);
+            } else {
+                prepared.push(f);
+            }
+        }
         setNewFiles((prev) => ({
             ...prev,
-            [key]: [...(prev[key] || []), ...added],
+            [key]: [...(prev[key] || []), ...prepared],
         }));
     };
 

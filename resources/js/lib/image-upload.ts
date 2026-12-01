@@ -48,10 +48,15 @@ export async function prepareWebImage(
         ctx.drawImage(bitmap, 0, 0, targetW, targetH);
         bitmap.close();
 
-        const outputType = file.type === 'image/png' ? 'image/jpeg' : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
-        const blob = await new Promise<Blob | null>((resolve) =>
-            canvas.toBlob(resolve, outputType, quality)
-        );
+        const tryBlob = (type: string) =>
+            new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+
+        let outputType = 'image/webp';
+        let blob = await tryBlob(outputType);
+        if (!blob || blob.type !== 'image/webp') {
+            outputType = 'image/jpeg';
+            blob = await tryBlob(outputType);
+        }
 
         if (!blob) {
             return { file };

@@ -50,6 +50,7 @@ class ClientBriefMultiStageTest extends TestCase
 
         $this->assertArrayHasKey('url', $refUpload);
         $this->assertStringStartsWith('/brief/', $refUpload['url']);
+        $this->assertStringEndsWith('.webp', $refUpload['url']);
 
         // Reference image is viewable by client filling the form & owner
         $this->get($refUpload['url'])->assertOk();

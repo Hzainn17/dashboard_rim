@@ -92,9 +92,7 @@ class ProjectClientBriefController extends Controller
 
         /** @var UploadedFile $image */
         $image = $request->file('image');
-        $ext = strtolower($image->guessExtension() ?: 'jpg');
-        $filename = 'ref-'.(string) Str::uuid().'.'.$ext;
-        $image->move($uploadDir, $filename);
+        $filename = $this->storeOptimizedBriefUpload($image, $uploadDir, 'ref-');
 
         return response()->json([
             'url' => route('brief.file', ['token' => $brief->token, 'filename' => $filename], false),
@@ -362,7 +360,7 @@ class ProjectClientBriefController extends Controller
         $ext = strtolower(pathinfo($fullPath, PATHINFO_EXTENSION));
         $headers = [
             'X-Content-Type-Options' => 'nosniff',
-            'Cache-Control' => 'private, max-age=3600',
+            'Cache-Control' => 'private, max-age=86400, immutable',
         ];
 
         if ($ext === 'pdf') {
@@ -447,9 +445,7 @@ class ProjectClientBriefController extends Controller
                 $uploads = $request->file("files.{$key}", []);
                 foreach ($uploads as $upload) {
                     File::ensureDirectoryExists($uploadDir);
-                    $ext = strtolower($upload->guessExtension() ?: 'jpg');
-                    $filename = (string) Str::uuid().'.'.$ext;
-                    $upload->move($uploadDir, $filename);
+                    $filename = $this->storeOptimizedBriefUpload($upload, $uploadDir);
                     $kept->push([
                         'url' => route('brief.file', ['token' => $brief->token, 'filename' => $filename], false),
                         'name' => $upload->getClientOriginalName(),
@@ -469,6 +465,60 @@ class ProjectClientBriefController extends Controller
             'status' => 'submitted',
             'submitted_at' => now(),
         ]);
+    }
+
+    /**
+     * Resize & convert uploaded images to lightweight WebP (max 1400px, quality 80)
+     * so multi-photo client briefs load smoothly on every device without crashing memory.
+     */
+    private function storeOptimizedBriefUpload(UploadedFile $upload, string $uploadDir, string $prefix = ''): string
+    {
+        $ext = strtolower($upload->guessExtension() ?: $upload->getClientOriginalExtension() ?: 'jpg');
+        $uuid = $prefix.(string) Str::uuid();
+
+        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) && function_exists('imagecreatefromstring') && function_exists('imagewebp')) {
+            $raw = @file_get_contents($upload->getRealPath());
+            $src = $raw !== false ? @imagecreatefromstring($raw) : false;
+
+            if ($src !== false) {
+                $origW = imagesx($src);
+                $origH = imagesy($src);
+                $maxDim = 1400;
+                $scale = ($origW > $maxDim || $origH > $maxDim)
+                    ? min($maxDim / $origW, $maxDim / $origH)
+                    : 1.0;
+
+                $targetW = max(1, (int) round($origW * $scale));
+                $targetH = max(1, (int) round($origH * $scale));
+
+                $canvas = imagecreatetruecolor($targetW, $targetH);
+                if ($canvas !== false) {
+                    imagealphablending($canvas, false);
+                    imagesavealpha($canvas, true);
+                    $transparent = imagecolorallocatealpha($canvas, 0, 0, 0, 127);
+                    imagefilledrectangle($canvas, 0, 0, $targetW, $targetH, $transparent);
+                    imagecopyresampled($canvas, $src, 0, 0, 0, 0, $targetW, $targetH, $origW, $origH);
+
+                    $webpName = "{$uuid}.webp";
+                    $destPath = $uploadDir.DIRECTORY_SEPARATOR.$webpName;
+                    $saved = @imagewebp($canvas, $destPath, 80);
+
+                    imagedestroy($canvas);
+                    imagedestroy($src);
+
+                    if ($saved && is_file($destPath)) {
+                        return $webpName;
+                    }
+                } else {
+                    imagedestroy($src);
+                }
+            }
+        }
+
+        $filename = "{$uuid}.{$ext}";
+        $upload->move($uploadDir, $filename);
+
+        return $filename;
     }
 
     private function resolveStageKey(Request $request): string
