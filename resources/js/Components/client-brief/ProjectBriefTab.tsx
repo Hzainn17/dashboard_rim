@@ -1056,191 +1056,265 @@ export function ProjectBriefTab({
                     </div>
                 </form>
             ) : (
-            /* Client Responses Grouped by Section */
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                {sections.map((group) => (
+            /* Client Responses Grouped by Section — Clear Question vs Client Answer vs Studio Reference */
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                {sections.map((group, groupIdx) => (
                     <section
                         key={group.section}
-                        className="rounded-2xl border bg-card p-5 flex flex-col gap-4"
+                        className="flex flex-col overflow-hidden rounded-2xl border bg-card shadow-2xs"
                     >
-                        <div className="flex items-center justify-between border-b pb-2.5">
-                            <h4 className="text-xs font-bold uppercase tracking-wider text-[#46797b]">
-                                {group.section}
-                            </h4>
-                            <span className="text-[11px] text-muted-foreground">
-                                {group.fields.length} item
+                        <div className="flex items-center justify-between border-b bg-muted/30 px-5 py-3.5">
+                            <div className="flex items-center gap-2.5">
+                                <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-[#46797b] font-mono text-[11px] font-bold text-white">
+                                    {String(groupIdx + 1).padStart(2, '0')}
+                                </span>
+                                <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                                    {group.section}
+                                </h4>
+                            </div>
+                            <span className="rounded-full bg-background px-2 py-0.5 text-[10.5px] font-semibold text-muted-foreground border">
+                                {group.fields.length} pertanyaan
                             </span>
                         </div>
 
-                        <div className="flex flex-col gap-3.5">
-                            {group.fields.map((field) => {
+                        <div className="flex flex-col gap-3 p-4">
+                            {group.fields.map((field, fieldIdx) => {
                                 const val = brief.responses?.[field.key];
+                                const hasRefImages =
+                                    Array.isArray(field.reference_images) &&
+                                    field.reference_images.length > 0;
+                                const isAnswered =
+                                    field.type === 'files'
+                                        ? Array.isArray(val) && val.length > 0
+                                        : field.type === 'multiselect'
+                                          ? Array.isArray(val) && val.length > 0
+                                          : field.type === 'maps'
+                                            ? Boolean(
+                                                  val &&
+                                                      ((val as BriefMapsValue).url ||
+                                                          (val as BriefMapsValue).lat),
+                                              )
+                                            : val !== undefined &&
+                                              val !== null &&
+                                              String(val).trim() !== '';
 
                                 return (
-                                    <div key={field.key} className="flex flex-col gap-1">
-                                        <span className="text-[11px] font-semibold text-muted-foreground">
-                                            {field.label}
-                                        </span>
+                                    <div
+                                        key={field.key}
+                                        className="rounded-xl border border-border/80 bg-background/60 p-3.5"
+                                    >
+                                        {/* 1. PERTANYAAN */}
+                                        <div className="flex items-start justify-between gap-2">
+                                            <p className="text-xs font-semibold leading-snug text-muted-foreground">
+                                                <span className="mr-1.5 font-mono text-[11px] font-bold text-[#46797b]">
+                                                    {fieldIdx + 1}.
+                                                </span>
+                                                {field.label}
+                                            </p>
+                                            <span
+                                                className={cn(
+                                                    'shrink-0 rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wide',
+                                                    isAnswered
+                                                        ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                                                        : 'bg-slate-100 text-slate-500',
+                                                )}
+                                            >
+                                                {isAnswered ? 'Terjawab' : 'Kosong'}
+                                            </span>
+                                        </div>
 
-                                        {field.reference_images &&
-                                            field.reference_images.length > 0 && (
-                                                <div className="my-1 flex flex-wrap gap-1.5">
-                                                    {field.reference_images.map((refImg, rIdx) => (
+                                        {/* 2. JAWABAN KLIEN / OWNER */}
+                                        <div
+                                            className={cn(
+                                                'mt-2.5 rounded-lg border-l-[3px] px-3 py-2.5',
+                                                isAnswered
+                                                    ? 'border-l-[#46797b] bg-[#46797b]/[0.04]'
+                                                    : 'border-l-slate-200 bg-muted/30',
+                                            )}
+                                        >
+                                            <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[#2f5456]">
+                                                {field.type === 'files'
+                                                    ? `Lampiran dari Klien / Owner${Array.isArray(val) && val.length > 0 ? ` (${val.length} file)` : ''}`
+                                                    : 'Jawaban Klien'}
+                                            </p>
+
+                                            {field.type === 'maps' ? (() => {
+                                                const mapVal = val as BriefMapsValue | undefined;
+                                                const embed = mapsEmbedUrl(mapVal);
+                                                const openHref = mapsOpenUrl(mapVal);
+
+                                                if (!mapVal || (!mapVal.url && !mapVal.lat)) {
+                                                    return (
+                                                        <span className="text-xs italic text-muted-foreground">
+                                                            Belum diisi klien
+                                                        </span>
+                                                    );
+                                                }
+
+                                                return (
+                                                    <div className="flex flex-col gap-2">
+                                                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                                            <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                                                                <MapPin className="size-3.5 text-[#46797b]" />
+                                                                {mapVal.lat && mapVal.lng
+                                                                    ? `${mapVal.lat}, ${mapVal.lng}`
+                                                                    : 'Link Google Maps tersedia'}
+                                                            </span>
+                                                            {openHref && (
+                                                                <a
+                                                                    href={openHref}
+                                                                    target="_blank"
+                                                                    rel="noreferrer"
+                                                                    className="inline-flex items-center gap-1 font-semibold text-[#46797b] hover:underline"
+                                                                >
+                                                                    <span>Buka Maps</span>
+                                                                    <ExternalLink className="size-3" />
+                                                                </a>
+                                                            )}
+                                                        </div>
+                                                        {embed && (
+                                                            <iframe
+                                                                title={`Peta ${field.label}`}
+                                                                src={embed}
+                                                                className="h-44 w-full rounded-lg border"
+                                                                loading="lazy"
+                                                            />
+                                                        )}
+                                                    </div>
+                                                );
+                                            })() : field.type === 'compass' ? (
+                                                val ? (
+                                                    <span className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-[#46797b]/30 bg-white px-2.5 py-1 text-xs font-bold text-[#2f5456]">
+                                                        <Compass className="size-3.5" />
+                                                        <span>Menghadap {String(val)}</span>
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-xs italic text-muted-foreground">
+                                                        Belum diisi klien
+                                                    </span>
+                                                )
+                                            ) : field.type === 'multiselect' ? (
+                                                Array.isArray(val) && val.length > 0 ? (
+                                                    isDesignStyleField(field) ? (
+                                                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                                                            {(val as string[]).map((item) => {
+                                                                const preview =
+                                                                    getDesignStylePreview(item);
+                                                                return (
+                                                                    <div
+                                                                        key={item}
+                                                                        className="flex items-center gap-2 overflow-hidden rounded-lg border border-[#46797b]/30 bg-white pr-2.5"
+                                                                    >
+                                                                        {preview && (
+                                                                            <img
+                                                                                src={preview.image}
+                                                                                alt={item}
+                                                                                loading="lazy"
+                                                                                decoding="async"
+                                                                                className="h-10 w-12 shrink-0 object-cover"
+                                                                            />
+                                                                        )}
+                                                                        <span className="truncate py-1.5 pl-1 text-[11px] font-semibold text-foreground">
+                                                                            {item}
+                                                                        </span>
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    ) : (
+                                                        <div className="flex flex-wrap gap-1.5">
+                                                            {(val as string[]).map((item) => (
+                                                                <span
+                                                                    key={item}
+                                                                    className="inline-flex items-center gap-1 rounded-lg border border-[#46797b]/25 bg-white px-2.5 py-1 text-[11.5px] font-semibold text-[#1b3638]"
+                                                                >
+                                                                    <Check className="size-3 text-[#46797b]" />
+                                                                    {item}
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                    )
+                                                ) : (
+                                                    <span className="text-xs italic text-muted-foreground">
+                                                        Belum diisi klien
+                                                    </span>
+                                                )
+                                            ) : field.type === 'files' ? (
+                                                Array.isArray(val) && val.length > 0 ? (
+                                                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                                                        {(val as BriefFile[]).map((f) => (
+                                                            <a
+                                                                key={f.url}
+                                                                href={f.url}
+                                                                target="_blank"
+                                                                rel="noreferrer"
+                                                                className="group flex flex-col overflow-hidden rounded-lg border border-emerald-200 bg-white transition hover:border-emerald-500"
+                                                            >
+                                                                {isImageUrl(f.url) ? (
+                                                                    <img
+                                                                        src={f.url}
+                                                                        alt={f.name}
+                                                                        loading="lazy"
+                                                                        decoding="async"
+                                                                        className="h-24 w-full object-cover transition-transform group-hover:scale-105"
+                                                                    />
+                                                                ) : (
+                                                                    <div className="flex h-24 w-full items-center justify-center bg-slate-50">
+                                                                        <FileText className="size-7 text-slate-400" />
+                                                                    </div>
+                                                                )}
+                                                                <span className="truncate px-2 py-1.5 text-[10.5px] font-medium text-foreground group-hover:underline">
+                                                                    {f.name}
+                                                                </span>
+                                                            </a>
+                                                        ))}
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-xs italic text-muted-foreground">
+                                                        Belum ada lampiran dari klien
+                                                    </span>
+                                                )
+                                            ) : val !== undefined &&
+                                              val !== null &&
+                                              String(val).trim() !== '' ? (
+                                                <p className="whitespace-pre-line text-[13px] font-semibold leading-relaxed text-foreground">
+                                                    {String(val)}
+                                                </p>
+                                            ) : (
+                                                <span className="text-xs italic text-muted-foreground">
+                                                    Belum diisi klien
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        {/* 3. REFERENSI GAMBAR DARI TIM RIM (Dipisah Jelas dari Lampiran Klien) */}
+                                        {hasRefImages && (
+                                            <div className="mt-2.5 rounded-lg border border-dashed border-amber-200 bg-amber-50/40 px-3 py-2">
+                                                <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                                                    Contoh / Referensi dari Tim RIM (
+                                                    {field.reference_images!.length} gambar)
+                                                </p>
+                                                <div className="flex flex-wrap gap-2">
+                                                    {field.reference_images!.map((refImg, rIdx) => (
                                                         <a
                                                             key={`${refImg.url}-${rIdx}`}
                                                             href={refImg.url}
                                                             target="_blank"
                                                             rel="noopener noreferrer"
-                                                            className="group relative overflow-hidden rounded-lg border bg-muted/30"
-                                                            title={`Referensi: ${refImg.name}`}
+                                                            className="group relative overflow-hidden rounded-lg border border-amber-200 bg-white"
+                                                            title={`Referensi Tim RIM: ${refImg.name}`}
                                                         >
                                                             <img
                                                                 src={refImg.url}
                                                                 alt={refImg.name || 'Referensi'}
                                                                 loading="lazy"
+                                                                decoding="async"
                                                                 className="h-14 w-20 object-cover transition-transform group-hover:scale-105"
                                                             />
                                                         </a>
                                                     ))}
                                                 </div>
-                                            )}
-
-                                        {field.type === 'maps' ? (() => {
-                                            const mapVal = val as BriefMapsValue | undefined;
-                                            const embed = mapsEmbedUrl(mapVal);
-                                            const openHref = mapsOpenUrl(mapVal);
-
-                                            if (!mapVal || (!mapVal.url && !mapVal.lat)) {
-                                                return (
-                                                    <span className="text-xs italic text-muted-foreground">
-                                                        Belum diisi klien
-                                                    </span>
-                                                );
-                                            }
-
-                                            return (
-                                                <div className="flex flex-col gap-2 rounded-xl border bg-muted/20 p-2.5">
-                                                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                                        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                                                            <MapPin className="size-3.5 text-[#46797b]" />
-                                                            {mapVal.lat && mapVal.lng
-                                                                ? `${mapVal.lat}, ${mapVal.lng}`
-                                                                : 'Link Google Maps tersedia'}
-                                                        </span>
-                                                        {openHref && (
-                                                            <a
-                                                                href={openHref}
-                                                                target="_blank"
-                                                                rel="noreferrer"
-                                                                className="inline-flex items-center gap-1 font-semibold text-[#46797b] hover:underline"
-                                                            >
-                                                                <span>Buka Maps</span>
-                                                                <ExternalLink className="size-3" />
-                                                            </a>
-                                                        )}
-                                                    </div>
-                                                    {embed && (
-                                                        <iframe
-                                                            title={`Peta ${field.label}`}
-                                                            src={embed}
-                                                            className="h-44 w-full rounded-lg border"
-                                                            loading="lazy"
-                                                        />
-                                                    )}
-                                                </div>
-                                            );
-                                        })() : field.type === 'compass' ? (
-                                            val ? (
-                                                <span className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-[#46797b]/30 bg-[#46797b]/10 px-2.5 py-1 text-xs font-bold text-[#46797b]">
-                                                    <Compass className="size-3.5" />
-                                                    <span>Menghadap {String(val)}</span>
-                                                </span>
-                                            ) : (
-                                                <span className="text-xs italic text-muted-foreground">
-                                                    Belum diisi klien
-                                                </span>
-                                            )
-                                        ) : field.type === 'multiselect' ? (
-                                            Array.isArray(val) && val.length > 0 ? (
-                                                isDesignStyleField(field) ? (
-                                                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                                                        {(val as string[]).map((item) => {
-                                                            const preview = getDesignStylePreview(item);
-                                                            return (
-                                                                <div
-                                                                    key={item}
-                                                                    className="flex items-center gap-2 overflow-hidden rounded-lg border bg-muted/30 pr-2.5"
-                                                                >
-                                                                    {preview && (
-                                                                        <img
-                                                                            src={preview.image}
-                                                                            alt={item}
-                                                                            className="h-10 w-12 shrink-0 object-cover"
-                                                                        />
-                                                                    )}
-                                                                    <span className="truncate py-1.5 pl-1 text-[11px] font-semibold text-foreground">
-                                                                        {item}
-                                                                    </span>
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </div>
-                                                ) : (
-                                                    <div className="flex flex-wrap gap-1.5">
-                                                        {(val as string[]).map((item) => (
-                                                            <span
-                                                                key={item}
-                                                                className="rounded-full border bg-muted/50 px-2.5 py-0.5 text-[11px] font-medium text-foreground"
-                                                            >
-                                                                {item}
-                                                            </span>
-                                                        ))}
-                                                    </div>
-                                                )
-                                            ) : (
-                                                <span className="text-xs italic text-muted-foreground">
-                                                    Belum diisi klien
-                                                </span>
-                                            )
-                                        ) : field.type === 'files' ? (
-                                            Array.isArray(val) && val.length > 0 ? (
-                                                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                                                    {(val as BriefFile[]).map((f) => (
-                                                        <a
-                                                            key={f.url}
-                                                            href={f.url}
-                                                            target="_blank"
-                                                            rel="noreferrer"
-                                                            className="group flex items-center gap-2 rounded-lg border bg-background p-2 text-[11px] hover:border-[#46797b]"
-                                                        >
-                                                            {isImageUrl(f.url) ? (
-                                                                <img
-                                                                    src={f.url}
-                                                                    alt={f.name}
-                                                                    className="size-10 rounded object-cover shrink-0"
-                                                                />
-                                                            ) : (
-                                                                <FileText className="size-5 text-muted-foreground shrink-0" />
-                                                            )}
-                                                            <span className="truncate font-medium text-foreground group-hover:underline">
-                                                                {f.name}
-                                                            </span>
-                                                        </a>
-                                                    ))}
-                                                </div>
-                                            ) : (
-                                                <span className="text-xs italic text-muted-foreground">
-                                                    Belum ada lampiran
-                                                </span>
-                                            )
-                                        ) : val !== undefined && val !== null && String(val).trim() !== '' ? (
-                                            <p className="text-xs font-medium text-foreground whitespace-pre-line">
-                                                {String(val)}
-                                            </p>
-                                        ) : (
-                                            <span className="text-xs italic text-muted-foreground">
-                                                Belum diisi klien
-                                            </span>
+                                            </div>
                                         )}
                                     </div>
                                 );
