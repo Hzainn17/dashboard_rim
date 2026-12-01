@@ -123,4 +123,67 @@ class FieldScheduleCalendarTest extends TestCase
                 ->has('events', 1)
                 ->where('events.0.creator_name', 'Syifa Arsitek Kantor'));
     }
+
+    public function test_field_schedule_can_be_edited_and_dashboard_ringkasan_only_shows_for_field_staff_and_admin(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $fieldWorker = User::factory()->create(['name' => 'Tim Lapangan']);
+        Employee::factory()->field()->create(['user_id' => $fieldWorker->id]);
+
+        $officeWorker = User::factory()->create(['name' => 'Arsitek Kantor']);
+        Employee::factory()->create(['user_id' => $officeWorker->id, 'work_type' => 'kantor']);
+
+        $project = Project::factory()->construction()->create(['owner_id' => $admin->id]);
+        $targetDate = Carbon::today()->addDay()->format('Y-m-d');
+
+        $this->actingAs($admin)->post(route('calendar.events.store'), [
+            'title' => 'Perbaikan Bocor Bu Nissa',
+            'type' => 'field_schedule',
+            'start_date' => $targetDate,
+            'end_date' => $targetDate,
+            'start_time' => '09:00',
+            'project_id' => $project->id,
+            'checklist_items' => [
+                ['text' => 'Jobdesk :', 'done' => false],
+                ['text' => 'tambal retak di carport', 'done' => false],
+            ],
+        ])->assertRedirect();
+
+        $event = CalendarEvent::query()->where('title', 'Perbaikan Bocor Bu Nissa')->firstOrFail();
+
+        // 1. Admin edits schedule to remove stray "Jobdesk :" and add updated item
+        $this->actingAs($admin)->put(route('calendar.events.update', $event), [
+            'title' => 'Perbaikan Bocor Bu Nissa Permata Biru',
+            'description' => 'Bawa material penambalan',
+            'start_date' => $targetDate,
+            'start_time' => '10:00',
+            'project_id' => $project->id,
+            'checklist_items' => [
+                ['text' => 'tambal retak di carport', 'done' => true],
+                ['text' => 'pembersihan kanopi menguning', 'done' => false],
+            ],
+        ])->assertRedirect();
+
+        $event->refresh();
+        $this->assertSame('Perbaikan Bocor Bu Nissa Permata Biru', $event->title);
+        $this->assertCount(2, $event->checklist_items ?? []);
+        $this->assertSame('tambal retak di carport', $event->checklist_items[0]['text']);
+        $this->assertTrue($event->checklist_items[0]['done']);
+
+        // 2. Dashboard Ringkasan shows upcomingFieldSchedules ONLY for Admin & Field Worker, NOT Office Worker
+        $this->actingAs($admin)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('upcomingFieldSchedules', 1));
+
+        $this->actingAs($fieldWorker)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('upcomingFieldSchedules', 1));
+
+        $this->actingAs($officeWorker)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('upcomingFieldSchedules', 0));
+    }
 }

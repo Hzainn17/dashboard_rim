@@ -237,12 +237,15 @@ class DashboardController extends Controller
 
         $dailyTaskProjects = DailyTaskController::getAccessibleProjectsWithKanbanTasks($user);
 
-        $upcomingFieldSchedules = $calendarEvents
-            ->where('type', 'field_schedule')
-            ->where('is_completed', false)
-            ->filter(fn (array $e): bool => $e['date'] >= $today->format('Y-m-d') && $e['date'] <= $today->copy()->addDays(7)->format('Y-m-d'))
-            ->take(5)
-            ->values();
+        $canSeeFieldSchedulesOnDashboard = $user->isAdmin() || $user->employee?->work_type === 'lapangan';
+        $upcomingFieldSchedules = $canSeeFieldSchedulesOnDashboard
+            ? $calendarEvents
+                ->where('type', 'field_schedule')
+                ->where('is_completed', false)
+                ->filter(fn (array $e): bool => $e['date'] >= $today->format('Y-m-d') && $e['date'] <= $today->copy()->addDays(7)->format('Y-m-d'))
+                ->take(5)
+                ->values()
+            : collect();
 
         return Inertia::render('Dashboard', [
             'metrics' => $metrics,

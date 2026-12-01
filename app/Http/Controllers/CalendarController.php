@@ -341,6 +341,84 @@ class CalendarController extends Controller
     }
 
     /**
+     * Update an existing calendar event / field schedule (/calendar/events/{event}).
+     */
+    public function update(Request $request, CalendarEvent $event): RedirectResponse
+    {
+        $user = $request->user();
+        $isParticipant = $event->participants()->where('users.id', $user->id)->exists();
+
+        if (! $user->isAdmin() && $event->created_by !== $user->id && ! $isParticipant) {
+            abort(403, 'Anda tidak memiliki izin untuk mengedit jadwal ini.');
+        }
+
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:1000'],
+            'checklist_items' => ['nullable', 'array'],
+            'checklist_items.*.text' => ['required_with:checklist_items', 'string', 'max:255'],
+            'checklist_items.*.done' => ['nullable', 'boolean'],
+            'location' => ['nullable', 'string', 'max:255'],
+            'start_date' => ['required', 'date'],
+            'start_time' => ['nullable', 'date_format:H:i'],
+            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
+            'end_time' => ['nullable', 'date_format:H:i'],
+            'is_all_day' => ['nullable', 'boolean'],
+            'project_id' => ['nullable', 'exists:projects,id'],
+            'participant_ids' => ['nullable', 'array'],
+            'participant_ids.*' => ['exists:users,id'],
+        ]);
+
+        if (! empty($validated['project_id']) && (int) $validated['project_id'] !== (int) $event->project_id) {
+            $linkedProject = Project::query()->find($validated['project_id']);
+            if ($linkedProject && ! $linkedProject->isAccessibleBy($user)) {
+                abort(403, 'Anda tidak memiliki akses untuk menautkan agenda ke proyek ini.');
+            }
+        }
+
+        $checklistItems = collect($validated['checklist_items'] ?? [])
+            ->map(fn (array $item): array => [
+                'text' => trim($item['text']),
+                'done' => (bool) ($item['done'] ?? false),
+            ])
+            ->filter(fn (array $item): bool => $item['text'] !== '')
+            ->values()
+            ->all();
+
+        $isAllDay = $request->boolean('is_all_day');
+        $startTime = $isAllDay ? '00:00' : (! empty($validated['start_time']) ? $validated['start_time'] : '09:00');
+        $endTime = $isAllDay ? '23:59' : (! empty($validated['end_time']) ? $validated['end_time'] : '12:00');
+        $endDate = $validated['end_date'] ?? $validated['start_date'];
+
+        $startAt = Carbon::parse("{$validated['start_date']} {$startTime}");
+        $endAt = Carbon::parse("{$endDate} {$endTime}");
+
+        $event->update([
+            'title' => $validated['title'],
+            'description' => $validated['description'] ?? null,
+            'checklist_items' => ! empty($checklistItems) ? $checklistItems : null,
+            'location' => $validated['location'] ?? null,
+            'start_at' => $startAt,
+            'end_at' => $endAt,
+            'is_all_day' => $isAllDay,
+            'project_id' => $validated['project_id'] ?? null,
+        ]);
+
+        if (array_key_exists('participant_ids', $validated)) {
+            $event->participants()->sync($validated['participant_ids'] ?? []);
+        }
+
+        ActivityLog::record(
+            action: $event->type === 'field_schedule' ? 'field_project.schedule_updated' : 'calendar.event_updated',
+            description: "{$user->name} memperbarui jadwal '{$event->title}' ({$startAt->translatedFormat('d M Y')})",
+            reference: $event,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Jadwal '{$event->title}' berhasil diperbarui.");
+    }
+
+    /**
      * Toggle completion or repair checklist items on a calendar event (/calendar/events/{event}/toggle).
      */
     public function toggleFieldSchedule(Request $request, CalendarEvent $event): RedirectResponse

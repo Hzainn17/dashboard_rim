@@ -10,6 +10,7 @@ import {
     Clock,
     HardHat,
     MapPin,
+    Pencil,
     Plus,
     Trash2,
     Wrench,
@@ -79,6 +80,7 @@ export function FieldScheduleCalendar({ schedules, projects, teamMembers }: Prop
     const [view, setView] = useState<{ y: number; m: number }>({ y: todayY, m: todayM - 1 });
     const [selectedDate, setSelectedDate] = useState<string | null>(null);
     const [showModal, setShowModal] = useState(false);
+    const [editingSchedule, setEditingSchedule] = useState<FieldScheduleItem | null>(null);
     const [checklistText, setChecklistText] = useState('');
 
     const defaultFieldIds = useMemo(
@@ -136,6 +138,7 @@ export function FieldScheduleCalendar({ schedules, projects, teamMembers }: Prop
 
     const openCreateModal = (presetDate?: string) => {
         const d = presetDate || selectedDate || todayKey;
+        setEditingSchedule(null);
         form.reset();
         form.clearErrors();
         form.setData({
@@ -153,6 +156,29 @@ export function FieldScheduleCalendar({ schedules, projects, teamMembers }: Prop
             checklist_items: [],
         });
         setChecklistText('');
+        setShowModal(true);
+    };
+
+    const openEditModal = (schedule: FieldScheduleItem) => {
+        setEditingSchedule(schedule);
+        form.clearErrors();
+        const startTimeVal =
+            schedule.time && /^\d{2}:\d{2}$/.test(schedule.time) ? schedule.time : '09:00';
+        form.setData({
+            title: schedule.title,
+            description: schedule.description ?? '',
+            location: schedule.location ?? '',
+            type: 'field_schedule',
+            start_date: schedule.date,
+            end_date: schedule.date,
+            start_time: startTimeVal,
+            end_time: '12:00',
+            is_all_day: Boolean(schedule.is_all_day),
+            project_id: schedule.project_id ?? '',
+            participant_ids: schedule.participants.map((p) => p.id),
+            checklist_items: schedule.checklist_items ?? [],
+        });
+        setChecklistText((schedule.checklist_items ?? []).map((item) => item.text).join('\n'));
         setShowModal(true);
     };
 
@@ -176,11 +202,17 @@ export function FieldScheduleCalendar({ schedules, projects, teamMembers }: Prop
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        const prevDoneMap = new Map<string, boolean>(
+            (editingSchedule?.checklist_items ?? []).map((i) => [i.text.trim().toLowerCase(), i.done]),
+        );
         const parsedChecklist = checklistText
             .split('\n')
             .map((line) => line.replace(/^[-*•\d.)\s]+/, '').trim())
             .filter(Boolean)
-            .map((text) => ({ text, done: false }));
+            .map((text) => ({
+                text,
+                done: prevDoneMap.get(text.toLowerCase()) ?? false,
+            }));
 
         form.transform((data) => ({
             ...data,
@@ -188,6 +220,18 @@ export function FieldScheduleCalendar({ schedules, projects, teamMembers }: Prop
             project_id: data.project_id ? Number(data.project_id) : null,
             checklist_items: parsedChecklist,
         }));
+
+        if (editingSchedule) {
+            form.put(route('calendar.events.update', editingSchedule.id), {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setShowModal(false);
+                    setEditingSchedule(null);
+                    setChecklistText('');
+                },
+            });
+            return;
+        }
 
         form.post(route('calendar.events.store'), {
             preserveScroll: true,
@@ -389,8 +433,12 @@ export function FieldScheduleCalendar({ schedules, projects, teamMembers }: Prop
                             </p>
                         </div>
                     ) : (
-                        <div className="max-h-[240px] space-y-2.5 overflow-y-auto pr-1">
+                        <div className="max-h-[340px] space-y-2.5 overflow-y-auto py-0.5 pr-1">
                             {visibleSchedules.map((schedule) => {
+                                const canEdit =
+                                    isAdmin ||
+                                    schedule.creator_id === auth.user.id ||
+                                    schedule.participants.some((p) => p.id === auth.user.id);
                                 const canDelete = isAdmin || schedule.creator_id === auth.user.id;
                                 const doneItems = schedule.checklist_items.filter((i) => i.done).length;
 
@@ -454,6 +502,16 @@ export function FieldScheduleCalendar({ schedules, projects, teamMembers }: Prop
                                                         <Circle className="size-4" />
                                                     )}
                                                 </button>
+                                                {canEdit && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openEditModal(schedule)}
+                                                        title="Edit jadwal"
+                                                        className="rounded-lg p-1 text-muted-foreground hover:bg-amber-100/70 hover:text-amber-800"
+                                                    >
+                                                        <Pencil className="size-3.5" />
+                                                    </button>
+                                                )}
                                                 {canDelete && (
                                                     <button
                                                         type="button"
@@ -557,7 +615,9 @@ export function FieldScheduleCalendar({ schedules, projects, teamMembers }: Prop
                                 </div>
                                 <div>
                                     <h3 className="text-base font-bold text-foreground">
-                                        Tambah Jadwal Lapangan / Perbaikan
+                                        {editingSchedule
+                                            ? 'Edit Jadwal Lapangan / Perbaikan'
+                                            : 'Tambah Jadwal Lapangan / Perbaikan'}
                                     </h3>
                                     <p className="text-xs text-muted-foreground">
                                         Otomatis tersinkron ke Kalender Studio &amp; Dashboard Owner
