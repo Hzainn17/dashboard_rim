@@ -269,6 +269,15 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
         return result;
     }, [filteredProjects]);
 
+    const lastVisibleIso = dateColumns[dateColumns.length - 1]?.iso ?? '';
+    const formatShortDate = (iso: string) =>
+        new Date(iso + 'T00:00:00Z').toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'short',
+            year: iso.slice(0, 4) !== todayIso.slice(0, 4) ? 'numeric' : undefined,
+            timeZone: 'UTC',
+        });
+
     const rangeLabel = `${dateColumns[0]?.dayNum} ${dateColumns[0]?.monthShort} – ${
         dateColumns[dateColumns.length - 1]?.dayNum
     } ${dateColumns[dateColumns.length - 1]?.monthShort}`;
@@ -515,6 +524,21 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                                             <span className="block max-w-[165px] truncate text-[9.5px] text-muted-foreground">
                                                 {project.client_name}
                                             </span>
+                                            {project.status !== 'final_review' &&
+                                                project.status !== 'done' &&
+                                                (!project.next_deadline ? (
+                                                    <span className="mt-0.5 block text-[9px] text-muted-foreground/80">
+                                                        Belum ada jadwal
+                                                    </span>
+                                                ) : project.next_deadline < todayIso ? (
+                                                    <span className="mt-0.5 block text-[9px] text-amber-700">
+                                                        Jadwal lama · {formatShortDate(project.next_deadline)}
+                                                    </span>
+                                                ) : project.next_deadline > lastVisibleIso ? (
+                                                    <span className="mt-0.5 block text-[9px] text-[#46797b]">
+                                                        Jadwal: {formatShortDate(project.next_deadline)}
+                                                    </span>
+                                                ) : null)}
                                         </td>
                                         <td className="border-r px-2 py-1.5 text-muted-foreground whitespace-nowrap font-medium">
                                             {project.pic || '-'}

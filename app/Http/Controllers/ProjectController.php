@@ -246,26 +246,45 @@ class ProjectController extends Controller
                     ?? $p->members->first();
                 $activeStage = $p->stages->firstWhere('status', 'active') ?? $p->stages->first();
 
-                // Compute nearest upcoming/overdue deadline across non-completed stages so urgent deadlines appear at the top
-                $candidateDates = collect();
+                // Collect stage deadlines across non-completed stages
+                $stageDates = collect();
                 foreach ($p->stages as $st) {
                     if ($st->status === 'completed') {
                         continue;
                     }
                     if ($st->update_design_date) {
-                        $candidateDates->push($st->update_design_date->format('Y-m-d'));
+                        $stageDates->push($st->update_design_date->format('Y-m-d'));
                     }
                     if ($st->client_response_date) {
-                        $candidateDates->push($st->client_response_date->format('Y-m-d'));
+                        $stageDates->push($st->client_response_date->format('Y-m-d'));
                     }
                 }
-                if ($candidateDates->isEmpty() && $p->due_date) {
-                    $candidateDates->push($p->due_date->format('Y-m-d'));
-                }
 
-                $sortedDates = $candidateDates->sort()->values();
-                $upcoming = $sortedDates->first(fn (string $d): bool => $d >= $todayStr);
-                $nextDeadline = $upcoming ?? $sortedDates->first();
+                $dueDateStr = $p->due_date?->format('Y-m-d');
+                $allDates = $stageDates
+                    ->when($dueDateStr !== null, fn ($c) => $c->push($dueDateStr))
+                    ->unique()
+                    ->sort()
+                    ->values();
+
+                // Prefer upcoming stage deadline (>= today), then upcoming project due_date,
+                // then latest past deadline so stale/unscheduled projects never jump above active deadlines.
+                $upcomingStageDate = $stageDates->sort()->first(fn (string $d): bool => $d >= $todayStr);
+                $upcomingAnyDate = $upcomingStageDate
+                    ?? ($dueDateStr !== null && $dueDateStr >= $todayStr ? $dueDateStr : null);
+                $latestPastDate = $allDates->filter(fn (string $d): bool => $d < $todayStr)->last();
+                $nextDeadline = $upcomingAnyDate ?? $latestPastDate;
+
+                $isClosed = in_array($p->status, ['final_review', 'done'], true);
+                if ($isClosed) {
+                    $sortTier = $p->status === 'final_review' ? '3' : '4';
+                } elseif ($upcomingAnyDate !== null) {
+                    $sortTier = '0';
+                } elseif ($latestPastDate !== null) {
+                    $sortTier = '1';
+                } else {
+                    $sortTier = '2';
+                }
 
                 return [
                     'id' => $p->id,
@@ -277,8 +296,9 @@ class ProjectController extends Controller
                         : ($p->status === 'done' ? 'Selesai' : ($activeStage?->name ?? 'Perencanaan')),
                     'status' => $p->status,
                     'start_date' => $p->start_date?->format('Y-m-d'),
-                    'due_date' => $p->due_date?->format('Y-m-d'),
+                    'due_date' => $dueDateStr,
                     'next_deadline' => $nextDeadline,
+                    '_sort_tier' => $sortTier,
                     'stages' => $p->stages->map(fn (ProjectStage $s) => [
                         'id' => $s->id,
                         'name' => $s->name,
@@ -289,14 +309,21 @@ class ProjectController extends Controller
                 ];
             })
             ->sortBy(function (array $p): string {
-                $groupRank = match ($p['status']) {
-                    'final_review' => '1',
-                    'done' => '2',
-                    default => '0',
-                };
+                $tier = $p['_sort_tier'];
                 $deadlineKey = $p['next_deadline'] ?: '9999-12-31';
 
-                return "{$groupRank}_{$deadlineKey}_{$p['name']}";
+                // For stale past dates (tier 1), show the most recently passed first
+                if ($tier === '1' && $p['next_deadline']) {
+                    $ts = strtotime($p['next_deadline']) ?: 0;
+                    $deadlineKey = sprintf('%012d', 999999999999 - $ts);
+                }
+
+                return "{$tier}_{$deadlineKey}_{$p['name']}";
+            })
+            ->map(function (array $p): array {
+                unset($p['_sort_tier']);
+
+                return $p;
             })
             ->values();
 

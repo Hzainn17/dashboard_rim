@@ -1022,4 +1022,83 @@ class ProjectManagementTest extends TestCase
         $this->assertSame('ongoing', $project->status);
         $this->assertSame(0, $project->progress_percent);
     }
+
+    public function test_planning_timeline_never_ranks_stale_past_or_unscheduled_projects_above_upcoming_deadlines(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $today = now();
+
+        $upcomingSoon = Project::factory()->create([
+            'owner_id' => $admin->id,
+            'name' => 'Proyek Deadline Besok',
+            'project_type' => 'perencanaan',
+            'status' => 'ongoing',
+            'start_date' => $today->copy()->subDays(5)->format('Y-m-d'),
+            'due_date' => $today->copy()->addDays(15)->format('Y-m-d'),
+        ]);
+        ProjectStage::query()->create([
+            'project_id' => $upcomingSoon->id,
+            'name' => 'Konseptual V1',
+            'order' => 1,
+            'status' => 'active',
+            'update_design_date' => $today->copy()->addDays(2)->format('Y-m-d'),
+        ]);
+
+        // Mimics "Kosan La Valley": had an old past stage date, then due_date was pushed out to February (+70 days)
+        $pushedToLaterMonth = Project::factory()->create([
+            'owner_id' => $admin->id,
+            'name' => 'Kosan La Valley II',
+            'project_type' => 'perencanaan',
+            'status' => 'ongoing',
+            'start_date' => $today->copy()->subDays(40)->format('Y-m-d'),
+            'due_date' => $today->copy()->addDays(70)->format('Y-m-d'),
+        ]);
+        ProjectStage::query()->create([
+            'project_id' => $pushedToLaterMonth->id,
+            'name' => 'K V1',
+            'order' => 1,
+            'status' => 'active',
+            'update_design_date' => $today->copy()->subDays(20)->format('Y-m-d'),
+        ]);
+
+        // Only stale past dates, no future deadline
+        $staleOnly = Project::factory()->create([
+            'owner_id' => $admin->id,
+            'name' => 'Proyek Jadwal Lama',
+            'project_type' => 'perencanaan',
+            'status' => 'ongoing',
+            'start_date' => $today->copy()->subDays(60)->format('Y-m-d'),
+            'due_date' => $today->copy()->subDays(10)->format('Y-m-d'),
+        ]);
+        ProjectStage::query()->create([
+            'project_id' => $staleOnly->id,
+            'name' => 'K V1',
+            'order' => 1,
+            'status' => 'active',
+            'update_design_date' => $today->copy()->subDays(25)->format('Y-m-d'),
+        ]);
+
+        // No dates at all
+        $unscheduled = Project::factory()->create([
+            'owner_id' => $admin->id,
+            'name' => 'Proyek Belum Dijadwalkan',
+            'project_type' => 'perencanaan',
+            'status' => 'ongoing',
+            'start_date' => null,
+            'due_date' => null,
+        ]);
+
+        $this->actingAs($admin)
+            ->get('/projects')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Projects/Index')
+                ->has('timelineProjects', 4)
+                ->where('timelineProjects.0.id', $upcomingSoon->id)
+                ->where('timelineProjects.1.id', $pushedToLaterMonth->id)
+                ->where('timelineProjects.1.next_deadline', $today->copy()->addDays(70)->format('Y-m-d'))
+                ->where('timelineProjects.2.id', $staleOnly->id)
+                ->where('timelineProjects.3.id', $unscheduled->id)
+            );
+    }
 }
