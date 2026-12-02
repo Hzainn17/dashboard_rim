@@ -279,45 +279,126 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
             className="flex flex-col gap-3 rounded-xl border bg-card p-4"
         >
             {/* Header Bar */}
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <button
-                    type="button"
-                    onClick={() => setIsCollapsed((prev) => !prev)}
-                    className="flex items-center gap-2 text-left transition-opacity hover:opacity-85"
-                >
-                    <CalendarDays className="size-4 shrink-0 text-[#46797b]" aria-hidden="true" />
-                    <div>
-                        <div className="flex items-center gap-1.5">
-                            <h2 className="text-sm font-bold uppercase tracking-wide text-foreground">
-                                Timeline Proyek Perencanaan
-                            </h2>
-                            <span className="inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                                {isCollapsed ? (
-                                    <>
-                                        Buka <ChevronDown className="size-3" />
-                                    </>
-                                ) : (
-                                    <>
-                                        Tutup <ChevronUp className="size-3" />
-                                    </>
-                                )}
-                            </span>
+            <div className="flex flex-col gap-2.5">
+                {/* Row 1: Title & Date Navigation */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button
+                        type="button"
+                        onClick={() => setIsCollapsed((prev) => !prev)}
+                        className="flex items-center gap-2.5 text-left transition-opacity hover:opacity-85"
+                    >
+                        <CalendarDays className="size-4 shrink-0 text-[#46797b]" aria-hidden="true" />
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                                <h2 className="text-sm font-bold uppercase tracking-wide text-foreground">
+                                    Timeline Proyek Perencanaan
+                                </h2>
+                                <span className="inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                                    {isCollapsed ? (
+                                        <>
+                                            Buka <ChevronDown className="size-3" />
+                                        </>
+                                    ) : (
+                                        <>
+                                            Tutup <ChevronUp className="size-3" />
+                                        </>
+                                    )}
+                                </span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                Rentang {rangeLabel} · {filteredProjects.length}{' '}
+                                {showClosed ? 'proyek ditampilkan' : 'proyek aktif'} · urut deadline terdekat
+                                {isCollapsed ? ' · Klik judul untuk menampilkan matriks jadwal' : ''}
+                            </p>
                         </div>
-                        <p className="text-[11px] text-muted-foreground">
-                            Rentang {rangeLabel} · {filteredProjects.length} proyek aktif · urut deadline terdekat
-                            {isCollapsed ? ' · Klik judul untuk menampilkan matriks jadwal' : ''}
-                        </p>
-                    </div>
-                </button>
+                    </button>
 
+                    {!isCollapsed && (
+                        <div className="inline-flex shrink-0 items-center rounded-lg border bg-background">
+                            <button
+                                type="button"
+                                onClick={() => setStartDateIso((d) => addDaysIso(d, -7))}
+                                className="rounded-l-lg p-1.5 hover:bg-muted"
+                                title="Mundur 1 minggu"
+                            >
+                                <ChevronLeft className="size-3.5" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setStartDateIso(addDaysIso(todayIso, -3))}
+                                className="border-x px-3 py-1 text-[11px] font-semibold hover:bg-muted"
+                            >
+                                Hari Ini
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setStartDateIso((d) => addDaysIso(d, 7))}
+                                className="rounded-r-lg p-1.5 hover:bg-muted"
+                                title="Maju 1 minggu"
+                            >
+                                <ChevronRight className="size-3.5" />
+                            </button>
+                        </div>
+                    )}
+                </div>
+
+                {/* Row 2: Filter Toolbar */}
                 {!isCollapsed && (
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                            {visiblePool.length > 1 && (
+                                <select
+                                    value={projectFilter}
+                                    onChange={(e) => setProjectFilter(e.target.value)}
+                                    className="h-8 max-w-[200px] truncate rounded-lg border bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-foreground"
+                                    aria-label="Pilih Proyek"
+                                >
+                                    <option value="all">Semua Proyek ({visiblePool.length})</option>
+                                    {visiblePool.map((p) => (
+                                        <option key={p.id} value={String(p.id)}>
+                                            {p.name}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+
+                            <select
+                                value={stageFilter}
+                                onChange={(e) => setStageFilter(e.target.value)}
+                                className="h-8 rounded-lg border bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-foreground"
+                                aria-label="Filter Tahap"
+                            >
+                                <option value="all">Semua Tahap</option>
+                                <option value="konseptual">Tahap Konseptual</option>
+                                <option value="pengembangan">Tahap Pengembangan</option>
+                                <option value="ded">Tahap DED</option>
+                                <option value="rab">Tahap RAB</option>
+                                <option value="review">Sedang Review</option>
+                            </select>
+
+                            {picOptions.length > 0 && (
+                                <select
+                                    value={picFilter}
+                                    onChange={(e) => setPicFilter(e.target.value)}
+                                    className="h-8 rounded-lg border bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-foreground"
+                                    aria-label="Filter PIC"
+                                >
+                                    <option value="all">Semua PIC</option>
+                                    {picOptions.map((pic) => (
+                                        <option key={pic} value={pic}>
+                                            PIC: {pic}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+                        </div>
+
                         {closedCount > 0 && (
                             <button
                                 type="button"
                                 onClick={() => setShowClosed((prev) => !prev)}
                                 className={cn(
-                                    'h-7 rounded-lg border px-2.5 text-[11px] font-semibold transition',
+                                    'h-8 shrink-0 rounded-lg border px-3 text-xs font-medium transition',
                                     showClosed
                                         ? 'border-violet-300 bg-violet-50 text-violet-800'
                                         : 'bg-background text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -329,77 +410,6 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                                     : `+ Review Akhir / Selesai (${closedCount})`}
                             </button>
                         )}
-                        {visiblePool.length > 1 && (
-                            <select
-                                value={projectFilter}
-                                onChange={(e) => setProjectFilter(e.target.value)}
-                                className="h-7 max-w-[190px] truncate rounded-lg border bg-background px-2 text-xs font-medium text-foreground focus:outline-none"
-                                aria-label="Pilih Proyek"
-                            >
-                                <option value="all">Semua Proyek ({visiblePool.length})</option>
-                                {visiblePool.map((p) => (
-                                    <option key={p.id} value={String(p.id)}>
-                                        {p.name}
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-
-                        <select
-                            value={stageFilter}
-                            onChange={(e) => setStageFilter(e.target.value)}
-                            className="h-7 rounded-lg border bg-background px-2 text-xs font-medium text-foreground focus:outline-none"
-                            aria-label="Filter Tahap"
-                        >
-                            <option value="all">Semua Tahap</option>
-                            <option value="konseptual">Tahap Konseptual</option>
-                            <option value="pengembangan">Tahap Pengembangan</option>
-                            <option value="ded">Tahap DED</option>
-                            <option value="rab">Tahap RAB</option>
-                            <option value="review">Sedang Review</option>
-                        </select>
-
-                        {picOptions.length > 0 && (
-                            <select
-                                value={picFilter}
-                                onChange={(e) => setPicFilter(e.target.value)}
-                                className="h-7 rounded-lg border bg-background px-2 text-xs font-medium text-foreground focus:outline-none"
-                                aria-label="Filter PIC"
-                            >
-                                <option value="all">Semua PIC</option>
-                                {picOptions.map((pic) => (
-                                    <option key={pic} value={pic}>
-                                        PIC: {pic}
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-
-                        <div className="inline-flex items-center rounded-lg border bg-background">
-                            <button
-                                type="button"
-                                onClick={() => setStartDateIso((d) => addDaysIso(d, -7))}
-                                className="p-1.5 hover:bg-muted rounded-l-lg"
-                                title="Mundur 1 minggu"
-                            >
-                                <ChevronLeft className="size-3.5" />
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setStartDateIso(addDaysIso(todayIso, -3))}
-                                className="border-x px-2.5 py-1 text-[11px] font-semibold hover:bg-muted"
-                            >
-                                Hari Ini
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setStartDateIso((d) => addDaysIso(d, 7))}
-                                className="p-1.5 hover:bg-muted rounded-r-lg"
-                                title="Maju 1 minggu"
-                            >
-                                <ChevronRight className="size-3.5" />
-                            </button>
-                        </div>
                     </div>
                 )}
             </div>
