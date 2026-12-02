@@ -21,6 +21,7 @@ export interface TimelineProject {
     status: string;
     start_date?: string | null;
     due_date?: string | null;
+    next_deadline?: string | null;
     stages: TimelineStage[];
 }
 
@@ -79,6 +80,8 @@ const shortenStage = (name?: string): string => {
 };
 
 const stageBadgeClass = (name?: string, status?: string): string => {
+    if (status === 'final_review') return 'bg-violet-600 text-white';
+    if (status === 'done') return 'bg-blue-600 text-white';
     if (status === 'review') return 'bg-purple-600 text-white';
     if (!name) return 'bg-slate-600 text-white';
     const lower = name.toLowerCase();
@@ -95,6 +98,7 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
     const [picFilter, setPicFilter] = useState<string>('all');
     const [projectFilter, setProjectFilter] = useState<string>('all');
     const [stageFilter, setStageFilter] = useState<string>('all');
+    const [showClosed, setShowClosed] = useState<boolean>(false);
     const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
     const [selectedCell, setSelectedCell] = useState<{
         project: TimelineProject;
@@ -157,8 +161,21 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
         return Array.from(set).sort();
     }, [projects]);
 
+    const closedCount = useMemo(
+        () => projects.filter((p) => p.status === 'final_review' || p.status === 'done').length,
+        [projects],
+    );
+
+    const visiblePool = useMemo(
+        () =>
+            showClosed
+                ? projects
+                : projects.filter((p) => p.status !== 'final_review' && p.status !== 'done'),
+        [projects, showClosed],
+    );
+
     const filteredProjects = useMemo(() => {
-        return projects.filter((p) => {
+        return visiblePool.filter((p) => {
             if (picFilter !== 'all' && p.pic !== picFilter) return false;
             if (projectFilter !== 'all' && String(p.id) !== projectFilter) return false;
             if (stageFilter !== 'all') {
@@ -168,7 +185,7 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
             }
             return true;
         });
-    }, [projects, picFilter, projectFilter, stageFilter]);
+    }, [visiblePool, picFilter, projectFilter, stageFilter]);
 
     // Build date map per project
     const projectCellMaps = useMemo(() => {
@@ -287,7 +304,7 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                             </span>
                         </div>
                         <p className="text-[11px] text-muted-foreground">
-                            Rentang {rangeLabel} · {filteredProjects.length} proyek aktif
+                            Rentang {rangeLabel} · {filteredProjects.length} proyek aktif · urut deadline terdekat
                             {isCollapsed ? ' · Klik judul untuk menampilkan matriks jadwal' : ''}
                         </p>
                     </div>
@@ -295,15 +312,32 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
 
                 {!isCollapsed && (
                     <div className="flex flex-wrap items-center gap-1.5">
-                        {projects.length > 1 && (
+                        {closedCount > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setShowClosed((prev) => !prev)}
+                                className={cn(
+                                    'h-7 rounded-lg border px-2.5 text-[11px] font-semibold transition',
+                                    showClosed
+                                        ? 'border-violet-300 bg-violet-50 text-violet-800'
+                                        : 'bg-background text-muted-foreground hover:bg-muted hover:text-foreground',
+                                )}
+                                title="Tampilkan proyek berstatus Menunggu Review Akhir Klien atau Selesai"
+                            >
+                                {showClosed
+                                    ? `Sembunyikan Review Akhir / Selesai (${closedCount})`
+                                    : `+ Review Akhir / Selesai (${closedCount})`}
+                            </button>
+                        )}
+                        {visiblePool.length > 1 && (
                             <select
                                 value={projectFilter}
                                 onChange={(e) => setProjectFilter(e.target.value)}
                                 className="h-7 max-w-[190px] truncate rounded-lg border bg-background px-2 text-xs font-medium text-foreground focus:outline-none"
                                 aria-label="Pilih Proyek"
                             >
-                                <option value="all">Semua Proyek ({projects.length})</option>
-                                {projects.map((p) => (
+                                <option value="all">Semua Proyek ({visiblePool.length})</option>
+                                {visiblePool.map((p) => (
                                     <option key={p.id} value={String(p.id)}>
                                         {p.name}
                                     </option>

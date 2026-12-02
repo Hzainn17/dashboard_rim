@@ -27,7 +27,16 @@ export interface UnifiedProjectCardData {
     category: string;
     project_type?: 'perencanaan' | 'pembangunan' | 'desain_bangun' | null;
     phase?: string;
-    status?: 'survey' | 'planning' | 'ongoing' | 'review' | 'retention' | 'done' | 'on_hold' | string;
+    status?:
+        | 'survey'
+        | 'planning'
+        | 'ongoing'
+        | 'review'
+        | 'final_review'
+        | 'retention'
+        | 'done'
+        | 'on_hold'
+        | string;
     cover_image_url?: string | null;
     progress_percent: number;
     days_left?: number | null;
@@ -125,11 +134,14 @@ export const projectTypeBadge: Record<string, { label: string; className: string
 
 export function ProjectCard({ project }: { project: UnifiedProjectCardData }) {
     const daysLeft = typeof project.days_left === 'number' ? project.days_left : null;
-    const urgent = daysLeft !== null && daysLeft <= 7 && project.status !== 'done';
+    const isClosedOrFinalReview = project.status === 'done' || project.status === 'final_review';
+    const urgent = daysLeft !== null && daysLeft <= 7 && !isClosedOrFinalReview;
     const phaseLabel =
         project.phase ||
         (project.status === 'done'
             ? 'Selesai'
+            : project.status === 'final_review'
+            ? 'Review Akhir Klien'
             : project.status === 'review'
             ? 'Asistensi'
             : 'DED');
@@ -163,7 +175,16 @@ export function ProjectCard({ project }: { project: UnifiedProjectCardData }) {
                     >
                         {project.category}
                     </span>
-                    <span className="rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium backdrop-blur">
+                    <span
+                        className={cn(
+                            'rounded-full px-2 py-0.5 text-[11px] font-medium backdrop-blur',
+                            project.status === 'final_review'
+                                ? 'bg-violet-100/95 text-violet-900 ring-1 ring-inset ring-violet-300'
+                                : project.status === 'done'
+                                ? 'bg-blue-100/95 text-blue-900 ring-1 ring-inset ring-blue-300'
+                                : 'bg-background/90 text-foreground',
+                        )}
+                    >
                         {phaseLabel}
                     </span>
                 </div>
@@ -246,11 +267,21 @@ export function ProjectCard({ project }: { project: UnifiedProjectCardData }) {
                         <span
                             className={cn(
                                 'inline-flex items-center gap-1 text-xs font-medium',
-                                urgent ? 'text-primary' : 'text-foreground',
+                                project.status === 'done'
+                                    ? 'text-blue-700'
+                                    : project.status === 'final_review'
+                                    ? 'text-violet-700'
+                                    : urgent
+                                    ? 'text-primary'
+                                    : 'text-foreground',
                             )}
                         >
                             <CalendarClock className="size-3.5" aria-hidden="true" />
-                            {daysLeft !== null
+                            {project.status === 'done'
+                                ? 'Selesai'
+                                : project.status === 'final_review'
+                                ? 'Menunggu Klien'
+                                : daysLeft !== null
                                 ? daysLeft < 0
                                     ? 'Lewat deadline'
                                     : daysLeft === 0

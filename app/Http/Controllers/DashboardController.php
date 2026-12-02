@@ -148,6 +148,8 @@ class DashboardController extends Controller
                     : ($project->hasFieldSite() ? 'Konstruksi' : 'Konsep');
                 if ($project->status === 'done') {
                     $phase = 'Selesai';
+                } elseif ($project->status === 'final_review') {
+                    $phase = 'Review Akhir Klien';
                 } elseif ($project->status === 'retention') {
                     $phase = 'Masa Retensi';
                 } elseif ($project->status === 'review' && ! $activeStage) {

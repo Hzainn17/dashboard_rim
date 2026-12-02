@@ -39,7 +39,7 @@ interface ProjectCardData extends UnifiedProjectCardData {
     client_phone?: string | null;
     drive_url?: string | null;
     description?: string | null;
-    status: 'survey' | 'planning' | 'ongoing' | 'review' | 'done' | 'on_hold';
+    status: 'survey' | 'planning' | 'ongoing' | 'review' | 'final_review' | 'done' | 'on_hold';
     start_date?: string | null;
     due_date?: string | null;
     due_date_formatted?: string | null;
@@ -63,6 +63,7 @@ interface Metrics {
     survey_projects?: number;
     ongoing_projects: number;
     review_projects: number;
+    final_review_projects?: number;
     done_projects: number;
     urgent_projects: number;
 }
@@ -134,7 +135,11 @@ export default function ProjectIndex({
     const [selectedCategory, setSelectedCategory] = useState(filters.category || 'all');
     const [selectedStatus, setSelectedStatus] = useState(filters.status || 'all');
     const [selectedType, setSelectedType] = useState(filters.type || 'all');
-    const [activeTab, setActiveTab] = useState(filters.tab === 'survey' ? 'survey' : 'active');
+    const [activeTab, setActiveTab] = useState<'active' | 'final_review' | 'done' | 'survey'>(
+        filters.tab === 'survey' || filters.tab === 'final_review' || filters.tab === 'done'
+            ? filters.tab
+            : 'active'
+    );
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
     const applyFilters = (
@@ -181,7 +186,7 @@ export default function ProjectIndex({
         applyFilters({ type: val });
     };
 
-    const handleTabChange = (tab: string) => {
+    const handleTabChange = (tab: 'active' | 'final_review' | 'done' | 'survey') => {
         setActiveTab(tab);
         setSelectedStatus('all');
         applyFilters({ tab, status: 'all' });
@@ -334,7 +339,10 @@ export default function ProjectIndex({
             label: 'Proyek Selesai',
             value: String(metrics.done_projects),
             suffix: 'proyek',
-            hint: 'Serah terima dokumen tuntas',
+            hint:
+                (metrics.final_review_projects ?? 0) > 0
+                    ? `Serah terima tuntas · ${metrics.final_review_projects} review akhir klien`
+                    : 'Serah terima dokumen tuntas',
             icon: CheckCircle2,
             ratio: metrics.done_projects / total,
         },
@@ -446,13 +454,13 @@ export default function ProjectIndex({
                 {/* Filter & Search Bar */}
                 <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        {/* Tab Switcher: Proyek Aktif vs Tahap Survey */}
-                        <div className="inline-flex rounded-lg border bg-muted/40 p-1">
+                        {/* Tab Switcher: Proyek Aktif · Review Akhir Klien · Selesai · Tahap Survey */}
+                        <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border bg-muted/40 p-1">
                             <button
                                 type="button"
                                 onClick={() => handleTabChange('active')}
                                 className={cn(
-                                    'rounded-md px-3.5 py-1.5 text-xs font-medium transition',
+                                    'rounded-md px-3 py-1.5 text-xs font-medium transition',
                                     activeTab === 'active'
                                         ? 'bg-background text-foreground shadow-xs'
                                         : 'text-muted-foreground hover:text-foreground'
@@ -462,9 +470,57 @@ export default function ProjectIndex({
                             </button>
                             <button
                                 type="button"
+                                onClick={() => handleTabChange('final_review')}
+                                className={cn(
+                                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition',
+                                    activeTab === 'final_review'
+                                        ? 'bg-background text-foreground shadow-xs'
+                                        : 'text-muted-foreground hover:text-foreground'
+                                )}
+                            >
+                                <span>Review Akhir Klien</span>
+                                {(metrics.final_review_projects ?? 0) > 0 && (
+                                    <span
+                                        className={cn(
+                                            'rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none',
+                                            activeTab === 'final_review'
+                                                ? 'bg-violet-100 text-violet-800'
+                                                : 'bg-muted text-muted-foreground'
+                                        )}
+                                    >
+                                        {metrics.final_review_projects}
+                                    </span>
+                                )}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleTabChange('done')}
+                                className={cn(
+                                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition',
+                                    activeTab === 'done'
+                                        ? 'bg-background text-foreground shadow-xs'
+                                        : 'text-muted-foreground hover:text-foreground'
+                                )}
+                            >
+                                <span>Selesai</span>
+                                {metrics.done_projects > 0 && (
+                                    <span
+                                        className={cn(
+                                            'rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none',
+                                            activeTab === 'done'
+                                                ? 'bg-blue-100 text-blue-800'
+                                                : 'bg-muted text-muted-foreground'
+                                        )}
+                                    >
+                                        {metrics.done_projects}
+                                    </span>
+                                )}
+                            </button>
+                            <button
+                                type="button"
                                 onClick={() => handleTabChange('survey')}
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition',
+                                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition',
                                     activeTab === 'survey'
                                         ? 'bg-background text-foreground shadow-xs'
                                         : 'text-muted-foreground hover:text-foreground'
@@ -521,7 +577,6 @@ export default function ProjectIndex({
                                     <option value="ongoing">Sedang Berjalan</option>
                                     <option value="review">Asistensi / Review</option>
                                     <option value="planning">Perencanaan</option>
-                                    <option value="done">Selesai</option>
                                     <option value="on_hold">Ditunda</option>
                                 </select>
                             )}

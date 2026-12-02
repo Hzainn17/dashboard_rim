@@ -215,6 +215,12 @@ class Project extends Model
      */
     public function recalculateProgress(): void
     {
+        if ($this->status === 'done') {
+            $this->update(['progress_percent' => 100]);
+
+            return;
+        }
+
         $totalTasks = $this->tasks()->count();
         $doneTasks = $this->tasks()->where('status', 'done')->count();
 

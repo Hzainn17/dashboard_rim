@@ -374,9 +374,12 @@ class ProjectManagementTest extends TestCase
         $response->assertOk();
         $response->assertInertia(fn (Assert $page) => $page
             ->component('Projects/Index')
-            ->has('timelineProjects', 1)
+            ->has('timelineProjects', 2)
             ->where('timelineProjects.0.name', 'Villa Aktif')
+            ->where('timelineProjects.0.status', 'ongoing')
             ->has('timelineProjects.0.stages', 1)
+            ->where('timelineProjects.1.name', 'Rumah Selesai')
+            ->where('timelineProjects.1.status', 'done')
         );
     }
 
@@ -816,5 +819,207 @@ class ProjectManagementTest extends TestCase
         // Ensure full 6-stage Paket 3 timeline fits cleanly on 1 A4 page
         $pageCount = preg_match_all('/\/Type\s*\/Page\b/', $pdfContent);
         $this->assertSame(1, $pageCount, 'Expected 6-stage Paket 3 timeline PDF to fit on 1 A4 page');
+    }
+
+    public function test_planning_timeline_sorts_active_projects_by_nearest_stage_deadline_first(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+
+        $olderLaterDeadline = Project::factory()->create([
+            'owner_id' => $admin->id,
+            'name' => 'Proyek Lama Deadline Jauh',
+            'project_type' => 'perencanaan',
+            'status' => 'ongoing',
+            'start_date' => '2026-09-01',
+            'due_date' => '2026-12-28',
+        ]);
+        ProjectStage::query()->create([
+            'project_id' => $olderLaterDeadline->id,
+            'name' => 'DED Final',
+            'order' => 1,
+            'status' => 'active',
+            'update_design_date' => '2026-12-20',
+        ]);
+
+        $newerUrgentDeadline = Project::factory()->create([
+            'owner_id' => $admin->id,
+            'name' => 'Proyek Baru Deadline Dekat',
+            'project_type' => 'perencanaan',
+            'status' => 'ongoing',
+            'start_date' => '2026-11-28',
+            'due_date' => '2026-12-25',
+        ]);
+        ProjectStage::query()->create([
+            'project_id' => $newerUrgentDeadline->id,
+            'name' => 'Konseptual V1',
+            'order' => 1,
+            'status' => 'active',
+            'update_design_date' => '2026-12-03',
+        ]);
+
+        $finalReviewProject = Project::factory()->create([
+            'owner_id' => $admin->id,
+            'name' => 'Proyek Review Akhir Klien',
+            'project_type' => 'perencanaan',
+            'status' => 'final_review',
+            'start_date' => '2026-08-01',
+            'due_date' => '2026-11-30',
+        ]);
+
+        $doneProject = Project::factory()->create([
+            'owner_id' => $admin->id,
+            'name' => 'Proyek Sudah Selesai',
+            'project_type' => 'perencanaan',
+            'status' => 'done',
+            'start_date' => '2026-07-01',
+            'due_date' => '2026-10-15',
+        ]);
+
+        $this->actingAs($admin)
+            ->get('/projects')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Projects/Index')
+                ->has('timelineProjects', 4)
+                ->where('timelineProjects.0.id', $newerUrgentDeadline->id)
+                ->where('timelineProjects.0.next_deadline', '2026-12-03')
+                ->where('timelineProjects.1.id', $olderLaterDeadline->id)
+                ->where('timelineProjects.1.next_deadline', '2026-12-20')
+                ->where('timelineProjects.2.id', $finalReviewProject->id)
+                ->where('timelineProjects.3.id', $doneProject->id)
+            );
+    }
+
+    public function test_planning_project_tabs_separate_active_final_review_done_and_survey(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+
+        $activeProject = Project::factory()->create([
+            'owner_id' => $admin->id,
+            'project_type' => 'perencanaan',
+            'status' => 'ongoing',
+        ]);
+        $finalReviewProject = Project::factory()->create([
+            'owner_id' => $admin->id,
+            'project_type' => 'perencanaan',
+            'status' => 'final_review',
+        ]);
+        $doneProject = Project::factory()->create([
+            'owner_id' => $admin->id,
+            'project_type' => 'perencanaan',
+            'status' => 'done',
+        ]);
+        $surveyProject = Project::factory()->create([
+            'owner_id' => $admin->id,
+            'project_type' => 'perencanaan',
+            'status' => 'survey',
+        ]);
+
+        $this->actingAs($admin)
+            ->get('/projects')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.tab', 'active')
+                ->where('metrics.ongoing_projects', 1)
+                ->where('metrics.final_review_projects', 1)
+                ->where('metrics.done_projects', 1)
+                ->where('metrics.survey_projects', 1)
+                ->has('projects', 1)
+                ->where('projects.0.id', $activeProject->id)
+            );
+
+        $this->actingAs($admin)
+            ->get('/projects?tab=final_review')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.tab', 'final_review')
+                ->has('projects', 1)
+                ->where('projects.0.id', $finalReviewProject->id)
+            );
+
+        $this->actingAs($admin)
+            ->get('/projects?tab=done')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.tab', 'done')
+                ->has('projects', 1)
+                ->where('projects.0.id', $doneProject->id)
+            );
+
+        $this->actingAs($admin)
+            ->get('/projects?tab=survey')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.tab', 'survey')
+                ->has('projects', 1)
+                ->where('projects.0.id', $surveyProject->id)
+            );
+    }
+
+    public function test_quick_status_update_supports_final_review_done_and_enforces_authorization(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $lead = User::factory()->create();
+        $member = User::factory()->create();
+
+        $project = Project::factory()->create([
+            'owner_id' => $admin->id,
+            'project_type' => 'perencanaan',
+            'status' => 'ongoing',
+            'progress_percent' => 40,
+        ]);
+
+        $project->members()->attach([
+            $lead->id => ['role_in_project' => 'Lead Architect'],
+            $member->id => ['role_in_project' => 'Tim Desain'],
+        ]);
+
+        $stage1 = ProjectStage::query()->create([
+            'project_id' => $project->id,
+            'name' => 'Tahap Konseptual V1',
+            'order' => 1,
+            'status' => 'active',
+        ]);
+        $stage2 = ProjectStage::query()->create([
+            'project_id' => $project->id,
+            'name' => 'DED & RAB',
+            'order' => 2,
+            'status' => 'pending',
+        ]);
+
+        // Regular non-lead member is forbidden
+        $this->actingAs($member)
+            ->patch("/projects/{$project->id}/status", ['status' => 'final_review'])
+            ->assertForbidden();
+
+        // Lead Architect can switch to final_review without altering stages
+        $this->actingAs($lead)
+            ->patch("/projects/{$project->id}/status", ['status' => 'final_review'])
+            ->assertRedirect();
+
+        $project->refresh();
+        $this->assertSame('final_review', $project->status);
+        $this->assertSame('active', $stage1->fresh()->status);
+        $this->assertSame('pending', $stage2->fresh()->status);
+
+        // Marking project as done sets progress to 100% and completes all stages
+        $this->actingAs($admin)
+            ->patch("/projects/{$project->id}/status", ['status' => 'done'])
+            ->assertRedirect();
+
+        $project->refresh();
+        $this->assertSame('done', $project->status);
+        $this->assertSame(100, $project->progress_percent);
+        $this->assertSame('completed', $stage1->fresh()->status);
+        $this->assertSame('completed', $stage2->fresh()->status);
+
+        // Re-opening from done recalculates progress from tasks (0 tasks -> 0%)
+        $this->actingAs($admin)
+            ->patch("/projects/{$project->id}/status", ['status' => 'ongoing'])
+            ->assertRedirect();
+
+        $project->refresh();
+        $this->assertSame('ongoing', $project->status);
+        $this->assertSame(0, $project->progress_percent);
     }
 }

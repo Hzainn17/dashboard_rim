@@ -64,7 +64,7 @@ class ProjectController extends Controller
         $status = $request->string('status')->trim()->value();
         $projectType = $request->string('type')->trim()->value();
         $tab = $request->input('tab', 'active');
-        if (! in_array($tab, ['active', 'survey'], true)) {
+        if (! in_array($tab, ['active', 'final_review', 'done', 'survey'], true)) {
             $tab = 'active';
         }
 
@@ -103,10 +103,14 @@ class ProjectController extends Controller
 
         if ($tab === 'survey') {
             $query->where('status', 'survey');
+        } elseif ($tab === 'final_review') {
+            $query->where('status', 'final_review');
+        } elseif ($tab === 'done') {
+            $query->where('status', 'done');
         } elseif ($status && $status !== 'all') {
             $query->where('status', $status);
         } else {
-            $query->where('status', '!=', 'survey');
+            $query->whereNotIn('status', ['survey', 'final_review', 'done']);
         }
 
         if ($projectType === 'lapangan') {
@@ -133,11 +137,12 @@ class ProjectController extends Controller
         $metrics = [
             'total_projects' => $allProjectsForMetrics->where('status', '!=', 'survey')->count(),
             'survey_projects' => $allProjectsForMetrics->where('status', 'survey')->count(),
-            'ongoing_projects' => $allProjectsForMetrics->where('status', 'ongoing')->count(),
+            'ongoing_projects' => $allProjectsForMetrics->whereIn('status', ['planning', 'ongoing', 'review'])->count(),
             'review_projects' => $allProjectsForMetrics->where('status', 'review')->count(),
+            'final_review_projects' => $allProjectsForMetrics->where('status', 'final_review')->count(),
             'done_projects' => $allProjectsForMetrics->where('status', 'done')->count(),
             'urgent_projects' => $allProjectsForMetrics->filter(function (Project $p) use ($today): bool {
-                return ! in_array($p->status, ['done', 'survey'], true) && $p->due_date && $p->due_date->diffInDays($today, false) <= 0 && $today->diffInDays($p->due_date, false) <= 7;
+                return ! in_array($p->status, ['done', 'final_review', 'survey'], true) && $p->due_date && $p->due_date->diffInDays($today, false) <= 0 && $today->diffInDays($p->due_date, false) <= 7;
             })->count(),
         ];
 
@@ -155,6 +160,8 @@ class ProjectController extends Controller
                 $phase = $activeStage ? preg_replace('/^\d+\.\s*/', '', $activeStage->name) : 'Konsep';
                 if ($p->status === 'survey') {
                     $phase = 'Tahap Survey';
+                } elseif ($p->status === 'final_review') {
+                    $phase = 'Review Akhir Klien';
                 } elseif ($p->status === 'done') {
                     $phase = 'Selesai';
                 } elseif ($p->status === 'review' && ! $activeStage) {
@@ -221,8 +228,7 @@ class ProjectController extends Controller
                 'stages' => fn ($q) => $q->orderBy('order'),
             ])
             ->whereIn('project_type', $sectionTypes)
-            ->whereIn('status', ['planning', 'ongoing', 'review'])
-            ->orderBy('start_date');
+            ->whereIn('status', ['planning', 'ongoing', 'review', 'final_review', 'done']);
 
         if (! $isAdmin) {
             $timelineQuery->where(function ($q) use ($user): void {
@@ -231,22 +237,48 @@ class ProjectController extends Controller
             });
         }
 
+        $todayStr = $today->format('Y-m-d');
+
         $timelineProjects = $timelineQuery
             ->get()
-            ->map(function (Project $p): array {
+            ->map(function (Project $p) use ($todayStr): array {
                 $lead = $p->members->first(fn (User $u) => str_contains(strtolower((string) ($u->pivot->role_in_project ?? '')), 'lead'))
                     ?? $p->members->first();
                 $activeStage = $p->stages->firstWhere('status', 'active') ?? $p->stages->first();
+
+                // Compute nearest upcoming/overdue deadline across non-completed stages so urgent deadlines appear at the top
+                $candidateDates = collect();
+                foreach ($p->stages as $st) {
+                    if ($st->status === 'completed') {
+                        continue;
+                    }
+                    if ($st->update_design_date) {
+                        $candidateDates->push($st->update_design_date->format('Y-m-d'));
+                    }
+                    if ($st->client_response_date) {
+                        $candidateDates->push($st->client_response_date->format('Y-m-d'));
+                    }
+                }
+                if ($candidateDates->isEmpty() && $p->due_date) {
+                    $candidateDates->push($p->due_date->format('Y-m-d'));
+                }
+
+                $sortedDates = $candidateDates->sort()->values();
+                $upcoming = $sortedDates->first(fn (string $d): bool => $d >= $todayStr);
+                $nextDeadline = $upcoming ?? $sortedDates->first();
 
                 return [
                     'id' => $p->id,
                     'name' => $p->name,
                     'client_name' => $p->client_name,
                     'pic' => $lead ? explode(' ', trim($lead->name))[0] : '-',
-                    'active_stage' => $activeStage?->name ?? 'Perencanaan',
+                    'active_stage' => $p->status === 'final_review'
+                        ? 'Review Akhir'
+                        : ($p->status === 'done' ? 'Selesai' : ($activeStage?->name ?? 'Perencanaan')),
                     'status' => $p->status,
                     'start_date' => $p->start_date?->format('Y-m-d'),
                     'due_date' => $p->due_date?->format('Y-m-d'),
+                    'next_deadline' => $nextDeadline,
                     'stages' => $p->stages->map(fn (ProjectStage $s) => [
                         'id' => $s->id,
                         'name' => $s->name,
@@ -255,6 +287,16 @@ class ProjectController extends Controller
                         'client_response_date' => $s->client_response_date?->format('Y-m-d'),
                     ])->values(),
                 ];
+            })
+            ->sortBy(function (array $p): string {
+                $groupRank = match ($p['status']) {
+                    'final_review' => '1',
+                    'done' => '2',
+                    default => '0',
+                };
+                $deadlineKey = $p['next_deadline'] ?: '9999-12-31';
+
+                return "{$groupRank}_{$deadlineKey}_{$p['name']}";
             })
             ->values();
 
@@ -308,7 +350,7 @@ class ProjectController extends Controller
             'description' => ['nullable', 'string', 'max:2000'],
             'start_date' => ['nullable', 'date'],
             'due_date' => ['nullable', 'date', 'after_or_equal:start_date'],
-            'status' => ['required', Rule::in(['survey', 'planning', 'ongoing', 'review', 'done', 'on_hold'])],
+            'status' => ['required', Rule::in(['survey', 'planning', 'ongoing', 'review', 'final_review', 'done', 'on_hold'])],
             'member_ids' => ['nullable', 'array'],
             'member_ids.*' => ['exists:users,id'],
             'lead_id' => ['nullable', 'exists:users,id'],
@@ -624,7 +666,7 @@ class ProjectController extends Controller
             'description' => ['nullable', 'string', 'max:2000'],
             'start_date' => ['nullable', 'date'],
             'due_date' => ['nullable', 'date', 'after_or_equal:start_date'],
-            'status' => ['required', Rule::in(['survey', 'planning', 'ongoing', 'review', 'done', 'on_hold'])],
+            'status' => ['required', Rule::in(['survey', 'planning', 'ongoing', 'review', 'final_review', 'done', 'on_hold'])],
             'member_ids' => ['nullable', 'array'],
             'member_ids.*' => ['exists:users,id'],
             'lead_id' => ['nullable', 'exists:users,id'],
@@ -706,6 +748,62 @@ class ProjectController extends Controller
         );
 
         return redirect()->back()->with('success', 'Informasi proyek berhasil diperbarui.');
+    }
+
+    /**
+     * Quick-update a project's status (/projects/{project}/status).
+     */
+    public function updateStatus(Request $request, Project $project): RedirectResponse
+    {
+        $user = $request->user();
+        $isLead = $project->members()
+            ->where('users.id', $user->id)
+            ->whereRaw('LOWER(project_members.role_in_project) LIKE ?', ['%lead%'])
+            ->exists();
+
+        if (! $user->isAdmin() && $project->owner_id !== $user->id && ! $isLead) {
+            abort(403, 'Hanya Admin, Owner, atau Lead proyek yang dapat mengubah status proyek.');
+        }
+
+        $validated = $request->validate([
+            'status' => ['required', Rule::in(['survey', 'planning', 'ongoing', 'review', 'final_review', 'done', 'on_hold'])],
+        ]);
+
+        $newStatus = $validated['status'];
+        $previousStatus = $project->status;
+
+        $project->update([
+            'status' => $newStatus,
+        ]);
+
+        if ($newStatus === 'done') {
+            $project->stages()
+                ->where('status', '!=', 'completed')
+                ->update(['status' => 'completed']);
+            $project->update(['progress_percent' => 100]);
+        } elseif ($previousStatus === 'done') {
+            $project->recalculateProgress();
+        }
+
+        $statusLabels = [
+            'survey' => 'Tahap Survey',
+            'planning' => 'Perencanaan',
+            'ongoing' => 'Sedang Berjalan',
+            'review' => 'Asistensi / Review',
+            'final_review' => 'Menunggu Review Akhir Klien',
+            'done' => 'Selesai',
+            'on_hold' => 'Ditunda',
+        ];
+        $statusLabel = $statusLabels[$newStatus] ?? $newStatus;
+
+        ActivityLog::record(
+            action: 'project.status_updated',
+            description: "{$user->name} mengubah status proyek {$project->name} menjadi {$statusLabel}",
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Status proyek '{$project->name}' diperbarui menjadi {$statusLabel}.");
     }
 
     /**

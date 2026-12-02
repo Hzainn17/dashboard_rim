@@ -125,10 +125,10 @@ class CalendarController extends Controller
                 ]],
             ]);
 
-        // Integrate Project Stage design deadlines automatically (exclude pre-dealing survey projects)
+        // Integrate Project Stage design deadlines automatically (exclude survey, final_review, and done projects)
         $stageDeadlines = ProjectStage::query()
             ->with(['project.members.employee'])
-            ->whereHas('project', fn ($q) => $q->where('status', '!=', 'survey'))
+            ->whereHas('project', fn ($q) => $q->whereNotIn('status', ['survey', 'final_review', 'done']))
             ->where(function ($q) use ($rangeStart, $rangeEnd): void {
                 $q->where(fn ($sub) => $sub
                     ->whereDate('update_design_date', '>=', $rangeStart->toDateString())

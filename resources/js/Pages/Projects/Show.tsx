@@ -88,7 +88,7 @@ interface ProjectDetailData {
     cover_image_url: string;
     drive_url?: string | null;
     description?: string | null;
-    status: 'survey' | 'planning' | 'ongoing' | 'review' | 'done' | 'on_hold';
+    status: 'survey' | 'planning' | 'ongoing' | 'review' | 'final_review' | 'done' | 'on_hold';
     progress_percent: number;
     start_date?: string | null;
     start_date_formatted?: string | null;
@@ -201,6 +201,7 @@ const statusOptions: { value: ProjectDetailData['status']; label: string }[] = [
     { value: 'planning', label: 'Perencanaan' },
     { value: 'ongoing', label: 'Sedang Berjalan' },
     { value: 'review', label: 'Asistensi / Review' },
+    { value: 'final_review', label: 'Menunggu Review Akhir Klien' },
     { value: 'done', label: 'Selesai' },
     { value: 'on_hold', label: 'Ditunda' },
 ];
@@ -244,6 +245,7 @@ const kanbanColumnConfig = {
 
 export default function ProjectShow({
     auth,
+    flash,
     project,
     kanban,
     updates,
@@ -712,14 +714,43 @@ export default function ProjectShow({
         });
     };
 
+    const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+
+    const handleQuickStatusChange = (nextStatus: ProjectDetailData['status']) => {
+        if (nextStatus === project.status || isUpdatingStatus) return;
+
+        if (nextStatus === 'done') {
+            const confirmed = window.confirm(
+                `Tandai proyek "${project.name}" sebagai Selesai (100%)?\n\nSemua tahapan proyek yang belum selesai akan otomatis ditandai selesai dan proyek akan dipindahkan ke tab Selesai.`
+            );
+            if (!confirmed) return;
+        }
+
+        router.patch(
+            route('projects.status.update', project.id),
+            { status: nextStatus },
+            {
+                preserveScroll: true,
+                onStart: () => setIsUpdatingStatus(true),
+                onFinish: () => setIsUpdatingStatus(false),
+            }
+        );
+    };
+
     const handleDeleteProject = () => {
         router.delete(route('projects.destroy', project.id));
     };
 
     const isUrgent =
-        typeof project.days_left === 'number' && project.days_left <= 7 && project.status !== 'done';
+        typeof project.days_left === 'number' &&
+        project.days_left <= 7 &&
+        project.status !== 'done' &&
+        project.status !== 'final_review';
     const isOverdue =
-        typeof project.days_left === 'number' && project.days_left < 0 && project.status !== 'done';
+        typeof project.days_left === 'number' &&
+        project.days_left < 0 &&
+        project.status !== 'done' &&
+        project.status !== 'final_review';
     const isFieldProject = isAdmin
         ? project.project_type === 'pembangunan'
         : auth?.workType === 'lapangan';
@@ -759,14 +790,60 @@ export default function ProjectShow({
                         )}
 
                         {isOwnerOrLead && (
-                            <button
-                                type="button"
-                                onClick={() => setIsEditProjectModalOpen(true)}
-                                className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3 py-1.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted"
-                            >
-                                <Edit3 className="size-3.5 text-muted-foreground" />
-                                <span>Edit Info</span>
-                            </button>
+                            <>
+                                <select
+                                    aria-label="Ubah status proyek"
+                                    value={project.status}
+                                    disabled={isUpdatingStatus}
+                                    onChange={(e) =>
+                                        handleQuickStatusChange(
+                                            e.target.value as ProjectDetailData['status']
+                                        )
+                                    }
+                                    className="h-8 rounded-lg border bg-background px-2.5 text-xs font-semibold text-foreground shadow-xs focus:border-foreground focus:outline-none focus:ring-1 focus:ring-foreground disabled:opacity-50"
+                                >
+                                    {statusOptions.map((opt) => (
+                                        <option key={opt.value} value={opt.value}>
+                                            {opt.label}
+                                        </option>
+                                    ))}
+                                </select>
+
+                                {project.status !== 'final_review' && project.status !== 'done' && (
+                                    <button
+                                        type="button"
+                                        disabled={isUpdatingStatus}
+                                        onClick={() => handleQuickStatusChange('final_review')}
+                                        title="Pindahkan ke Menunggu Review Akhir Klien (sembunyikan dari kalender aktif)"
+                                        className="inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-800 shadow-xs transition hover:bg-violet-100 disabled:opacity-50"
+                                    >
+                                        <Clock className="size-3.5" />
+                                        <span>Review Akhir Klien</span>
+                                    </button>
+                                )}
+
+                                {project.status !== 'done' && (
+                                    <button
+                                        type="button"
+                                        disabled={isUpdatingStatus}
+                                        onClick={() => handleQuickStatusChange('done')}
+                                        title="Selesaikan proyek ini (100%)"
+                                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#46797b] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#3a6668] disabled:opacity-50"
+                                    >
+                                        <CheckCircle2 className="size-3.5" />
+                                        <span>Tandai Selesai</span>
+                                    </button>
+                                )}
+
+                                <button
+                                    type="button"
+                                    onClick={() => setIsEditProjectModalOpen(true)}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3 py-1.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted"
+                                >
+                                    <Edit3 className="size-3.5 text-muted-foreground" />
+                                    <span>Edit Info</span>
+                                </button>
+                            </>
                         )}
 
                         {isAdmin && (
@@ -781,6 +858,20 @@ export default function ProjectShow({
                         )}
                     </div>
                 </div>
+
+                {/* Flash Messages */}
+                {flash?.success && (
+                    <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-xs font-medium text-emerald-800">
+                        <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+                        <span>{flash.success}</span>
+                    </div>
+                )}
+                {flash?.error && (
+                    <div className="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50/80 px-4 py-3 text-xs font-medium text-rose-800">
+                        <AlertTriangle className="size-4 shrink-0 text-rose-600" />
+                        <span>{flash.error}</span>
+                    </div>
+                )}
 
                 {/* Project Header Banner & Summary */}
                 <div className="relative overflow-hidden rounded-2xl border bg-card p-5 sm:p-6 shadow-xs">
@@ -799,6 +890,8 @@ export default function ProjectShow({
                                             'bg-emerald-50 text-emerald-800 ring-emerald-200',
                                         project.status === 'review' &&
                                             'bg-amber-50 text-amber-800 ring-amber-200',
+                                        project.status === 'final_review' &&
+                                            'bg-violet-50 text-violet-800 ring-violet-200',
                                         project.status === 'planning' &&
                                             'bg-zinc-100 text-zinc-800 ring-zinc-200',
                                         project.status === 'done' &&
