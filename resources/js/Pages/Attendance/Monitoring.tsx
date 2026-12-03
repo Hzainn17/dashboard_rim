@@ -50,6 +50,10 @@ type RecentLog = {
     status: string;
     notes?: string | null;
     site_visit_project_name?: string | null;
+    site_visit_photo_url?: string | null;
+    site_visit_status?: 'none' | 'pending' | 'approved' | 'rejected';
+    check_in_lat?: number | null;
+    check_in_lng?: number | null;
 };
 
 type OvertimeLog = {
@@ -1019,14 +1023,61 @@ export default function AttendanceMonitoring({
 
                                         {selectedCell.log.site_visit_project_name && (
                                             <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-amber-950">
-                                                <p className="text-[10px] font-semibold uppercase text-amber-800">
-                                                    Lokasi Proyek Site Visit
-                                                </p>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <p className="text-[10px] font-semibold uppercase text-amber-800">
+                                                        Lokasi Proyek Site Visit
+                                                    </p>
+                                                    {selectedCell.log.check_in_lat != null &&
+                                                        selectedCell.log.check_in_lng != null && (
+                                                            <a
+                                                                href={`https://www.google.com/maps?q=${selectedCell.log.check_in_lat},${selectedCell.log.check_in_lng}`}
+                                                                target="_blank"
+                                                                rel="noreferrer"
+                                                                className="text-[10px] font-semibold text-amber-800 underline hover:text-amber-950"
+                                                            >
+                                                                Buka Titik GPS ↗
+                                                            </a>
+                                                        )}
+                                                </div>
                                                 <p className="mt-0.5 font-semibold">
                                                     {selectedCell.log.site_visit_project_name}
                                                 </p>
                                             </div>
                                         )}
+
+                                        {selectedCell.log.site_visit_photo_url ? (
+                                            <div>
+                                                <div className="mb-1 flex items-center justify-between">
+                                                    <p className="text-[11px] font-medium text-muted-foreground">
+                                                        Foto Bukti Lokasi (Spot-Check)
+                                                    </p>
+                                                    <a
+                                                        href={selectedCell.log.site_visit_photo_url}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        className="text-[11px] font-medium text-primary hover:underline"
+                                                    >
+                                                        Buka Ukuran Penuh ↗
+                                                    </a>
+                                                </div>
+                                                <a
+                                                    href={selectedCell.log.site_visit_photo_url}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                    className="block overflow-hidden rounded-lg border"
+                                                >
+                                                    <img
+                                                        src={selectedCell.log.site_visit_photo_url}
+                                                        alt="Bukti Site Visit"
+                                                        className="max-h-44 w-full object-cover transition hover:opacity-95"
+                                                    />
+                                                </a>
+                                            </div>
+                                        ) : selectedCell.log.mode === 'site_visit' ? (
+                                            <p className="rounded-lg border border-dashed bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground">
+                                                Foto bukti sudah dibersihkan otomatis (&gt;60 hari) atau tidak tersedia.
+                                            </p>
+                                        ) : null}
 
                                         {selectedCell.log.shortage_minutes > 0 && (
                                             <p className="rounded-lg bg-orange-50 px-3 py-2 font-medium text-orange-800">

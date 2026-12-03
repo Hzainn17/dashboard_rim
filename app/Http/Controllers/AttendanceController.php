@@ -13,6 +13,7 @@ use App\Models\User;
 use Carbon\CarbonPeriod;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
@@ -278,18 +279,11 @@ class AttendanceController extends Controller
 
         $isWeekend = $user->isOffDay($today) || (app()->isLocal() && $request->boolean('is_weekend'));
         $compensationType = $isWeekend ? ($validated['compensation_type'] ?? 'overtime') : 'none';
+        $isAutoApprovedFieldVisit = $validated['mode'] === 'site_visit' && $user->isFieldWorker();
 
         $siteVisitPhotoUrl = null;
         if ($validated['mode'] === 'site_visit' && $request->hasFile('site_visit_photo')) {
-            $dir = storage_path('app/private/site-visits');
-            if (! File::isDirectory($dir)) {
-                File::makeDirectory($dir, 0755, true);
-            }
-            $file = $request->file('site_visit_photo');
-            $ext = strtolower($file->guessExtension() ?: 'jpg');
-            $filename = (string) Str::uuid().'.'.$ext;
-            $file->move($dir, $filename);
-            $siteVisitPhotoUrl = route('attendance.site-visit-photo', ['filename' => $filename], false);
+            $siteVisitPhotoUrl = $this->storeOptimizedSiteVisitPhoto($request->file('site_visit_photo'));
         }
 
         $checkInNotes = $validated['notes'] ?? ($approvedWfh ? "WFH (Disetujui): {$approvedWfh->reason}" : null);
@@ -311,7 +305,10 @@ class AttendanceController extends Controller
             'status' => $validated['mode'] === 'site_visit' ? 'site_visit' : 'hadir',
             'site_visit_project_id' => $validated['mode'] === 'site_visit' ? $validated['site_visit_project_id'] : null,
             'site_visit_photo_url' => $validated['mode'] === 'site_visit' ? $siteVisitPhotoUrl : null,
-            'site_visit_status' => $validated['mode'] === 'site_visit' ? 'pending' : 'none',
+            'site_visit_status' => $validated['mode'] === 'site_visit'
+                ? ($isAutoApprovedFieldVisit ? 'approved' : 'pending')
+                : 'none',
+            'approved_at' => $isAutoApprovedFieldVisit ? now() : null,
             'notes' => $checkInNotes,
         ]);
 
@@ -322,12 +319,19 @@ class AttendanceController extends Controller
         };
         ActivityLog::record(
             action: 'attendance.checkin',
-            description: "{$user->name} melakukan check-in ({$modeLabel})",
+            description: $isAutoApprovedFieldVisit
+                ? "{$user->name} melakukan check-in lapangan ({$modeLabel} · terverifikasi otomatis)"
+                : "{$user->name} melakukan check-in ({$modeLabel})",
             reference: $attendance,
             user: $user,
         );
 
-        return redirect()->back()->with('success', "Berhasil check-in mode {$modeLabel} pada ".now()->format('H:i').' WIB.');
+        return redirect()->back()->with(
+            'success',
+            $isAutoApprovedFieldVisit
+                ? 'Berhasil check-in Site Visit lapangan pada '.now()->format('H:i').' WIB (terverifikasi otomatis).'
+                : "Berhasil check-in mode {$modeLabel} pada ".now()->format('H:i').' WIB.',
+        );
     }
 
     /**
@@ -415,15 +419,7 @@ class AttendanceController extends Controller
         if ($isCheckoutSiteVisit) {
             $siteVisitPhotoUrl = $attendance->site_visit_photo_url;
             if ($request->hasFile('site_visit_photo')) {
-                $dir = storage_path('app/private/site-visits');
-                if (! File::isDirectory($dir)) {
-                    File::makeDirectory($dir, 0755, true);
-                }
-                $file = $request->file('site_visit_photo');
-                $ext = strtolower($file->guessExtension() ?: 'jpg');
-                $filename = (string) Str::uuid().'.'.$ext;
-                $file->move($dir, $filename);
-                $siteVisitPhotoUrl = route('attendance.site-visit-photo', ['filename' => $filename], false);
+                $siteVisitPhotoUrl = $this->storeOptimizedSiteVisitPhoto($request->file('site_visit_photo'));
             }
 
             $extraNote = trim((string) ($validated['notes'] ?? ''));
@@ -431,9 +427,13 @@ class AttendanceController extends Controller
                 ? "[Pulang dari Site Visit] {$extraNote}"
                 : '[Pulang dari Site Visit] Check-out langsung dari lokasi proyek.';
 
+            $isAutoApprovedCheckout = $user->isFieldWorker();
             $updateData['site_visit_project_id'] = (int) $validated['site_visit_project_id'];
             $updateData['site_visit_photo_url'] = $siteVisitPhotoUrl;
-            $updateData['site_visit_status'] = 'pending';
+            $updateData['site_visit_status'] = $isAutoApprovedCheckout ? 'approved' : 'pending';
+            if ($isAutoApprovedCheckout) {
+                $updateData['approved_at'] = now();
+            }
             $updateData['notes'] = $attendance->notes
                 ? "{$attendance->notes} | {$checkoutNote}"
                 : $checkoutNote;
@@ -1650,6 +1650,8 @@ class AttendanceController extends Controller
             'check_out_at' => $att->check_out_at?->toIso8601String(),
             'check_in_time' => $att->check_in_at?->format('H:i'),
             'check_out_time' => $att->check_out_at?->format('H:i'),
+            'check_in_lat' => $att->check_in_lat !== null ? (float) $att->check_in_lat : null,
+            'check_in_lng' => $att->check_in_lng !== null ? (float) $att->check_in_lng : null,
             'check_in_distance_meters' => $att->check_in_distance_meters,
             'target_work_minutes' => $att->target_work_minutes,
             'actual_work_minutes' => $att->actual_work_minutes,
@@ -1770,6 +1772,65 @@ class AttendanceController extends Controller
         );
 
         return max($minimum, $minutes);
+    }
+
+    /**
+     * Resize & encode a site visit proof photo to lightweight WebP (max 960px, quality 72)
+     * so daily field check-in photos stay ~40-70 KB instead of multi-megabyte phone JPEGs.
+     */
+    private function storeOptimizedSiteVisitPhoto(UploadedFile $upload): string
+    {
+        $dir = storage_path('app/private/site-visits');
+        if (! File::isDirectory($dir)) {
+            File::makeDirectory($dir, 0755, true);
+        }
+
+        $ext = strtolower($upload->guessExtension() ?: $upload->getClientOriginalExtension() ?: 'jpg');
+        $uuid = (string) Str::uuid();
+
+        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) && function_exists('imagecreatefromstring') && function_exists('imagewebp')) {
+            $raw = @file_get_contents($upload->getRealPath());
+            $src = $raw !== false ? @imagecreatefromstring($raw) : false;
+
+            if ($src !== false) {
+                $origW = imagesx($src);
+                $origH = imagesy($src);
+                $maxDim = 960;
+                $scale = ($origW > $maxDim || $origH > $maxDim)
+                    ? min($maxDim / $origW, $maxDim / $origH)
+                    : 1.0;
+
+                $targetW = max(1, (int) round($origW * $scale));
+                $targetH = max(1, (int) round($origH * $scale));
+
+                $canvas = imagecreatetruecolor($targetW, $targetH);
+                if ($canvas !== false) {
+                    imagealphablending($canvas, false);
+                    imagesavealpha($canvas, true);
+                    $transparent = imagecolorallocatealpha($canvas, 0, 0, 0, 127);
+                    imagefilledrectangle($canvas, 0, 0, $targetW, $targetH, $transparent);
+                    imagecopyresampled($canvas, $src, 0, 0, 0, 0, $targetW, $targetH, $origW, $origH);
+
+                    $webpName = "{$uuid}.webp";
+                    $destPath = $dir.DIRECTORY_SEPARATOR.$webpName;
+                    $saved = @imagewebp($canvas, $destPath, 72);
+
+                    imagedestroy($canvas);
+                    imagedestroy($src);
+
+                    if ($saved && is_file($destPath)) {
+                        return route('attendance.site-visit-photo', ['filename' => $webpName], false);
+                    }
+                } else {
+                    imagedestroy($src);
+                }
+            }
+        }
+
+        $filename = "{$uuid}.{$ext}";
+        $upload->move($dir, $filename);
+
+        return route('attendance.site-visit-photo', ['filename' => $filename], false);
     }
 
     /**

@@ -9,3 +9,4 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('attendance:auto-close')->dailyAt('23:59');
+Schedule::command('attendance:prune-site-visit-photos --days=60')->dailyAt('02:30');

@@ -27,6 +27,7 @@ import {
 import { CameraCaptureModal } from '@/Components/CameraCaptureModal';
 import { AppShell } from '@/Components/dashboard/app-shell';
 import { useOfficeGps } from '@/lib/geolocation';
+import { prepareWebImage } from '@/lib/image-upload';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 
@@ -200,6 +201,30 @@ export default function AttendanceIndex({
     const [checkoutNotes, setCheckoutNotes] = useState<string>('');
     const [checkoutSubmitting, setCheckoutSubmitting] = useState(false);
     const [checkoutError, setCheckoutError] = useState<string | null>(null);
+
+    const handleSelectSiteVisitPhoto = async (rawFile: File, target: 'checkin' | 'checkout') => {
+        const { file, error } = await prepareWebImage(rawFile, {
+            maxWidth: 960,
+            maxHeight: 960,
+            maxBytes: 1500 * 1024,
+            quality: 0.72,
+        });
+        if (error) {
+            if (target === 'checkout') {
+                setCheckoutError(error);
+            }
+            return;
+        }
+        const preview = URL.createObjectURL(file);
+        if (target === 'checkout') {
+            setCheckoutError(null);
+            setCheckoutPhotoFile(file);
+            setCheckoutPhotoPreview(preview);
+        } else {
+            setPhotoFile(file);
+            setPhotoPreview(preview);
+        }
+    };
 
     // Compensation state when today is an official weekly off-day (or simulated in local env)
     const [weekendSim, setWeekendSim] = useState<boolean>(isWeekendToday);
@@ -1251,15 +1276,16 @@ export default function AttendanceIndex({
                                                                         onChange={(e) => {
                                                                             const f = e.target.files?.[0];
                                                                             if (f) {
-                                                                                setPhotoFile(f);
-                                                                                setPhotoPreview(URL.createObjectURL(f));
+                                                                                void handleSelectSiteVisitPhoto(f, 'checkin');
                                                                             }
                                                                         }}
                                                                     />
                                                                 </label>
                                                             </div>
                                                             <span className="text-[11px] text-muted-foreground">
-                                                                Wajib ambil foto langsung atau lampirkan foto lokasi
+                                                                {isFieldWorker
+                                                                    ? 'Foto otomatis dikompres ringan (WebP) · terverifikasi otomatis'
+                                                                    : 'Wajib ambil foto langsung atau lampirkan foto lokasi (otomatis WebP)'}
                                                             </span>
                                                         </div>
                                                     )}
@@ -2645,8 +2671,7 @@ export default function AttendanceIndex({
                                                         onChange={(e) => {
                                                             const f = e.target.files?.[0];
                                                             if (f) {
-                                                                setCheckoutPhotoFile(f);
-                                                                setCheckoutPhotoPreview(URL.createObjectURL(f));
+                                                                void handleSelectSiteVisitPhoto(f, 'checkout');
                                                             }
                                                         }}
                                                     />
@@ -2704,14 +2729,8 @@ export default function AttendanceIndex({
             <CameraCaptureModal
                 open={cameraOpen}
                 onClose={() => setCameraOpen(false)}
-                onCapture={(file, preview) => {
-                    if (cameraTarget === 'checkout') {
-                        setCheckoutPhotoFile(file);
-                        setCheckoutPhotoPreview(preview);
-                    } else {
-                        setPhotoFile(file);
-                        setPhotoPreview(preview);
-                    }
+                onCapture={(file) => {
+                    void handleSelectSiteVisitPhoto(file, cameraTarget);
                 }}
             />
         </>

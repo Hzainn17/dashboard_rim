@@ -1306,4 +1306,126 @@ class AttendanceModuleTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_field_worker_site_visit_auto_approves_and_compresses_photo_to_webp_while_office_worker_stays_pending(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-03 08:30:00'));
+
+        $admin = User::factory()->superAdmin()->create();
+        $fieldWorker = User::factory()->create();
+        Employee::factory()->for($fieldWorker)->create([
+            'work_type' => 'lapangan',
+        ]);
+
+        $officeWorker = User::factory()->create();
+        Employee::factory()->for($officeWorker)->create([
+            'work_type' => 'kantor',
+        ]);
+
+        $project = Project::factory()->create([
+            'owner_id' => $admin->id,
+            'project_type' => 'pembangunan',
+            'status' => 'ongoing',
+        ]);
+
+        // 1. Field worker checks in site visit -> auto-approved + compressed to WebP
+        $this->actingAs($fieldWorker)
+            ->post('/attendance/check-in', [
+                'mode' => 'site_visit',
+                'site_visit_project_id' => $project->id,
+                'site_visit_photo' => UploadedFile::fake()->image('lapangan.jpg', 1600, 1200),
+                'latitude' => -6.9175,
+                'longitude' => 107.6191,
+                'notes' => 'Pengawasan cor sloof',
+            ])
+            ->assertSessionHas('success');
+
+        $fieldAtt = Attendance::query()->where('user_id', $fieldWorker->id)->firstOrFail();
+        $this->assertSame('approved', $fieldAtt->site_visit_status);
+        $this->assertNotNull($fieldAtt->approved_at);
+        $this->assertNotNull($fieldAtt->site_visit_photo_url);
+
+        $fieldFilename = basename((string) parse_url((string) $fieldAtt->site_visit_photo_url, PHP_URL_PATH));
+        $fieldFilePath = storage_path("app/private/site-visits/{$fieldFilename}");
+        $this->assertFileExists($fieldFilePath);
+        if (function_exists('imagewebp')) {
+            $this->assertStringEndsWith('.webp', $fieldFilename);
+        }
+
+        // 2. Office worker checks in site visit -> stays pending for Pusat Approval
+        $this->actingAs($officeWorker)
+            ->post('/attendance/check-in', [
+                'mode' => 'site_visit',
+                'site_visit_project_id' => $project->id,
+                'site_visit_photo' => UploadedFile::fake()->image('survey.jpg', 1200, 900),
+                'notes' => 'Survey lapangan',
+            ])
+            ->assertSessionHas('success');
+
+        $officeAtt = Attendance::query()->where('user_id', $officeWorker->id)->firstOrFail();
+        $this->assertSame('pending', $officeAtt->site_visit_status);
+        $this->assertNull($officeAtt->approved_at);
+
+        $officeFilename = basename((string) parse_url((string) $officeAtt->site_visit_photo_url, PHP_URL_PATH));
+        $officeFilePath = storage_path("app/private/site-visits/{$officeFilename}");
+        $this->assertFileExists($officeFilePath);
+
+        // Cleanup test files
+        @unlink($fieldFilePath);
+        @unlink($officeFilePath);
+        Carbon::setTestNow();
+    }
+
+    public function test_prune_site_visit_photos_command_removes_old_files_and_keeps_recent_and_records(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-03 02:30:00'));
+
+        $employee = User::factory()->create();
+        $dir = storage_path('app/private/site-visits');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+
+        $oldName = 'test-old-'.uniqid().'.webp';
+        $recentName = 'test-recent-'.uniqid().'.webp';
+        $oldPath = "{$dir}/{$oldName}";
+        $recentPath = "{$dir}/{$recentName}";
+        file_put_contents($oldPath, 'old-photo');
+        file_put_contents($recentPath, 'recent-photo');
+
+        $oldAtt = Attendance::query()->create([
+            'user_id' => $employee->id,
+            'date' => Carbon::today()->subDays(65)->format('Y-m-d'),
+            'mode' => 'site_visit',
+            'status' => 'site_visit',
+            'site_visit_status' => 'approved',
+            'site_visit_photo_url' => route('attendance.site-visit-photo', ['filename' => $oldName], false),
+        ]);
+
+        $recentAtt = Attendance::query()->create([
+            'user_id' => $employee->id,
+            'date' => Carbon::today()->subDays(10)->format('Y-m-d'),
+            'mode' => 'site_visit',
+            'status' => 'site_visit',
+            'site_visit_status' => 'approved',
+            'site_visit_photo_url' => route('attendance.site-visit-photo', ['filename' => $recentName], false),
+        ]);
+
+        $this->artisan('attendance:prune-site-visit-photos', ['--days' => 60])
+            ->assertExitCode(0);
+
+        // Old physical file deleted & URL cleared, record preserved
+        $this->assertFileDoesNotExist($oldPath);
+        $oldAtt->refresh();
+        $this->assertNull($oldAtt->site_visit_photo_url);
+        $this->assertSame('site_visit', $oldAtt->status);
+
+        // Recent file & URL untouched
+        $this->assertFileExists($recentPath);
+        $recentAtt->refresh();
+        $this->assertNotNull($recentAtt->site_visit_photo_url);
+
+        @unlink($recentPath);
+        Carbon::setTestNow();
+    }
 }
