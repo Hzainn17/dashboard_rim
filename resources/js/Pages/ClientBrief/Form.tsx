@@ -14,7 +14,9 @@ import {
     Send,
     Sparkles,
     Trash2,
+    ZoomIn,
 } from 'lucide-react';
+import { ImageLightbox, type LightboxImage } from '@/Components/ImageLightbox';
 import {
     type BriefField,
     type BriefFile,
@@ -87,6 +89,15 @@ export default function ClientBriefForm({
     const [submitting, setSubmitting] = useState(false);
     const [locatingKey, setLocatingKey] = useState<string | null>(null);
     const [geoError, setGeoError] = useState<string | null>(null);
+    const [lightbox, setLightbox] = useState<{
+        images: LightboxImage[];
+        index: number;
+    } | null>(null);
+
+    const openLightbox = (images: LightboxImage[], index = 0) => {
+        if (images.length === 0) return;
+        setLightbox({ images, index });
+    };
 
     const isLocked = Boolean(submittedAt);
     const sections = useMemo(() => groupBriefFields(fields), [fields]);
@@ -462,28 +473,43 @@ export default function ClientBriefForm({
                                                             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                                                                 {field.reference_images.map(
                                                                     (refImg, rIdx) => (
-                                                                        <a
+                                                                        <button
                                                                             key={`${refImg.url}-${rIdx}`}
-                                                                            href={refImg.url}
-                                                                            target="_blank"
-                                                                            rel="noopener noreferrer"
-                                                                            className="group overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs transition hover:border-[#46797b]"
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                openLightbox(
+                                                                                    field.reference_images!.map(
+                                                                                        (img) => ({
+                                                                                            url: img.url,
+                                                                                            name: img.name,
+                                                                                            badge: 'Referensi Studio',
+                                                                                        }),
+                                                                                    ),
+                                                                                    rIdx,
+                                                                                )
+                                                                            }
+                                                                            className="group overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-2xs transition hover:border-[#46797b]"
                                                                         >
-                                                                            <img
-                                                                                src={refImg.url}
-                                                                                alt={
-                                                                                    refImg.name ||
-                                                                                    'Referensi'
-                                                                                }
-                                                                                loading="lazy"
-                                                                                className="h-32 w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                                                                            />
+                                                                            <div className="relative overflow-hidden">
+                                                                                <img
+                                                                                    src={refImg.url}
+                                                                                    alt={
+                                                                                        refImg.name ||
+                                                                                        'Referensi'
+                                                                                    }
+                                                                                    loading="lazy"
+                                                                                    className="h-32 w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                                                                />
+                                                                                <span className="absolute right-2 bottom-2 inline-flex size-6 items-center justify-center rounded-full bg-black/55 text-white opacity-0 transition group-hover:opacity-100">
+                                                                                    <ZoomIn className="size-3.5" />
+                                                                                </span>
+                                                                            </div>
                                                                             {refImg.name && (
                                                                                 <p className="truncate px-2.5 py-1.5 text-[11px] font-medium text-slate-600">
                                                                                     {refImg.name}
                                                                                 </p>
                                                                             )}
-                                                                        </a>
+                                                                        </button>
                                                                     ),
                                                                 )}
                                                             </div>
@@ -650,6 +676,46 @@ export default function ClientBriefForm({
                                                                                     loading="lazy"
                                                                                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                                                                                 />
+                                                                                <span
+                                                                                    role="button"
+                                                                                    tabIndex={0}
+                                                                                    title={`Perbesar contoh ${opt}`}
+                                                                                    onClick={(e) => {
+                                                                                        e.stopPropagation();
+                                                                                        openLightbox(
+                                                                                            [
+                                                                                                {
+                                                                                                    url: preview.image,
+                                                                                                    name: opt,
+                                                                                                    badge: 'Referensi Gaya Desain',
+                                                                                                },
+                                                                                            ],
+                                                                                            0,
+                                                                                        );
+                                                                                    }}
+                                                                                    onKeyDown={(e) => {
+                                                                                        if (
+                                                                                            e.key === 'Enter' ||
+                                                                                            e.key === ' '
+                                                                                        ) {
+                                                                                            e.preventDefault();
+                                                                                            e.stopPropagation();
+                                                                                            openLightbox(
+                                                                                                [
+                                                                                                    {
+                                                                                                        url: preview.image,
+                                                                                                        name: opt,
+                                                                                                        badge: 'Referensi Gaya Desain',
+                                                                                                    },
+                                                                                                ],
+                                                                                                0,
+                                                                                            );
+                                                                                        }
+                                                                                    }}
+                                                                                    className="absolute top-2 left-2 inline-flex size-6 items-center justify-center rounded-full bg-black/55 text-white shadow-xs transition hover:bg-black/80"
+                                                                                >
+                                                                                    <ZoomIn className="size-3.5" />
+                                                                                </span>
                                                                                 {selected && (
                                                                                     <span className="absolute top-2 right-2 flex size-6 items-center justify-center rounded-full bg-[#46797b] text-white shadow-sm">
                                                                                         <Check className="size-3.5 stroke-[3]" />
@@ -884,47 +950,86 @@ export default function ClientBriefForm({
 
                                                                 {existing.length > 0 && (
                                                                     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                                                                        {existing.map((f) => (
-                                                                            <div
-                                                                                key={f.url}
-                                                                                className="relative flex items-center gap-2 rounded-xl border bg-white p-2 text-[11px]"
-                                                                            >
-                                                                                {isImageUrl(
-                                                                                    f.url,
-                                                                                ) ? (
-                                                                                    <img
-                                                                                        src={f.url}
-                                                                                        alt={f.name}
-                                                                                        className="size-10 shrink-0 rounded-lg object-cover"
-                                                                                    />
-                                                                                ) : (
-                                                                                    <FileText className="size-5 shrink-0 text-slate-400" />
-                                                                                )}
-                                                                                <a
-                                                                                    href={f.url}
-                                                                                    target="_blank"
-                                                                                    rel="noreferrer"
-                                                                                    className="flex-1 truncate font-medium text-slate-700 hover:underline"
+                                                                        {existing.map((f) => {
+                                                                            const imageFiles =
+                                                                                existing.filter((item) =>
+                                                                                    isImageUrl(item.url),
+                                                                                );
+                                                                            const isImg = isImageUrl(
+                                                                                f.url,
+                                                                            );
+                                                                            const imgIdx =
+                                                                                imageFiles.findIndex(
+                                                                                    (item) =>
+                                                                                        item.url ===
+                                                                                        f.url,
+                                                                                );
+
+                                                                            return (
+                                                                                <div
+                                                                                    key={f.url}
+                                                                                    className="relative flex items-center gap-2 rounded-xl border bg-white p-2 text-[11px]"
                                                                                 >
-                                                                                    {f.name}
-                                                                                </a>
-                                                                                {!isLocked && (
-                                                                                    <button
-                                                                                        type="button"
-                                                                                        onClick={() =>
-                                                                                            removeExistingFile(
-                                                                                                field.key,
-                                                                                                f.url,
-                                                                                            )
-                                                                                        }
-                                                                                        className="p-0.5 text-rose-500 hover:text-rose-700"
-                                                                                        title="Hapus file"
-                                                                                    >
-                                                                                        <Trash2 className="size-3.5" />
-                                                                                    </button>
-                                                                                )}
-                                                                            </div>
-                                                                        ))}
+                                                                                    {isImg ? (
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            onClick={() =>
+                                                                                                openLightbox(
+                                                                                                    imageFiles.map(
+                                                                                                        (item) => ({
+                                                                                                            url: item.url,
+                                                                                                            name: item.name,
+                                                                                                            badge: 'Lampiran Anda',
+                                                                                                        }),
+                                                                                                    ),
+                                                                                                    Math.max(
+                                                                                                        0,
+                                                                                                        imgIdx,
+                                                                                                    ),
+                                                                                                )
+                                                                                            }
+                                                                                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                                                                        >
+                                                                                            <img
+                                                                                                src={f.url}
+                                                                                                alt={f.name}
+                                                                                                className="size-10 shrink-0 rounded-lg object-cover"
+                                                                                            />
+                                                                                            <span className="flex-1 truncate font-medium text-slate-700 hover:underline">
+                                                                                                {f.name}
+                                                                                            </span>
+                                                                                        </button>
+                                                                                    ) : (
+                                                                                        <>
+                                                                                            <FileText className="size-5 shrink-0 text-slate-400" />
+                                                                                            <a
+                                                                                                href={f.url}
+                                                                                                target="_blank"
+                                                                                                rel="noreferrer"
+                                                                                                className="flex-1 truncate font-medium text-slate-700 hover:underline"
+                                                                                            >
+                                                                                                {f.name}
+                                                                                            </a>
+                                                                                        </>
+                                                                                    )}
+                                                                                    {!isLocked && (
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            onClick={() =>
+                                                                                                removeExistingFile(
+                                                                                                    field.key,
+                                                                                                    f.url,
+                                                                                                )
+                                                                                            }
+                                                                                            className="p-0.5 text-rose-500 hover:text-rose-700"
+                                                                                            title="Hapus file"
+                                                                                        >
+                                                                                            <Trash2 className="size-3.5" />
+                                                                                        </button>
+                                                                                    )}
+                                                                                </div>
+                                                                            );
+                                                                        })}
                                                                     </div>
                                                                 )}
 
@@ -1002,6 +1107,14 @@ export default function ClientBriefForm({
                     )}
                 </form>
             </div>
+
+            {lightbox && (
+                <ImageLightbox
+                    images={lightbox.images}
+                    initialIndex={lightbox.index}
+                    onClose={() => setLightbox(null)}
+                />
+            )}
         </div>
     );
 }
