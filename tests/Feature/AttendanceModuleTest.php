@@ -1428,4 +1428,50 @@ class AttendanceModuleTest extends TestCase
         @unlink($recentPath);
         Carbon::setTestNow();
     }
+
+    public function test_recalculate_shortages_command_repairs_historical_seconds_bug_without_touching_genuine_shortages(): void
+    {
+        $employee = User::factory()->create();
+
+        // 1. Historical buggy record: 08:36:47 -> 17:36:00 was stored as 539 min / 1 min shortage / kurang_jam
+        $buggyRecord = Attendance::query()->create([
+            'user_id' => $employee->id,
+            'date' => '2026-11-19',
+            'mode' => 'office',
+            'is_weekend' => false,
+            'check_in_at' => Carbon::parse('2026-11-19 08:36:47'),
+            'check_out_at' => Carbon::parse('2026-11-19 17:36:00'),
+            'target_work_minutes' => 540,
+            'actual_work_minutes' => 539,
+            'shortage_minutes' => 1,
+            'status' => 'kurang_jam',
+        ]);
+
+        // 2. Genuine early checkout: 08:30:00 -> 16:30:00 (480 min / 60 min shortage) must remain untouched
+        $genuineShortage = Attendance::query()->create([
+            'user_id' => $employee->id,
+            'date' => '2026-11-18',
+            'mode' => 'office',
+            'is_weekend' => false,
+            'check_in_at' => Carbon::parse('2026-11-18 08:30:00'),
+            'check_out_at' => Carbon::parse('2026-11-18 16:30:00'),
+            'target_work_minutes' => 540,
+            'actual_work_minutes' => 480,
+            'shortage_minutes' => 60,
+            'status' => 'kurang_jam',
+        ]);
+
+        $this->artisan('attendance:recalculate-shortages')
+            ->assertExitCode(0);
+
+        $buggyRecord->refresh();
+        $this->assertSame(540, $buggyRecord->actual_work_minutes);
+        $this->assertSame(0, $buggyRecord->shortage_minutes);
+        $this->assertSame('hadir', $buggyRecord->status);
+
+        $genuineShortage->refresh();
+        $this->assertSame(480, $genuineShortage->actual_work_minutes);
+        $this->assertSame(60, $genuineShortage->shortage_minutes);
+        $this->assertSame('kurang_jam', $genuineShortage->status);
+    }
 }
