@@ -394,7 +394,7 @@ class AttendanceController extends Controller
         }
 
         $checkOutAt = now();
-        $elapsedMinutes = max(1, (int) $attendance->check_in_at->diffInMinutes($checkOutAt));
+        $elapsedMinutes = $this->calculateWorkedMinutes($attendance->check_in_at, $checkOutAt);
         $actualMinutes = app()->isLocal() && $request->filled('simulated_minutes')
             ? max(1, $request->integer('simulated_minutes', $elapsedMinutes))
             : $elapsedMinutes;
@@ -724,18 +724,20 @@ class AttendanceController extends Controller
         $dateStr = $attendance->date->format('Y-m-d');
         $checkOutAt = Carbon::parse("{$dateStr} {$validated['check_out_time']}");
 
-        if ($attendance->check_in_at && $checkOutAt->lt($attendance->check_in_at)) {
+        if ($attendance->check_in_at && $checkOutAt->copy()->startOfMinute()->lt($attendance->check_in_at->copy()->startOfMinute())) {
             $checkOutAt = $checkOutAt->addDay();
         }
 
         $defaultTargetMinutes = $user->dailyTargetWorkMinutes();
         $actualMinutes = $attendance->check_in_at
-            ? max(1, (int) $attendance->check_in_at->diffInMinutes($checkOutAt))
+            ? $this->calculateWorkedMinutes($attendance->check_in_at, $checkOutAt)
             : $defaultTargetMinutes;
 
         $targetMinutes = $attendance->target_work_minutes ?: $defaultTargetMinutes;
         $shortageMinutes = $attendance->is_weekend ? 0 : max(0, $targetMinutes - $actualMinutes);
-        $status = $shortageMinutes > 0 ? 'kurang_jam' : 'hadir';
+        $status = $attendance->mode === 'site_visit'
+            ? 'site_visit'
+            : ($shortageMinutes > 0 ? 'kurang_jam' : 'hadir');
 
         $attendance->update([
             'check_out_at' => $checkOutAt,
@@ -743,7 +745,7 @@ class AttendanceController extends Controller
             'shortage_minutes' => $shortageMinutes,
             'status' => $status,
             'is_auto_closed' => false,
-            'notes' => $validated['notes']
+            'notes' => ! empty($validated['notes'])
                 ? ($attendance->notes ? "{$attendance->notes} | {$validated['notes']}" : $validated['notes'])
                 : $attendance->notes,
         ]);
@@ -811,7 +813,7 @@ class AttendanceController extends Controller
         }
 
         $targetMinutes = $attendance->target_work_minutes ?: $user->dailyTargetWorkMinutes();
-        $elapsedFromCheckIn = (int) $attendance->check_in_at->diffInMinutes(now());
+        $elapsedFromCheckIn = $this->calculateWorkedMinutes($attendance->check_in_at, now(), 0);
 
         if ($elapsedFromCheckIn < $targetMinutes) {
             $targetHours = round($targetMinutes / 60, 1);
@@ -827,7 +829,7 @@ class AttendanceController extends Controller
             ? $attendance->check_in_at->copy()->addMinutes($targetMinutes)
             : now();
 
-        $actualMinutes = (int) $attendance->check_in_at->diffInMinutes($regCheckOutAt);
+        $actualMinutes = $this->calculateWorkedMinutes($attendance->check_in_at, $regCheckOutAt, 0);
         $shortageMinutes = max(0, $targetMinutes - $actualMinutes);
 
         $attendance->update([
@@ -1128,14 +1130,16 @@ class AttendanceController extends Controller
             $effectiveCheckOut = $updates['check_out_at'] ?? $attendance->check_out_at;
 
             if ($effectiveCheckIn && $effectiveCheckOut) {
-                $actualMinutes = max(1, (int) $effectiveCheckIn->diffInMinutes($effectiveCheckOut));
+                $actualMinutes = $this->calculateWorkedMinutes($effectiveCheckIn, $effectiveCheckOut);
                 $attUser = $attendance->user?->load('employee');
                 $targetMinutes = $attendance->target_work_minutes ?: ($attUser?->dailyTargetWorkMinutes() ?? 540);
                 $shortageMinutes = $attendance->is_weekend ? 0 : max(0, $targetMinutes - $actualMinutes);
 
                 $updates['actual_work_minutes'] = $actualMinutes;
                 $updates['shortage_minutes'] = $shortageMinutes;
-                $updates['status'] = $shortageMinutes > 0 ? 'kurang_jam' : 'hadir';
+                $updates['status'] = $attendance->mode === 'site_visit'
+                    ? 'site_visit'
+                    : ($shortageMinutes > 0 ? 'kurang_jam' : 'hadir');
             }
 
             $attendance->update($updates);
@@ -1382,7 +1386,7 @@ class AttendanceController extends Controller
         $defaultTargetMinutes = $targetUser?->dailyTargetWorkMinutes() ?? 540;
 
         $actualMinutes = ($checkInAt && $checkOutAt)
-            ? max(0, (int) $checkInAt->diffInMinutes($checkOutAt))
+            ? $this->calculateWorkedMinutes($checkInAt, $checkOutAt, 0)
             : (in_array($validated['status'], ['hadir', 'site_visit'], true) ? $defaultTargetMinutes : 0);
 
         $targetMinutes = in_array($validated['status'], ['izin', 'sakit', 'cuti', 'ganti_hari'], true) ? 0 : $defaultTargetMinutes;
@@ -1750,6 +1754,22 @@ class AttendanceController extends Controller
                 ]);
             }
         }
+    }
+
+    /**
+     * Calculate worked minutes between check-in and check-out using minute precision (HH:MM).
+     *
+     * Normalizing both timestamps to the start of their minute ensures that checking out or
+     * submitting an exact HH:MM target checkout time (e.g. check-in 08:15:37 -> checkout 17:15:00)
+     * counts as a full 540 minutes instead of 539 minutes due to check-in seconds.
+     */
+    private function calculateWorkedMinutes(Carbon $checkInAt, Carbon $checkOutAt, int $minimum = 1): int
+    {
+        $minutes = (int) $checkInAt->copy()->startOfMinute()->diffInMinutes(
+            $checkOutAt->copy()->startOfMinute(),
+        );
+
+        return max($minimum, $minutes);
     }
 
     /**

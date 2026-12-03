@@ -326,7 +326,15 @@ export default function AttendanceIndex({
 
     const checkInDate = todayAttendance?.check_in_at ? new Date(todayAttendance.check_in_at) : null;
 
-    const elapsedMinutes = todayAttendance?.actual_work_minutes ?? Math.floor(workSeconds / 60);
+    const elapsedMinutes =
+        todayAttendance?.actual_work_minutes ??
+        (checkInDate
+            ? Math.max(
+                  0,
+                  Math.floor((checkInDate.getTime() + workSeconds * 1000) / 60000) -
+                      Math.floor(checkInDate.getTime() / 60000),
+              )
+            : Math.floor(workSeconds / 60));
     const targetMinutes = todayAttendance?.target_work_minutes ?? officeSetting.standard_work_hours * 60;
     const progressPercent = Math.min(100, Math.round((workSeconds / (targetMinutes * 60)) * 100));
     const targetEndDate = checkInDate ? new Date(checkInDate.getTime() + targetMinutes * 60000) : null;

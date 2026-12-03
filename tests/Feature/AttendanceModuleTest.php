@@ -1188,4 +1188,122 @@ class AttendanceModuleTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_exact_target_checkout_time_never_triggers_shortage_due_to_checkin_seconds(): void
+    {
+        OfficeSetting::query()->updateOrCreate([], [
+            'office_name' => 'RIM Studio',
+            'latitude' => -6.1753924,
+            'longitude' => 106.8271528,
+            'radius_meters' => 100,
+            'standard_work_hours' => 9,
+        ]);
+
+        $admin = User::factory()->superAdmin()->create();
+        $employee = User::factory()->create();
+
+        // 1. Confirm past checkout with exact HH:MM target (check-in 08:15:37 -> input 17:15 -> 540 mins, 0 shortage)
+        Carbon::setTestNow(Carbon::parse('2026-12-03 09:00:00'));
+
+        $pastUnclosed = Attendance::query()->create([
+            'user_id' => $employee->id,
+            'date' => '2026-12-02',
+            'mode' => 'office',
+            'is_weekend' => false,
+            'check_in_at' => Carbon::parse('2026-12-02 08:15:37'),
+            'check_out_at' => null,
+            'target_work_minutes' => 540,
+            'status' => 'hadir',
+        ]);
+
+        $this->actingAs($employee)
+            ->post('/attendance/confirm-checkout', [
+                'attendance_id' => $pastUnclosed->id,
+                'check_out_time' => '17:15',
+            ])
+            ->assertSessionHas('success');
+
+        $pastUnclosed->refresh();
+        $this->assertSame(540, $pastUnclosed->actual_work_minutes);
+        $this->assertSame(0, $pastUnclosed->shortage_minutes);
+        $this->assertSame('hadir', $pastUnclosed->status);
+
+        // 2. Approved checkout adjustment with exact HH:MM target (check-in 08:20:48 -> adjusted 17:20 -> 540 mins, 0 shortage)
+        $adjustedAtt = Attendance::query()->create([
+            'user_id' => $employee->id,
+            'date' => '2026-12-01',
+            'mode' => 'office',
+            'is_weekend' => false,
+            'check_in_at' => Carbon::parse('2026-12-01 08:20:48'),
+            'target_work_minutes' => 540,
+            'adjustment_type' => 'check_out',
+            'adjustment_status' => 'pending',
+            'adjusted_check_out_at' => Carbon::parse('2026-12-01 17:20:00'),
+            'status' => 'hadir',
+        ]);
+
+        $this->actingAs($admin)
+            ->patch("/attendance/approvals/adjustment/{$adjustedAtt->id}", [
+                'action' => 'approve',
+            ])
+            ->assertSessionHas('success');
+
+        $adjustedAtt->refresh();
+        $this->assertSame(540, $adjustedAtt->actual_work_minutes);
+        $this->assertSame(0, $adjustedAtt->shortage_minutes);
+        $this->assertSame('hadir', $adjustedAtt->status);
+
+        // 3. Live check-out at exact target minute (check-in 08:10:45 -> check-out 17:10:05 -> 540 mins, 0 shortage)
+        $todayAtt = Attendance::query()->create([
+            'user_id' => $employee->id,
+            'date' => '2026-12-03',
+            'mode' => 'office',
+            'is_weekend' => false,
+            'check_in_at' => Carbon::parse('2026-12-03 08:10:45'),
+            'target_work_minutes' => 540,
+            'status' => 'hadir',
+        ]);
+
+        Carbon::setTestNow(Carbon::parse('2026-12-03 17:10:05'));
+
+        $this->actingAs($employee)
+            ->post('/attendance/check-out', [
+                'latitude' => -6.1753924,
+                'longitude' => 106.8271528,
+            ])
+            ->assertSessionHas('success');
+
+        $todayAtt->refresh();
+        $this->assertSame(540, $todayAtt->actual_work_minutes);
+        $this->assertSame(0, $todayAtt->shortage_minutes);
+        $this->assertSame('hadir', $todayAtt->status);
+
+        // 4. Checking out genuinely 1 minute early (08:10:45 -> 17:09:55) still flags 1 minute shortage
+        $employee2 = User::factory()->create();
+        $earlyAtt = Attendance::query()->create([
+            'user_id' => $employee2->id,
+            'date' => '2026-12-03',
+            'mode' => 'office',
+            'is_weekend' => false,
+            'check_in_at' => Carbon::parse('2026-12-03 08:10:45'),
+            'target_work_minutes' => 540,
+            'status' => 'hadir',
+        ]);
+
+        Carbon::setTestNow(Carbon::parse('2026-12-03 17:09:55'));
+
+        $this->actingAs($employee2)
+            ->post('/attendance/check-out', [
+                'latitude' => -6.1753924,
+                'longitude' => 106.8271528,
+            ])
+            ->assertSessionHas('success');
+
+        $earlyAtt->refresh();
+        $this->assertSame(539, $earlyAtt->actual_work_minutes);
+        $this->assertSame(1, $earlyAtt->shortage_minutes);
+        $this->assertSame('kurang_jam', $earlyAtt->status);
+
+        Carbon::setTestNow();
+    }
 }
