@@ -824,21 +824,24 @@ class ProjectManagementTest extends TestCase
     public function test_planning_timeline_sorts_active_projects_by_nearest_stage_deadline_first(): void
     {
         $admin = User::factory()->superAdmin()->create();
+        $today = now();
+        $urgentDate = $today->copy()->addDays(2)->format('Y-m-d');
+        $laterDate = $today->copy()->addDays(18)->format('Y-m-d');
 
         $olderLaterDeadline = Project::factory()->create([
             'owner_id' => $admin->id,
             'name' => 'Proyek Lama Deadline Jauh',
             'project_type' => 'perencanaan',
             'status' => 'ongoing',
-            'start_date' => '2026-09-01',
-            'due_date' => '2026-12-28',
+            'start_date' => $today->copy()->subDays(90)->format('Y-m-d'),
+            'due_date' => $today->copy()->addDays(26)->format('Y-m-d'),
         ]);
         ProjectStage::query()->create([
             'project_id' => $olderLaterDeadline->id,
             'name' => 'DED Final',
             'order' => 1,
             'status' => 'active',
-            'update_design_date' => '2026-12-20',
+            'update_design_date' => $laterDate,
         ]);
 
         $newerUrgentDeadline = Project::factory()->create([
@@ -846,15 +849,15 @@ class ProjectManagementTest extends TestCase
             'name' => 'Proyek Baru Deadline Dekat',
             'project_type' => 'perencanaan',
             'status' => 'ongoing',
-            'start_date' => '2026-11-28',
-            'due_date' => '2026-12-25',
+            'start_date' => $today->copy()->subDays(4)->format('Y-m-d'),
+            'due_date' => $today->copy()->addDays(23)->format('Y-m-d'),
         ]);
         ProjectStage::query()->create([
             'project_id' => $newerUrgentDeadline->id,
             'name' => 'Konseptual V1',
             'order' => 1,
             'status' => 'active',
-            'update_design_date' => '2026-12-03',
+            'update_design_date' => $urgentDate,
         ]);
 
         $finalReviewProject = Project::factory()->create([
@@ -862,8 +865,8 @@ class ProjectManagementTest extends TestCase
             'name' => 'Proyek Review Akhir Klien',
             'project_type' => 'perencanaan',
             'status' => 'final_review',
-            'start_date' => '2026-08-01',
-            'due_date' => '2026-11-30',
+            'start_date' => $today->copy()->subDays(120)->format('Y-m-d'),
+            'due_date' => $today->copy()->subDays(2)->format('Y-m-d'),
         ]);
 
         $doneProject = Project::factory()->create([
@@ -871,8 +874,8 @@ class ProjectManagementTest extends TestCase
             'name' => 'Proyek Sudah Selesai',
             'project_type' => 'perencanaan',
             'status' => 'done',
-            'start_date' => '2026-07-01',
-            'due_date' => '2026-10-15',
+            'start_date' => $today->copy()->subDays(150)->format('Y-m-d'),
+            'due_date' => $today->copy()->subDays(45)->format('Y-m-d'),
         ]);
 
         $this->actingAs($admin)
@@ -882,9 +885,9 @@ class ProjectManagementTest extends TestCase
                 ->component('Projects/Index')
                 ->has('timelineProjects', 4)
                 ->where('timelineProjects.0.id', $newerUrgentDeadline->id)
-                ->where('timelineProjects.0.next_deadline', '2026-12-03')
+                ->where('timelineProjects.0.next_deadline', $urgentDate)
                 ->where('timelineProjects.1.id', $olderLaterDeadline->id)
-                ->where('timelineProjects.1.next_deadline', '2026-12-20')
+                ->where('timelineProjects.1.next_deadline', $laterDate)
                 ->where('timelineProjects.2.id', $finalReviewProject->id)
                 ->where('timelineProjects.3.id', $doneProject->id)
             );
