@@ -26,7 +26,7 @@ class AutoCloseAttendances extends Command
             ->get();
 
         foreach ($unclosed as $attendance) {
-            $targetMinutes = $attendance->target_work_minutes ?: ($attendance->user?->dailyTargetWorkMinutes() ?? 540);
+            $targetMinutes = $attendance->target_work_minutes ?: ($attendance->user?->dailyTargetWorkMinutes($attendance->date) ?? 540);
 
             $attendance->update([
                 'check_out_at' => $attendance->check_in_at->copy()->addMinutes($targetMinutes),

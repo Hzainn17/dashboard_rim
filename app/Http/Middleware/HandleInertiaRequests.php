@@ -149,7 +149,7 @@ class HandleInertiaRequests extends Middleware
                     'check_out_at' => $todayAtt->check_out_at?->toIso8601String(),
                     'elapsed_seconds' => $elapsedSeconds,
                     'cooldown_remaining_seconds' => $cooldownRemainingSeconds,
-                    'target_work_minutes' => $todayAtt->target_work_minutes ?: ($user?->dailyTargetWorkMinutes() ?? 540),
+                    'target_work_minutes' => $todayAtt->target_work_minutes ?: ($user?->dailyTargetWorkMinutes($todayAtt->date) ?? 540),
                     'site_visit_project_id' => $todayAtt->site_visit_project_id,
                     'site_visit_photo_url' => $todayAtt->site_visit_photo_url,
                     'notes' => $todayAtt->notes,
@@ -193,8 +193,10 @@ class HandleInertiaRequests extends Middleware
                     'date_formatted' => $unclosedPastAtt->date->format('d M Y'),
                     'check_in_time' => $unclosedPastAtt->check_in_at?->format('H:i'),
                     'target_time' => $unclosedPastAtt->check_in_at
-                        ? $unclosedPastAtt->check_in_at->copy()->addMinutes($unclosedPastAtt->target_work_minutes ?: ($user?->dailyTargetWorkMinutes() ?? 540))->format('H:i')
-                        : ($user?->isFieldWorker() ? '16:00' : '17:00'),
+                        ? $unclosedPastAtt->check_in_at->copy()->addMinutes($unclosedPastAtt->target_work_minutes ?: ($user?->dailyTargetWorkMinutes($unclosedPastAtt->date) ?? 540))->format('H:i')
+                        : ($user?->isFieldWorker()
+                            ? ($unclosedPastAtt->date->isSaturday() ? '14:00' : '16:00')
+                            : '17:00'),
                 ] : null,
             ],
             'notifications' => $user ? $this->buildNotifications($user) : [],

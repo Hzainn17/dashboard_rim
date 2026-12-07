@@ -33,7 +33,7 @@ export function QuickMetrics({ role }: { role: Role }) {
     const { auth, metrics: liveMetrics } = usePage<PageProps & { metrics?: LiveDashboardMetrics }>().props;
     const isFieldWorker = auth?.workType === 'lapangan';
     const dailyTargetHours = auth?.targetWorkHours ?? (isFieldWorker ? 8 : 9);
-    const weeklyTargetHours = isFieldWorker ? dailyTargetHours * 6 : dailyTargetHours * 5;
+    const weeklyTargetHours = isFieldWorker ? 46 : dailyTargetHours * 5;
 
     const totalEmp = liveMetrics?.total_employees ?? 0;
     const presentCount = liveMetrics?.present_count ?? 0;

@@ -717,8 +717,8 @@ class AttendanceModuleTest extends TestCase
         Employee::factory()->create(['user_id' => $officeEmployee->id]);
         $constructionProject = Project::factory()->construction()->create();
 
-        // Saturday: working day for field worker (8 hours = 480m), weekend for office worker (9 hours = 540m)
-        Carbon::setTestNow(Carbon::parse('2026-11-21 08:00:00'));
+        // Friday (weekday): 8 hours (08:00-16:00 = 480m) for field worker
+        Carbon::setTestNow(Carbon::parse('2026-11-20 08:00:00'));
 
         $this->actingAs($fieldEmployee)
             ->get('/attendance')
@@ -727,6 +727,17 @@ class AttendanceModuleTest extends TestCase
                 ->where('officeSetting.standard_work_hours', 8)
                 ->where('auth.targetWorkHours', 8)
                 ->where('auth.targetWorkMinutes', 480));
+
+        // Saturday: working day for field worker with 6-hour target (08:00-14:00 = 360m), weekend for office worker (9 hours = 540m)
+        Carbon::setTestNow(Carbon::parse('2026-11-21 08:00:00'));
+
+        $this->actingAs($fieldEmployee)
+            ->get('/attendance')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('isWeekendToday', false)
+                ->where('officeSetting.standard_work_hours', 6)
+                ->where('auth.targetWorkHours', 6)
+                ->where('auth.targetWorkMinutes', 360));
 
         $this->actingAs($fieldEmployee)
             ->post('/attendance/check-in', [
@@ -738,19 +749,19 @@ class AttendanceModuleTest extends TestCase
 
         $this->assertDatabaseHas('attendances', [
             'user_id' => $fieldEmployee->id,
-            'target_work_minutes' => 480,
+            'target_work_minutes' => 360,
             'is_weekend' => false,
         ]);
 
-        // Field worker checks out after 8 hours -> zero shortage
-        Carbon::setTestNow(Carbon::parse('2026-11-21 16:00:00'));
+        // Field worker checks out at 14:00 (after 6 hours on Saturday) -> zero shortage
+        Carbon::setTestNow(Carbon::parse('2026-11-21 14:00:00'));
         $this->actingAs($fieldEmployee)
             ->post('/attendance/check-out')
             ->assertRedirect();
 
         $this->assertDatabaseHas('attendances', [
             'user_id' => $fieldEmployee->id,
-            'actual_work_minutes' => 480,
+            'actual_work_minutes' => 360,
             'shortage_minutes' => 0,
         ]);
 

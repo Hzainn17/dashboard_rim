@@ -147,7 +147,7 @@ class AttendanceController extends Controller
                 'latitude' => (float) $officeSetting->latitude,
                 'longitude' => (float) $officeSetting->longitude,
                 'radius_meters' => $officeSetting->radius_meters,
-                'standard_work_hours' => $user->dailyTargetWorkHours(),
+                'standard_work_hours' => $user->dailyTargetWorkHours($today),
                 'overtime_cooldown_minutes' => $officeSetting->overtime_cooldown_minutes,
             ],
             'isWeekendToday' => $user->isOffDay($today),
@@ -299,7 +299,7 @@ class AttendanceController extends Controller
             'check_in_lat' => $validated['latitude'] ?? ($validated['mode'] === 'wfh' ? null : $officeSetting->latitude),
             'check_in_lng' => $validated['longitude'] ?? ($validated['mode'] === 'wfh' ? null : $officeSetting->longitude),
             'check_in_distance_meters' => in_array($validated['mode'], ['office', 'wfh'], true) ? $distance : null,
-            'target_work_minutes' => $user->dailyTargetWorkMinutes(),
+            'target_work_minutes' => $user->dailyTargetWorkMinutes($today),
             'actual_work_minutes' => null,
             'shortage_minutes' => 0,
             'status' => $validated['mode'] === 'site_visit' ? 'site_visit' : 'hadir',
@@ -402,7 +402,7 @@ class AttendanceController extends Controller
         $actualMinutes = app()->isLocal() && $request->filled('simulated_minutes')
             ? max(1, $request->integer('simulated_minutes', $elapsedMinutes))
             : $elapsedMinutes;
-        $targetMinutes = $attendance->target_work_minutes ?: $user->dailyTargetWorkMinutes();
+        $targetMinutes = $attendance->target_work_minutes ?: $user->dailyTargetWorkMinutes($attendance->date);
         $shortageMinutes = $attendance->is_weekend ? 0 : max(0, $targetMinutes - $actualMinutes);
 
         $status = $attendance->mode === 'site_visit'
@@ -728,7 +728,7 @@ class AttendanceController extends Controller
             $checkOutAt = $checkOutAt->addDay();
         }
 
-        $defaultTargetMinutes = $user->dailyTargetWorkMinutes();
+        $defaultTargetMinutes = $user->dailyTargetWorkMinutes($attendance->date);
         $actualMinutes = $attendance->check_in_at
             ? $this->calculateWorkedMinutes($attendance->check_in_at, $checkOutAt)
             : $defaultTargetMinutes;
@@ -812,7 +812,7 @@ class AttendanceController extends Controller
             return redirect()->back()->with('error', $blockReason);
         }
 
-        $targetMinutes = $attendance->target_work_minutes ?: $user->dailyTargetWorkMinutes();
+        $targetMinutes = $attendance->target_work_minutes ?: $user->dailyTargetWorkMinutes($attendance->date);
         $elapsedFromCheckIn = $this->calculateWorkedMinutes($attendance->check_in_at, now(), 0);
 
         if ($elapsedFromCheckIn < $targetMinutes) {
@@ -1132,7 +1132,7 @@ class AttendanceController extends Controller
             if ($effectiveCheckIn && $effectiveCheckOut) {
                 $actualMinutes = $this->calculateWorkedMinutes($effectiveCheckIn, $effectiveCheckOut);
                 $attUser = $attendance->user?->load('employee');
-                $targetMinutes = $attendance->target_work_minutes ?: ($attUser?->dailyTargetWorkMinutes() ?? 540);
+                $targetMinutes = $attendance->target_work_minutes ?: ($attUser?->dailyTargetWorkMinutes($attendance->date) ?? 540);
                 $shortageMinutes = $attendance->is_weekend ? 0 : max(0, $targetMinutes - $actualMinutes);
 
                 $updates['actual_work_minutes'] = $actualMinutes;
@@ -1383,7 +1383,7 @@ class AttendanceController extends Controller
             : null;
 
         $targetUser = User::query()->with('employee')->find((int) $validated['user_id']);
-        $defaultTargetMinutes = $targetUser?->dailyTargetWorkMinutes() ?? 540;
+        $defaultTargetMinutes = $targetUser?->dailyTargetWorkMinutes(Carbon::parse($dateStr)) ?? 540;
 
         $actualMinutes = ($checkInAt && $checkOutAt)
             ? $this->calculateWorkedMinutes($checkInAt, $checkOutAt, 0)

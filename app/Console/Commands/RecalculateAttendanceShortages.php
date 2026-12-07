@@ -55,7 +55,7 @@ class RecalculateAttendanceShortages extends Command
                 ),
             );
 
-            $targetMinutes = $attendance->target_work_minutes ?: ($attendance->user?->dailyTargetWorkMinutes() ?? 540);
+            $targetMinutes = $attendance->target_work_minutes ?: ($attendance->user?->dailyTargetWorkMinutes($attendance->date) ?? 540);
             $newShortage = max(0, $targetMinutes - $recalculatedMinutes);
 
             if ($newShortage >= (int) $attendance->shortage_minutes && ! ($attendance->status === 'kurang_jam' && $newShortage === 0)) {

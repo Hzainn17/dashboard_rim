@@ -378,12 +378,17 @@ export default function AttendanceIndex({
         reason: '',
     });
 
+    const isSaturdayIso = (iso?: string | null) =>
+        Boolean(iso && new Date(`${iso}T00:00:00Z`).getUTCDay() === 6);
+    const defaultFieldCheckoutTime = (iso?: string | null) =>
+        isSaturdayIso(iso) ? '14:00' : '16:00';
+
     // Case 1 & 2: Attendance Adjustment Form (Lupa Absen Masuk / Pulang / Seharian)
     const adjustmentForm = useForm({
         adjustment_type: 'check_in' as 'check_in' | 'check_out' | 'full_day',
         date: todayDate,
         adjusted_check_in_time: '08:00',
-        adjusted_check_out_time: isFieldWorker ? '16:00' : '17:00',
+        adjusted_check_out_time: isFieldWorker ? defaultFieldCheckoutTime(todayDate) : '17:00',
         notes: '',
     });
 
@@ -396,7 +401,7 @@ export default function AttendanceIndex({
               .toTimeString()
               .slice(0, 5)
         : isFieldWorker
-        ? '16:00'
+        ? defaultFieldCheckoutTime(unclosedPastAttendance?.date)
         : '17:00';
 
     const confirmCheckoutForm = useForm({
@@ -866,7 +871,7 @@ export default function AttendanceIndex({
                                     <h2 className="text-sm font-semibold">Status Kehadiran Hari Ini</h2>
                                     <p className="text-xs text-muted-foreground">
                                         Target kerja {officeSetting.standard_work_hours} jam ({targetMinutes} menit) ·{' '}
-                                        {isFieldWorker ? 'Senin–Sabtu (08:00–16:00 WIB)' : `Senin–Jumat (08:00–17:00 WIB) · Radius kantor ${officeSetting.radius_meters}m`}
+                                        {isFieldWorker ? 'Senin–Jumat (08:00–16:00) · Sabtu (08:00–14:00 WIB)' : `Senin–Jumat (08:00–17:00 WIB) · Radius kantor ${officeSetting.radius_meters}m`}
                                     </p>
                                 </div>
 

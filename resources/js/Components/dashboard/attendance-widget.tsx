@@ -154,7 +154,7 @@ export function AttendanceWidget() {
                         </h2>
                         <p className="text-xs text-accent-foreground/80">
                             {isFieldWorker
-                                ? `Target kerja ${targetWorkHours} jam · Senin–Sabtu (08:00–16:00 WIB)`
+                                ? `Target kerja ${targetWorkHours} jam · Sen–Jum (08:00–16:00) · Sab (08:00–14:00)`
                                 : `Target kerja ${targetWorkHours} jam · Senin–Jumat (08:00–17:00 WIB)`}
                         </p>
                     </div>

@@ -105,12 +105,18 @@ class User extends Authenticatable
     }
 
     /**
-     * Daily target working hours: 8 hours for field workers (08:00-16:00),
-     * or the studio standard (default 9 hours, 08:00-17:00) for office workers.
+     * Daily target working hours:
+     * - Field workers: 8 hours (08:00-16:00) Monday-Friday, 6 hours (08:00-14:00) on Saturday.
+     * - Office workers: studio standard (default 9 hours, 08:00-17:00) Monday-Friday.
      */
-    public function dailyTargetWorkHours(): int
+    public function dailyTargetWorkHours(?Carbon $date = null): int
     {
         if ($this->isFieldWorker()) {
+            $targetDate = $date ?? Carbon::today();
+            if ($targetDate->isSaturday()) {
+                return 6;
+            }
+
             return 8;
         }
 
@@ -120,9 +126,9 @@ class User extends Authenticatable
     /**
      * Daily target working minutes.
      */
-    public function dailyTargetWorkMinutes(): int
+    public function dailyTargetWorkMinutes(?Carbon $date = null): int
     {
-        return $this->dailyTargetWorkHours() * 60;
+        return $this->dailyTargetWorkHours($date) * 60;
     }
 
     /**
