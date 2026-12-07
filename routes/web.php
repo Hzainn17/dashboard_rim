@@ -11,6 +11,7 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PayrollController;
 use App\Http\Controllers\PlanningDocumentController;
 use App\Http\Controllers\ProjectClientBriefController;
+use App\Http\Controllers\ProjectClientEvaluationController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\StudioSettingController;
 use Illuminate\Support\Facades\Route;
@@ -29,6 +30,14 @@ Route::post('/brief/{token}', [ProjectClientBriefController::class, 'submit'])
 Route::get('/brief/{token}/files/{filename}', [ProjectClientBriefController::class, 'servePublicFile'])
     ->middleware('throttle:brief-file')
     ->name('brief.file');
+
+// Public client satisfaction / evaluation form (shared via WhatsApp after planning completion)
+Route::get('/feedback/{token}', [ProjectClientEvaluationController::class, 'show'])
+    ->middleware('throttle:brief-view')
+    ->name('feedback.show');
+Route::post('/feedback/{token}', [ProjectClientEvaluationController::class, 'submit'])
+    ->middleware('throttle:10,1')
+    ->name('feedback.submit');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
@@ -147,6 +156,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/payroll/{payroll}/export-bank', [PayrollController::class, 'exportBankCsv'])->name('payroll.export-bank');
 
         Route::get('/settings', [StudioSettingController::class, 'index'])->name('settings.index');
+
+        // Client Satisfaction & Evaluation Recap (Super Admin / Owner only — Planning projects)
+        Route::get('/evaluations', [ProjectClientEvaluationController::class, 'index'])->name('evaluations.index');
+        Route::get('/evaluations/export', [ProjectClientEvaluationController::class, 'exportCsv'])->name('evaluations.export');
+        Route::post('/projects/{project}/evaluation/send', [ProjectClientEvaluationController::class, 'ensureAndSend'])->name('projects.evaluation.send');
+        Route::post('/projects/{project}/evaluation/regenerate', [ProjectClientEvaluationController::class, 'regenerate'])->name('projects.evaluation.regenerate');
         Route::put('/settings', [StudioSettingController::class, 'update'])->name('settings.update');
         Route::post('/settings/logo', [StudioSettingController::class, 'updateLogo'])->name('settings.logo.update');
         Route::delete('/settings/logo', [StudioSettingController::class, 'deleteLogo'])->name('settings.logo.delete');

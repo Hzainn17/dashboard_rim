@@ -7,6 +7,7 @@ use App\Models\DailyTask;
 use App\Models\OfficeSetting;
 use App\Models\Project;
 use App\Models\ProjectClientBrief;
+use App\Models\ProjectClientEvaluation;
 use App\Models\ProjectStage;
 use App\Models\ProjectTask;
 use App\Models\ProjectUpdate;
@@ -659,6 +660,32 @@ class ProjectController extends Controller
                         'field_types' => $fieldTypes,
                     ];
                 })->values()->all();
+            })(),
+            'clientEvaluation' => (function () use ($project, $request): ?array {
+                $authUser = $request->user();
+                if (! $authUser || ! $authUser->isSuperAdmin() || ! in_array($project->project_type ?? 'perencanaan', Project::PLANNING_TYPES, true)) {
+                    return null;
+                }
+
+                $evaluation = ProjectClientEvaluation::ensureForProject($project, $authUser->id);
+
+                return [
+                    'id' => $evaluation->id,
+                    'status' => $evaluation->status,
+                    'public_url' => route('feedback.show', $evaluation->token),
+                    'sent_at' => $evaluation->sent_at?->translatedFormat('d M Y, H:i'),
+                    'submitted_at' => $evaluation->submitted_at?->translatedFormat('d M Y, H:i'),
+                    'average_score' => $evaluation->averageScore(),
+                    'rating_design' => $evaluation->rating_design,
+                    'rating_communication' => $evaluation->rating_communication,
+                    'rating_timeliness' => $evaluation->rating_timeliness,
+                    'rating_transparency' => $evaluation->rating_transparency,
+                    'rating_overall' => $evaluation->rating_overall,
+                    'recommendation' => $evaluation->recommendation,
+                    'liked_most' => $evaluation->liked_most,
+                    'improvement_notes' => $evaluation->improvement_notes,
+                    'testimonial_permission' => $evaluation->testimonial_permission,
+                ];
             })(),
         ]);
     }

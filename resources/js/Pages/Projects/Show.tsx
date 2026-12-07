@@ -15,6 +15,7 @@ import {
     ChevronRight,
     Circle,
     Clock,
+    Copy,
     Download,
     Edit3,
     ExternalLink,
@@ -32,6 +33,7 @@ import {
     Printer,
     Send,
     Sparkles,
+    Star,
     Trash2,
     UserCheck,
     Users,
@@ -185,6 +187,24 @@ interface AddonOption {
     unit: string;
 }
 
+interface ProjectClientEvaluationSummary {
+    id: number;
+    status: 'draft' | 'sent' | 'submitted';
+    public_url: string;
+    sent_at?: string | null;
+    submitted_at?: string | null;
+    average_score?: number | null;
+    rating_design?: number | null;
+    rating_communication?: number | null;
+    rating_timeliness?: number | null;
+    rating_transparency?: number | null;
+    rating_overall?: number | null;
+    recommendation?: 'yes' | 'maybe' | 'no' | null;
+    liked_most?: string | null;
+    improvement_notes?: string | null;
+    testimonial_permission?: 'public_named' | 'public_anonymous' | 'internal';
+}
+
 interface Props extends PageProps {
     project: ProjectDetailData;
     kanban: KanbanColumns;
@@ -194,6 +214,7 @@ interface Props extends PageProps {
     addons?: AddonOption[];
     clientBrief: ProjectBriefData;
     clientBriefs?: ProjectBriefData[];
+    clientEvaluation?: ProjectClientEvaluationSummary | null;
 }
 
 const statusOptions: { value: ProjectDetailData['status']; label: string }[] = [
@@ -254,7 +275,9 @@ export default function ProjectShow({
     addons = [],
     clientBrief,
     clientBriefs,
+    clientEvaluation = null,
 }: Props) {
+    const isSuperAdmin = auth.user.role === 'super_admin';
     const isAdmin = auth.user.role === 'super_admin' || auth.user.role === 'admin';
     const initialRole = isAdmin ? 'admin' : 'karyawan';
     const isOwnerOrLead =
@@ -715,6 +738,38 @@ export default function ProjectShow({
     };
 
     const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+    const [copiedEvalLink, setCopiedEvalLink] = useState(false);
+
+    const handleCopyEvaluationLink = async () => {
+        if (!clientEvaluation?.public_url) return;
+        try {
+            await navigator.clipboard.writeText(clientEvaluation.public_url);
+            setCopiedEvalLink(true);
+            window.setTimeout(() => setCopiedEvalLink(false), 2000);
+        } catch {
+            window.prompt('Salin link evaluasi klien:', clientEvaluation.public_url);
+        }
+        if (clientEvaluation.status === 'draft') {
+            router.post(route('projects.evaluation.send', project.id), {}, { preserveScroll: true });
+        }
+    };
+
+    const evaluationWaHref = (() => {
+        if (!clientEvaluation?.public_url) return '#';
+        const digits = (project.client_phone || '').replace(/\D/g, '');
+        const phone = digits.startsWith('0') ? '62' + digits.slice(1) : digits;
+        const msg = [
+            `Halo ${project.client_name}, terima kasih telah mempercayakan perencanaan proyek *${project.name}* kepada RIM Projects.`,
+            '',
+            'Sebagai bahan evaluasi peningkatan kualitas layanan kami, mohon kesediaan Bapak/Ibu meluangkan 1–2 menit untuk mengisi formulir kepuasan singkat berikut:',
+            clientEvaluation.public_url,
+            '',
+            'Masukan Bapak/Ibu sangat berarti bagi kami. Terima kasih banyak!',
+        ].join('\n');
+        return phone
+            ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`
+            : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    })();
 
     const handleQuickStatusChange = (nextStatus: ProjectDetailData['status']) => {
         if (nextStatus === project.status || isUpdatingStatus) return;
@@ -1064,6 +1119,96 @@ export default function ProjectShow({
                             <span>Tambah Tugas Baru</span>
                         </button>
                     </div>
+
+                    {/* Super Admin Only: Client Evaluation / Satisfaction Bar (Planning Projects) */}
+                    {isSuperAdmin && clientEvaluation && (
+                        <div className="mt-4 flex flex-col gap-3 rounded-xl border border-amber-200/80 bg-amber-50/40 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex items-start gap-2.5">
+                                <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
+                                    <Star className="size-4 fill-amber-400 text-amber-600" />
+                                </span>
+                                <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <p className="text-xs font-bold text-foreground">
+                                            Form Evaluasi Kepuasan Klien
+                                        </p>
+                                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                                            Khusus Super Admin
+                                        </span>
+                                        {clientEvaluation.status === 'submitted' ? (
+                                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                                                Sudah Diisi · ★ {clientEvaluation.average_score?.toFixed(1)}/5
+                                            </span>
+                                        ) : clientEvaluation.status === 'sent' ? (
+                                            <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800">
+                                                Menunggu Klien
+                                            </span>
+                                        ) : (
+                                            <span className="rounded-full bg-zinc-200/80 px-2 py-0.5 text-[10px] font-semibold text-zinc-700">
+                                                Belum Dikirim
+                                            </span>
+                                        )}
+                                    </div>
+                                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                        {clientEvaluation.status === 'submitted'
+                                            ? clientEvaluation.improvement_notes
+                                                ? `Masukan evaluasi: "${clientEvaluation.improvement_notes.slice(0, 120)}${clientEvaluation.improvement_notes.length > 120 ? '…' : ''}"`
+                                                : `Diisi pada ${clientEvaluation.submitted_at}. Klik Lihat Rekap untuk detail lengkap.`
+                                            : 'Bagikan link publik singkat (1–2 menit) ke klien saat proyek selesai untuk bahan evaluasi Owner.'}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                {clientEvaluation.status === 'submitted' ? (
+                                    <Link
+                                        href={route('evaluations.index')}
+                                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#46797b] px-3 text-xs font-semibold text-white hover:bg-[#3a6668]"
+                                    >
+                                        <span>Lihat Rekap Evaluasi →</span>
+                                    </Link>
+                                ) : (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={() => void handleCopyEvaluationLink()}
+                                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-background px-3 text-xs font-semibold text-foreground hover:bg-muted"
+                                        >
+                                            {copiedEvalLink ? (
+                                                <>
+                                                    <Check className="size-3.5 text-emerald-600" />
+                                                    <span>Link Tersalin</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Copy className="size-3.5 text-muted-foreground" />
+                                                    <span>Salin Link</span>
+                                                </>
+                                            )}
+                                        </button>
+                                        <a
+                                            href={evaluationWaHref}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            onClick={() => {
+                                                if (clientEvaluation.status === 'draft') {
+                                                    router.post(
+                                                        route('projects.evaluation.send', project.id),
+                                                        {},
+                                                        { preserveScroll: true }
+                                                    );
+                                                }
+                                            }}
+                                            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
+                                        >
+                                            <Send className="size-3.5" />
+                                            <span>Kirim WA</span>
+                                        </a>
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                    )}
                 </div>
 
                 {/* Tabs Switcher */}

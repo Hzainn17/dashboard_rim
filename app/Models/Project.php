@@ -65,6 +65,13 @@ class Project extends Model
     }
 
     /**
+     * Project types that have a planning / architectural design phase.
+     *
+     * @var list<string>
+     */
+    public const PLANNING_TYPES = ['perencanaan', 'desain_bangun'];
+
+    /**
      * Project types that have a physical construction site.
      *
      * @var list<string>
@@ -285,6 +292,14 @@ class Project extends Model
     public function clientBriefs(): HasMany
     {
         return $this->hasMany(ProjectClientBrief::class);
+    }
+
+    /**
+     * @return HasOne<ProjectClientEvaluation, $this>
+     */
+    public function clientEvaluation(): HasOne
+    {
+        return $this->hasOne(ProjectClientEvaluation::class);
     }
 
     /**

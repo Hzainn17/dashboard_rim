@@ -65,6 +65,10 @@ export function AppShell({
             router.visit(route('projects.index'));
             return;
         }
+        if (id === 'evaluations') {
+            router.visit(route('evaluations.index'));
+            return;
+        }
         if (id === 'planning-documents') {
             router.visit(route('planning-documents.index'));
             return;
