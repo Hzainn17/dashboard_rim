@@ -69,15 +69,24 @@ class ClientEvaluationTest extends TestCase
         ]);
         $planningProject->members()->attach($lead->id, ['role_in_project' => 'Lead Architect']);
 
-        // Field-only construction project is rejected for now (planning scope first)
+        // Construction / field projects (pembangunan & desain_bangun) are excluded from planning evaluations
         $fieldProject = Project::factory()->create([
             'owner_id' => $superAdmin->id,
             'project_type' => 'pembangunan',
             'status' => 'done',
         ]);
+        $designBuildProject = Project::factory()->create([
+            'owner_id' => $superAdmin->id,
+            'project_type' => 'desain_bangun',
+            'status' => 'done',
+        ]);
 
         $this->actingAs($superAdmin)
             ->post("/projects/{$fieldProject->id}/evaluation/send")
+            ->assertSessionHas('error');
+
+        $this->actingAs($superAdmin)
+            ->post("/projects/{$designBuildProject->id}/evaluation/send")
             ->assertSessionHas('error');
 
         // 1. Super Admin generates and marks planning evaluation link as sent
@@ -141,6 +150,7 @@ class ClientEvaluationTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Evaluations/Index')
+                ->where('summary.total_planning_projects', 1)
                 ->where('summary.submitted_count', 1)
                 ->where('summary.average_overall', 5)
                 ->where('summary.recommend_rate', 100)

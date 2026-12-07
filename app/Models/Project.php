@@ -65,11 +65,11 @@ class Project extends Model
     }
 
     /**
-     * Project types that have a planning / architectural design phase.
+     * Project types belonging strictly to Proyek Perencanaan (excluding Proyek Lapangan / Konstruksi).
      *
      * @var list<string>
      */
-    public const PLANNING_TYPES = ['perencanaan', 'desain_bangun'];
+    public const PLANNING_TYPES = ['perencanaan'];
 
     /**
      * Project types that have a physical construction site.
