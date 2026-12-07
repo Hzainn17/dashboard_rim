@@ -32,52 +32,109 @@ export type NavItem = {
     children?: { id: string; label: string }[];
 };
 
-export const adminNav: NavItem[] = [
-    { id: 'dashboard', label: 'Ringkasan', icon: LayoutDashboard },
-    { id: 'karyawan', label: 'Data Karyawan', icon: Users },
-    { id: 'projects', label: 'Proyek Perencanaan', icon: FolderKanban },
-    { id: 'evaluations', label: 'Evaluasi Klien', icon: Star },
-    { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
-    { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
-    { id: 'daily-tasks', label: 'Kerja Tim', icon: ListTodo },
+export type NavGroup = {
+    title: string;
+    items: NavItem[];
+};
+
+export const superAdminNavGroups: NavGroup[] = [
     {
-        id: 'presensi',
-        label: 'Presensi Tim',
-        icon: ClipboardCheck,
-        children: [
-            { id: 'presensi-saya', label: 'Presensi Saya' },
-            { id: 'presensi-approval', label: 'Pusat Approval' },
-            { id: 'presensi-rekap', label: 'Rekap & Monitoring' },
+        title: 'Utama',
+        items: [
+            { id: 'dashboard', label: 'Ringkasan', icon: LayoutDashboard },
+            { id: 'daily-tasks', label: 'Kerja Tim', icon: ListTodo },
+            { id: 'kalender', label: 'Kalender Studio', icon: CalendarDays },
         ],
     },
-    { id: 'kalender', label: 'Kalender Studio', icon: CalendarDays },
-    { id: 'payroll', label: 'Payroll Gaji', icon: Banknote },
-    { id: 'pengaturan', label: 'Pengaturan Studio', icon: Settings },
+    {
+        title: 'Proyek & Klien',
+        items: [
+            { id: 'projects', label: 'Proyek Perencanaan', icon: FolderKanban },
+            { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
+            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
+            { id: 'evaluations', label: 'Evaluasi Klien', icon: Star },
+        ],
+    },
+    {
+        title: 'SDM & Operasional',
+        items: [
+            {
+                id: 'presensi',
+                label: 'Presensi Tim',
+                icon: ClipboardCheck,
+                children: [
+                    { id: 'presensi-saya', label: 'Presensi Saya' },
+                    { id: 'presensi-approval', label: 'Pusat Approval' },
+                    { id: 'presensi-rekap', label: 'Rekap & Monitoring' },
+                ],
+            },
+            { id: 'karyawan', label: 'Data Karyawan', icon: Users },
+            { id: 'payroll', label: 'Payroll Gaji', icon: Banknote },
+        ],
+    },
+    {
+        title: 'Sistem',
+        items: [
+            { id: 'pengaturan', label: 'Pengaturan Studio', icon: Settings },
+        ],
+    },
 ];
 
-export const regularAdminNav: NavItem[] = [
-    { id: 'dashboard', label: 'Ringkasan', icon: LayoutDashboard },
-    { id: 'presensi-harian', label: 'Presensi Harian', icon: MapPinCheck },
-    { id: 'daily-tasks', label: 'Kerja Tim', icon: ListTodo },
-    { id: 'projects', label: 'Proyek Perencanaan', icon: FolderKanban },
-    { id: 'evaluations', label: 'Evaluasi Klien', icon: Star },
-    { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
-    { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
-    { id: 'kalender', label: 'Kalender Tim', icon: CalendarDays },
-    { id: 'profil', label: 'Profil Saya', icon: User },
+export const regularAdminNavGroups: NavGroup[] = [
+    {
+        title: 'Utama',
+        items: [
+            { id: 'dashboard', label: 'Ringkasan', icon: LayoutDashboard },
+            { id: 'daily-tasks', label: 'Kerja Tim', icon: ListTodo },
+            { id: 'kalender', label: 'Kalender Tim', icon: CalendarDays },
+        ],
+    },
+    {
+        title: 'Proyek & Klien',
+        items: [
+            { id: 'projects', label: 'Proyek Perencanaan', icon: FolderKanban },
+            { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
+            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
+        ],
+    },
+    {
+        title: 'Pribadi',
+        items: [
+            { id: 'presensi-harian', label: 'Presensi Harian', icon: MapPinCheck },
+            { id: 'profil', label: 'Profil Saya', icon: User },
+        ],
+    },
 ];
 
-export const karyawanNav: NavItem[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'presensi-harian', label: 'Presensi Harian', icon: MapPinCheck },
-    { id: 'daily-tasks', label: 'Kerja Tim', icon: ListTodo },
-    { id: 'projects', label: 'Proyek Perencanaan', icon: FolderKanban },
-    { id: 'evaluations', label: 'Evaluasi Klien', icon: Star },
-    { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
-    { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
-    { id: 'kalender', label: 'Kalender Tim', icon: CalendarDays },
-    { id: 'profil', label: 'Profil Saya', icon: User },
+export const karyawanNavGroups: NavGroup[] = [
+    {
+        title: 'Utama',
+        items: [
+            { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+            { id: 'daily-tasks', label: 'Kerja Tim', icon: ListTodo },
+            { id: 'kalender', label: 'Kalender Tim', icon: CalendarDays },
+        ],
+    },
+    {
+        title: 'Proyek',
+        items: [
+            { id: 'projects', label: 'Proyek Perencanaan', icon: FolderKanban },
+            { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
+            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
+        ],
+    },
+    {
+        title: 'Pribadi',
+        items: [
+            { id: 'presensi-harian', label: 'Presensi Harian', icon: MapPinCheck },
+            { id: 'profil', label: 'Profil Saya', icon: User },
+        ],
+    },
 ];
+
+export const adminNav: NavItem[] = superAdminNavGroups.flatMap((g) => g.items);
+export const regularAdminNav: NavItem[] = regularAdminNavGroups.flatMap((g) => g.items);
+export const karyawanNav: NavItem[] = karyawanNavGroups.flatMap((g) => g.items);
 
 export type ProjectCategory = 'Residensial' | 'Komersial' | 'Interior';
 

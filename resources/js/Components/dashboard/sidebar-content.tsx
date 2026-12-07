@@ -3,11 +3,12 @@ import { router, usePage } from '@inertiajs/react';
 import { ChevronDown, LogOut } from 'lucide-react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/Components/ui/collapsible';
 import {
-    adminNav,
     isAdminRole,
     isSuperAdminRole,
-    karyawanNav,
-    regularAdminNav,
+    karyawanNavGroups,
+    regularAdminNavGroups,
+    superAdminNavGroups,
+    type NavGroup,
     type Role,
 } from '@/lib/studio-data';
 import { cn } from '@/lib/utils';
@@ -44,26 +45,32 @@ export function SidebarContent({ role, active, onNavigate }: SidebarContentProps
     const isFieldWorker = auth?.workType === 'lapangan';
     const isFreelancer = Boolean(auth?.isFreelancer);
     const canManagePlanningDocs = Boolean(auth?.canManagePlanningDocuments);
-    const nav = isSuperAdmin
-        ? adminNav
+
+    const navGroups: NavGroup[] = isSuperAdmin
+        ? superAdminNavGroups
         : isAdmin
-        ? regularAdminNav
-        : karyawanNav.filter((item) => {
-              if (item.id === 'planning-documents' && !canManagePlanningDocs) {
-                  return false;
-              }
-              if (
-                  isFreelancer &&
-                  (item.id === 'presensi-harian' ||
-                      item.id === 'presensi-saya' ||
-                      item.id === 'slip-gaji')
-              ) {
-                  return false;
-              }
-              if (isFieldWorker && item.id === 'projects') return false;
-              if (!isFieldWorker && item.id === 'field-projects') return false;
-              return true;
-          });
+        ? regularAdminNavGroups
+        : karyawanNavGroups
+              .map((group) => ({
+                  ...group,
+                  items: group.items.filter((item) => {
+                      if (item.id === 'planning-documents' && !canManagePlanningDocs) {
+                          return false;
+                      }
+                      if (
+                          isFreelancer &&
+                          (item.id === 'presensi-harian' ||
+                              item.id === 'presensi-saya' ||
+                              item.id === 'slip-gaji')
+                      ) {
+                          return false;
+                      }
+                      if (isFieldWorker && item.id === 'projects') return false;
+                      if (!isFieldWorker && item.id === 'field-projects') return false;
+                      return true;
+                  }),
+              }))
+              .filter((group) => group.items.length > 0);
     const displayName = auth?.user?.name || 'Tim Studio';
     const roleLabel =
         auth?.user?.employee?.position ||
@@ -75,72 +82,80 @@ export function SidebarContent({ role, active, onNavigate }: SidebarContentProps
                 <BrandMark />
             </div>
 
-            <nav aria-label="Navigasi utama" className="flex-1 overflow-y-auto px-3 pt-2">
-                <p className="mb-1.5 px-2 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">Menu</p>
-                <ul className="flex flex-col gap-0.5">
-                    {nav.map((item) => {
-                        const Icon = item.icon;
-                        if (item.children) {
-                            const childActive = item.children.some((c) => c.id === active);
-                            return (
-                                <li key={item.id}>
-                                    <Collapsible defaultOpen={childActive}>
-                                        <CollapsibleTrigger
-                                            className={cn(
-                                                'group flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring/50',
-                                                childActive ? 'text-foreground' : 'text-sidebar-foreground/80',
-                                            )}
-                                        >
-                                            <Icon className="size-4 shrink-0" aria-hidden="true" />
-                                            <span className="flex-1 text-left">{item.label}</span>
-                                            {item.id === 'presensi' && approvalsBadge > 0 && (
-                                                <span
-                                                    aria-label={`${approvalsBadge} approval menunggu`}
-                                                    className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold text-white tabular-nums"
-                                                >
-                                                    {approvalsBadge > 99 ? '99+' : approvalsBadge}
-                                                </span>
-                                            )}
-                                            <ChevronDown
-                                                className="size-3.5 text-muted-foreground transition-transform group-data-[panel-open]:rotate-180"
-                                                aria-hidden="true"
-                                            />
-                                        </CollapsibleTrigger>
-                                        <CollapsibleContent>
-                                            <ul className="mt-0.5 ml-[17px] flex flex-col gap-0.5 border-l pl-3">
-                                                {item.children.map((child) => (
-                                                    <li key={child.id}>
-                                                        <NavButton active={active === child.id} onClick={() => onNavigate(child.id)}>
-                                                            <span className="flex-1">{child.label}</span>
-                                                            {child.id === 'presensi-approval' && approvalsBadge > 0 && (
-                                                                <span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold text-white tabular-nums">
-                                                                    {approvalsBadge > 99 ? '99+' : approvalsBadge}
-                                                                </span>
-                                                            )}
-                                                        </NavButton>
-                                                    </li>
-                                                ))}
-                                            </ul>
-                                        </CollapsibleContent>
-                                    </Collapsible>
-                                </li>
-                            );
-                        }
-                        return (
-                            <li key={item.id}>
-                                <NavButton active={active === item.id} onClick={() => onNavigate(item.id)}>
-                                    <Icon className="size-4 shrink-0" aria-hidden="true" />
-                                    <span className="flex-1">{item.label}</span>
-                                    {item.id === 'daily-tasks' && dailyReviewsBadge > 0 && (
-                                        <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-purple-600 px-1.5 text-[10px] font-bold text-white tabular-nums">
-                                            {dailyReviewsBadge > 99 ? '99+' : dailyReviewsBadge}
-                                        </span>
-                                    )}
-                                </NavButton>
-                            </li>
-                        );
-                    })}
-                </ul>
+            <nav aria-label="Navigasi utama" className="flex-1 overflow-y-auto px-3 pt-2 pb-4">
+                <div className="flex flex-col gap-5">
+                    {navGroups.map((group) => (
+                        <div key={group.title}>
+                            <p className="mb-1.5 px-2 text-[10.5px] font-semibold tracking-wider text-muted-foreground/80 uppercase">
+                                {group.title}
+                            </p>
+                            <ul className="flex flex-col gap-0.5">
+                                {group.items.map((item) => {
+                                    const Icon = item.icon;
+                                    if (item.children) {
+                                        const childActive = item.children.some((c) => c.id === active);
+                                        return (
+                                            <li key={item.id}>
+                                                <Collapsible defaultOpen={childActive}>
+                                                    <CollapsibleTrigger
+                                                        className={cn(
+                                                            'group flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring/50',
+                                                            childActive ? 'text-foreground' : 'text-sidebar-foreground/80',
+                                                        )}
+                                                    >
+                                                        <Icon className="size-4 shrink-0" aria-hidden="true" />
+                                                        <span className="flex-1 text-left">{item.label}</span>
+                                                        {item.id === 'presensi' && approvalsBadge > 0 && (
+                                                            <span
+                                                                aria-label={`${approvalsBadge} approval menunggu`}
+                                                                className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold text-white tabular-nums"
+                                                            >
+                                                                {approvalsBadge > 99 ? '99+' : approvalsBadge}
+                                                            </span>
+                                                        )}
+                                                        <ChevronDown
+                                                            className="size-3.5 text-muted-foreground transition-transform group-data-[panel-open]:rotate-180"
+                                                            aria-hidden="true"
+                                                        />
+                                                    </CollapsibleTrigger>
+                                                    <CollapsibleContent>
+                                                        <ul className="mt-0.5 ml-[17px] flex flex-col gap-0.5 border-l pl-3">
+                                                            {item.children.map((child) => (
+                                                                <li key={child.id}>
+                                                                    <NavButton active={active === child.id} onClick={() => onNavigate(child.id)}>
+                                                                        <span className="flex-1">{child.label}</span>
+                                                                        {child.id === 'presensi-approval' && approvalsBadge > 0 && (
+                                                                            <span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10px] font-bold text-white tabular-nums">
+                                                                                {approvalsBadge > 99 ? '99+' : approvalsBadge}
+                                                                            </span>
+                                                                        )}
+                                                                    </NavButton>
+                                                                </li>
+                                                            ))}
+                                                        </ul>
+                                                    </CollapsibleContent>
+                                                </Collapsible>
+                                            </li>
+                                        );
+                                    }
+                                    return (
+                                        <li key={item.id}>
+                                            <NavButton active={active === item.id} onClick={() => onNavigate(item.id)}>
+                                                <Icon className="size-4 shrink-0" aria-hidden="true" />
+                                                <span className="flex-1">{item.label}</span>
+                                                {item.id === 'daily-tasks' && dailyReviewsBadge > 0 && (
+                                                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-purple-600 px-1.5 text-[10px] font-bold text-white tabular-nums">
+                                                        {dailyReviewsBadge > 99 ? '99+' : dailyReviewsBadge}
+                                                    </span>
+                                                )}
+                                            </NavButton>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </div>
+                    ))}
+                </div>
             </nav>
 
             <div className="border-t p-3">
