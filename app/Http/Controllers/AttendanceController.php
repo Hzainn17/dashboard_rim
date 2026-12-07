@@ -68,7 +68,7 @@ class AttendanceController extends Controller
             ->with('siteVisitProject:id,name')
             ->where('user_id', $user->id)
             ->orderByDesc('date')
-            ->take(30)
+            ->take(180)
             ->get()
             ->map(fn (Attendance $att) => $this->formatAttendance($att));
 

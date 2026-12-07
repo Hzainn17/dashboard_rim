@@ -25,6 +25,7 @@ import {
     X,
 } from 'lucide-react';
 import { CameraCaptureModal } from '@/Components/CameraCaptureModal';
+import { PersonalAttendanceCalendar } from '@/Components/attendance/PersonalAttendanceCalendar';
 import { AppShell } from '@/Components/dashboard/app-shell';
 import { useOfficeGps } from '@/lib/geolocation';
 import { prepareWebImage } from '@/lib/image-upload';
@@ -1792,105 +1793,11 @@ export default function AttendanceIndex({
                         </div>
 
                         {activeTab === 'history' ? (
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-left text-sm">
-                                    <thead>
-                                        <tr className="border-b bg-muted/40 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-                                            <th className="px-5 py-3">Tanggal</th>
-                                            <th className="px-4 py-3">Mode</th>
-                                            <th className="px-4 py-3">Jam Masuk</th>
-                                            <th className="px-4 py-3">Jam Pulang</th>
-                                            <th className="px-4 py-3">Durasi Kerja</th>
-                                            <th className="px-4 py-3">Kekurangan</th>
-                                            <th className="px-4 py-3">Status</th>
-                                            <th className="px-5 py-3">Catatan / Proyek</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y">
-                                        {history.length === 0 ? (
-                                            <tr>
-                                                <td
-                                                    colSpan={8}
-                                                    className="px-5 py-10 text-center text-sm text-muted-foreground"
-                                                >
-                                                    Belum ada riwayat presensi tercatat. Silakan lakukan check-in hari ini.
-                                                </td>
-                                            </tr>
-                                        ) : (
-                                            history.map((item) => {
-                                                const st = statusChip[item.status] ?? {
-                                                    label: item.status,
-                                                    className: 'bg-muted text-muted-foreground',
-                                                };
-                                                return (
-                                                    <tr key={item.id} className="hover:bg-muted/30">
-                                                        <td className="px-5 py-3 font-mono text-xs font-medium">
-                                                            {item.date}
-                                                            {item.is_weekend && (
-                                                                <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-px font-sans text-[10px] text-amber-900">
-                                                                    Weekend
-                                                                </span>
-                                                            )}
-                                                        </td>
-                                                        <td className="px-4 py-3 text-xs">
-                                                            {item.mode === 'site_visit' ? (
-                                                                <span className="inline-flex items-center gap-1 font-medium text-primary">
-                                                                    <HardHat className="size-3.5" />
-                                                                    Site Visit
-                                                                </span>
-                                                            ) : item.mode === 'wfh' ? (
-                                                                <span className="inline-flex items-center gap-1 font-medium text-sky-700">
-                                                                    <Laptop className="size-3.5" />
-                                                                    WFH (Remote)
-                                                                </span>
-                                                            ) : (
-                                                                <span className="inline-flex items-center gap-1 text-muted-foreground">
-                                                                    <Building2 className="size-3.5" />
-                                                                    Kantor ({item.check_in_distance_meters ?? 45}m)
-                                                                </span>
-                                                            )}
-                                                        </td>
-                                                        <td className="px-4 py-3 font-mono text-xs">
-                                                            {item.check_in_time ?? '—'}
-                                                        </td>
-                                                        <td className="px-4 py-3 font-mono text-xs">
-                                                            {item.check_out_time ?? '—'}
-                                                        </td>
-                                                        <td className="px-4 py-3 font-mono text-xs font-medium">
-                                                            {formatMinutes(item.actual_work_minutes)}
-                                                        </td>
-                                                        <td className="px-4 py-3 font-mono text-xs">
-                                                            {item.shortage_minutes > 0 ? (
-                                                                <span className="text-amber-700 font-medium">
-                                                                    -{item.shortage_minutes} mnt
-                                                                </span>
-                                                            ) : (
-                                                                <span className="text-muted-foreground">0 mnt</span>
-                                                            )}
-                                                        </td>
-                                                        <td className="px-4 py-3">
-                                                            <span
-                                                                className={cn(
-                                                                    'inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-medium',
-                                                                    st.className,
-                                                                )}
-                                                            >
-                                                                {st.label}
-                                                            </span>
-                                                        </td>
-                                                        <td className="px-5 py-3 text-xs text-muted-foreground">
-                                                            {item.site_visit_project_name
-                                                                ? `${item.site_visit_project_name} · `
-                                                                : ''}
-                                                            {item.notes || '—'}
-                                                        </td>
-                                                    </tr>
-                                                );
-                                            })
-                                        )}
-                                    </tbody>
-                                </table>
-                            </div>
+                            <PersonalAttendanceCalendar
+                                history={history}
+                                todayDate={todayDate}
+                                isFieldWorker={isFieldWorker}
+                            />
                         ) : (
                             <div id="pengajuan-izin-section" className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-3">
                                 {/* Form Pengajuan Izin/Cuti/Sakit/WFH */}
