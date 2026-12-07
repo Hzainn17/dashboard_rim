@@ -8,10 +8,10 @@
 
         <title inertia>RIM Project</title>
 
-        <link rel="icon" type="image/png" sizes="32x32" href="/icon-light-32x32.png?v=2">
-        <link rel="icon" type="image/png" href="/rim-favicon.png?v=2">
-        <link rel="shortcut icon" type="image/png" href="/rim-favicon.png?v=2">
-        <link rel="apple-touch-icon" sizes="180x180" href="/apple-icon.png?v=2">
+        <link rel="icon" type="image/png" sizes="32x32" href="/icon-light-32x32.png?v=3">
+        <link rel="icon" type="image/png" href="/rim-favicon.png?v=3">
+        <link rel="shortcut icon" type="image/png" href="/rim-favicon.png?v=3">
+        <link rel="apple-touch-icon" sizes="180x180" href="/apple-icon.png?v=3">
 
         <!-- Fonts: Geist & Geist Mono -->
         <link rel="preconnect" href="https://fonts.googleapis.com">
