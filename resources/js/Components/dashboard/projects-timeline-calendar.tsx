@@ -425,21 +425,21 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
 
             {!isCollapsed && (
                 <>
-                    {/* Matrix Table (bounded vertical & horizontal scroll with sticky headers) */}
-                    <div className="max-h-[260px] overflow-auto rounded-lg border border-border">
+                    {/* Matrix Table (bounded vertical & horizontal scroll with isolated sticky headers) */}
+                    <div className="relative isolate z-0 max-h-[260px] overflow-auto rounded-lg border border-border">
                         <table className="w-full border-collapse text-[11px]">
-                            <thead className="sticky top-0 z-30 bg-card shadow-2xs">
+                            <thead className="sticky top-0 z-20 bg-card shadow-2xs">
                                 {/* Row 1: Sticky Left Headers + Month/Year Groups */}
                                 <tr className="border-b bg-muted text-foreground">
                                     <th
                                         rowSpan={2}
-                                        className="sticky left-0 z-40 w-8 border-r bg-muted px-2 py-1.5 text-center font-bold align-middle"
+                                        className="sticky left-0 z-30 w-8 border-r bg-muted px-2 py-1.5 text-center font-bold align-middle"
                                     >
                                         NO
                                     </th>
                                     <th
                                         rowSpan={2}
-                                        className="sticky left-8 z-40 min-w-[165px] border-r bg-muted px-2.5 py-1.5 text-left font-bold align-middle"
+                                        className="sticky left-8 z-30 min-w-[165px] border-r bg-muted px-2.5 py-1.5 text-left font-bold align-middle"
                                     >
                                         NAMA PROYEK
                                     </th>

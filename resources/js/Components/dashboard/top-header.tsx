@@ -79,7 +79,7 @@ export function TopHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
     }, []);
 
     return (
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b bg-background/85 px-4 backdrop-blur-md md:px-6">
+        <header className="sticky top-0 z-40 flex h-16 items-center gap-3 border-b bg-background/85 px-4 backdrop-blur-md md:px-6">
             <button
                 type="button"
                 onClick={onOpenMenu}
@@ -174,7 +174,7 @@ export function TopHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
                             </span>
                         )}
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-80">
+                    <DropdownMenuContent align="end" className="max-h-[75vh] w-80 overflow-y-auto shadow-lg">
                         <DropdownMenuGroup>
                             <DropdownMenuLabel className="flex items-center justify-between">
                                 <span>Notifikasi</span>
