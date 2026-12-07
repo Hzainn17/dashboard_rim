@@ -269,4 +269,144 @@ class PlanningDocumentTest extends TestCase
         $invPdf->assertOk();
         $this->assertStringStartsWith('%PDF-', $invPdf->getContent());
     }
+
+    public function test_combined_summary_addendum_pdf_and_combined_pdf_exclude_cancelled_addendums(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        // 1. Create Main Quote (20,000,000) with DP 30% (6,000,000)
+        $this->actingAs($admin)
+            ->post(route('planning-documents.store'), [
+                'document_kind' => 'main',
+                'client_name' => 'Pak Hendra',
+                'project_title' => 'Rumah Tinggal Cileunyi',
+                'quote_date' => '2026-12-01',
+                'discount_type' => 'none',
+                'survey_mode' => 'excluded',
+                'payment_scheme_mode' => 'percent',
+                'dp_percent' => 30,
+                't1_percent' => 40,
+                't2_percent' => 30,
+                't3_percent' => 0,
+                't4_percent' => 0,
+                'items' => [
+                    [
+                        'package_code' => 'PKT-2',
+                        'description' => 'Desain Arsitektur Rumah 2 Lantai',
+                        'unit_type' => 'm2',
+                        'quantity' => 200,
+                        'unit_price' => 100000,
+                    ],
+                ],
+            ])
+            ->assertRedirect();
+
+        $mainQuote = PlanningQuote::query()->where('client_name', 'Pak Hendra')->firstOrFail();
+
+        // Standalone quote has no combined summary and returns 404 on combined PDF
+        $this->assertNull($mainQuote->combinedSummary());
+        $this->actingAs($admin)
+            ->get(route('planning-documents.pdf.combined', $mainQuote))
+            ->assertNotFound();
+
+        // Record DP paid (6,000,000) on Main Quote
+        $this->actingAs($admin)
+            ->patch(route('planning-documents.payments', $mainQuote), [
+                'dp_paid_at' => '2026-12-03',
+            ])
+            ->assertRedirect();
+
+        // 2. Create Active Addendum (5,000,000) linked to Main Quote
+        $this->actingAs($admin)
+            ->post(route('planning-documents.store'), [
+                'parent_quote_id' => $mainQuote->id,
+                'document_kind' => 'addendum',
+                'client_name' => 'Pak Hendra',
+                'project_title' => 'Tambahan Desain Rooftop & Kolam Renang',
+                'quote_date' => '2026-12-05',
+                'discount_type' => 'none',
+                'survey_mode' => 'excluded',
+                'payment_scheme_mode' => 'percent',
+                'dp_percent' => 50,
+                't1_percent' => 50,
+                't2_percent' => 0,
+                't3_percent' => 0,
+                't4_percent' => 0,
+                'items' => [
+                    [
+                        'package_code' => 'ADD-01',
+                        'description' => 'Adendum Rooftop & Kolam Renang',
+                        'unit_type' => 'ls',
+                        'quantity' => 1,
+                        'unit_price' => 5000000,
+                    ],
+                ],
+            ])
+            ->assertRedirect();
+
+        $activeAddendum = PlanningQuote::query()
+            ->where('parent_quote_id', $mainQuote->id)
+            ->where('document_kind', 'addendum')
+            ->firstOrFail();
+
+        // 3. Create Cancelled Addendum (3,000,000) — must be excluded from combined totals
+        $cancelledAddendum = PlanningQuote::query()->create([
+            'client_number' => 99,
+            'parent_quote_id' => $mainQuote->id,
+            'document_kind' => 'addendum',
+            'client_name' => 'Pak Hendra',
+            'project_title' => 'Adendum Batal',
+            'quote_date' => '2026-12-06',
+            'subtotal_amount' => 3000000,
+            'contract_value' => 3000000,
+            'status' => 'cancelled',
+            'created_by' => $admin->id,
+        ]);
+        $cancelledAddendum->items()->create([
+            'description' => 'Item Batal',
+            'unit_type' => 'ls',
+            'quantity' => 1,
+            'unit_price' => 3000000,
+            'total_price' => 3000000,
+            'order' => 1,
+        ]);
+
+        // Verify combinedSummary() on both Main Quote and Active Addendum
+        $mainSummary = $mainQuote->fresh()->combinedSummary();
+        $addendumSummary = $activeAddendum->fresh()->combinedSummary();
+
+        $this->assertNotNull($mainSummary);
+        $this->assertSame($mainSummary, $addendumSummary);
+        $this->assertSame(20000000, $mainSummary['parent_total']);
+        $this->assertSame(5000000, $mainSummary['addendums_total']);
+        $this->assertSame(1, $mainSummary['addendums_count']);
+        $this->assertSame(25000000, $mainSummary['combined_total']);
+        $this->assertSame(6000000, $mainSummary['combined_paid']);
+        $this->assertSame(19000000, $mainSummary['combined_remaining']);
+
+        // Verify index page loads cleanly with combined_summary prop
+        $this->actingAs($admin)
+            ->get(route('planning-documents.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('PlanningDocuments/Index')
+                ->where('quotes', fn ($quotes) => collect($quotes)
+                    ->where('id', $mainQuote->id)
+                    ->first()['combined_summary']['combined_total'] === 25000000)
+            );
+
+        // Verify Addendum SP PDF (now includes Rekap Gabungan box)
+        $addendumSpPdf = $this->actingAs($admin)->get(route('planning-documents.pdf.quotation', $activeAddendum));
+        $addendumSpPdf->assertOk();
+        $this->assertStringStartsWith('%PDF-', $addendumSpPdf->getContent());
+
+        // Verify Combined PDF works from both Main Quote and Addendum
+        $combinedFromMain = $this->actingAs($admin)->get(route('planning-documents.pdf.combined', $mainQuote));
+        $combinedFromMain->assertOk();
+        $this->assertStringStartsWith('%PDF-', $combinedFromMain->getContent());
+
+        $combinedFromAddendum = $this->actingAs($admin)->get(route('planning-documents.pdf.combined', $activeAddendum));
+        $combinedFromAddendum->assertOk();
+        $this->assertStringStartsWith('%PDF-', $combinedFromAddendum->getContent());
+    }
 }

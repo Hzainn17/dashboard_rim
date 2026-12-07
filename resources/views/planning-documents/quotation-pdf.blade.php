@@ -24,6 +24,11 @@
         .summary-row-strong td { font-weight: bold; background: #f3f7f7; border-top: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; }
         .balance-row td { font-weight: bold; font-size: 11px; background: #2d5a5c; color: #ffffff; padding: 7px 8px; }
         .closing { margin-top: 14px; text-align: justify; font-size: 10px; }
+        .combined-box { margin-top: 14px; border: 1px solid #cbd5e1; border-radius: 4px; overflow: hidden; page-break-inside: avoid; }
+        .combined-header { background: #eef4f4; color: #1f4547; font-size: 9.2px; font-weight: bold; letter-spacing: 0.4px; padding: 6px 10px; border-bottom: 1px solid #cbd5e1; text-transform: uppercase; }
+        .combined-table td { padding: 4.5px 10px; font-size: 9.5px; border-bottom: 1px solid #f1f5f9; }
+        .combined-table tr.combined-total td { font-weight: bold; background: #f3f7f7; border-top: 1px solid #cbd5e1; border-bottom: 1px solid #cbd5e1; color: #111827; font-size: 10px; }
+        .combined-table tr.combined-remaining td { font-weight: bold; background: #2d5a5c; color: #ffffff; padding: 6px 10px; font-size: 10.2px; border-bottom: none; }
         .footer-grid { margin-top: 22px; }
         .bank-box { background: #f9fafb; border: 1px solid #e5e7eb; padding: 10px 12px; border-radius: 4px; font-size: 9.2px; }
         .bank-box h4 { margin: 0 0 5px; font-size: 9.5px; color: #2d5a5c; letter-spacing: 0.4px; }
@@ -80,6 +85,16 @@
                 <td>:</td>
                 <td>{{ $quote->client_phone }}</td>
                 <td colspan="3"></td>
+            </tr>
+        @endif
+        @if ($quote->document_kind === 'addendum' && $quote->parentQuote)
+            <tr>
+                <td class="meta-label">REF. INDUK</td>
+                <td>:</td>
+                <td colspan="4">
+                    <strong>{{ $quote->parentQuote->documentNumber('SP') }}</strong>
+                    — {{ $quote->parentQuote->project_title }}
+                </td>
             </tr>
         @endif
     </table>
@@ -177,6 +192,57 @@
             <td style="text-align: right;">Rp {{ number_format($quote->totalBillable(), 0, ',', '.') }}</td>
         </tr>
     </table>
+
+    @if (! empty($combinedSummary))
+        <div class="combined-box">
+            <div class="combined-header">
+                Rekapitulasi Nilai Kontrak Gabungan (Kontrak Induk + Adendum)
+            </div>
+            <table class="combined-table">
+                <tr>
+                    <td style="width: 68%;">
+                        Kontrak Awal (Induk: <strong>{{ $combinedSummary['root_ref_no'] }}</strong> — {{ $combinedSummary['root_title'] }})
+                    </td>
+                    <td style="width: 32%; text-align: right;">
+                        Rp {{ number_format($combinedSummary['parent_total'], 0, ',', '.') }}
+                    </td>
+                </tr>
+                @foreach ($combinedSummary['addendums'] as $idx => $addRow)
+                    <tr>
+                        <td>
+                            Adendum {{ $idx + 1 }} (<strong>{{ $addRow['ref_no'] }}</strong> — {{ $addRow['project_title'] }})
+                            @if ($addRow['id'] === $quote->id)
+                                <span style="color: #2d5a5c; font-weight: bold;">(Dokumen ini)</span>
+                            @endif
+                        </td>
+                        <td style="text-align: right;">
+                            + Rp {{ number_format($addRow['total_billable'], 0, ',', '.') }}
+                        </td>
+                    </tr>
+                @endforeach
+                <tr class="combined-total">
+                    <td>TOTAL NILAI KONTRAK GABUNGAN</td>
+                    <td style="text-align: right;">
+                        Rp {{ number_format($combinedSummary['combined_total'], 0, ',', '.') }}
+                    </td>
+                </tr>
+                @if ($combinedSummary['combined_paid'] > 0)
+                    <tr>
+                        <td style="color: #065f46;">Sudah Dibayarkan (Akumulasi Induk &amp; Adendum)</td>
+                        <td style="text-align: right; color: #065f46;">
+                            - Rp {{ number_format($combinedSummary['combined_paid'], 0, ',', '.') }}
+                        </td>
+                    </tr>
+                @endif
+                <tr class="combined-remaining">
+                    <td>SISA TAGIHAN GABUNGAN (BALANCE DUE)</td>
+                    <td style="text-align: right;">
+                        Rp {{ number_format($combinedSummary['combined_remaining'], 0, ',', '.') }}
+                    </td>
+                </tr>
+            </table>
+        </div>
+    @endif
 
     <div class="closing">
         Demikian surat penawaran ini kami sampaikan. Besar harapan kami dapat bekerja sama dan mendampingi proyek tersebut. Atas perhatian, waktu, dan kerja samanya, kami ucapkan terima kasih.

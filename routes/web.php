@@ -72,6 +72,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/planning-documents/{quote}/convert-project', [PlanningDocumentController::class, 'convertToProject'])->name('planning-documents.convert-project');
     Route::delete('/planning-documents/{quote}', [PlanningDocumentController::class, 'destroy'])->name('planning-documents.destroy');
     Route::get('/planning-documents/{quote}/pdf/quotation', [PlanningDocumentController::class, 'pdfQuotation'])->name('planning-documents.pdf.quotation');
+    Route::get('/planning-documents/{quote}/pdf/combined', [PlanningDocumentController::class, 'pdfCombinedQuotation'])->name('planning-documents.pdf.combined');
     Route::get('/planning-documents/{quote}/pdf/invoice/{stage}', [PlanningDocumentController::class, 'pdfInvoice'])->name('planning-documents.pdf.invoice');
     Route::get('/planning-documents/{quote}/pdf/receipt/{stage}', [PlanningDocumentController::class, 'pdfReceipt'])->name('planning-documents.pdf.receipt');
 

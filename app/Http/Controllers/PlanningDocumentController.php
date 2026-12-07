@@ -42,7 +42,13 @@ class PlanningDocumentController extends Controller
         $kind = $request->string('kind')->trim()->value();
 
         $query = PlanningQuote::query()
-            ->with(['items', 'project:id,name,status,package_name,building_area', 'parentQuote:id,client_number,client_name,project_title', 'addendums:id,parent_quote_id,client_number,project_title,contract_value,status'])
+            ->with([
+                'items',
+                'project:id,name,status,package_name,building_area',
+                'parentQuote.items',
+                'parentQuote.addendums.items',
+                'addendums.items',
+            ])
             ->orderByDesc('client_number')
             ->orderByDesc('id');
 
@@ -93,7 +99,8 @@ class PlanningDocumentController extends Controller
             'parent_quote_label' => $q->parentQuote
                 ? '#'.str_pad((string) $q->parentQuote->client_number, 2, '0', STR_PAD_LEFT).' · '.$q->parentQuote->client_name
                 : null,
-            'addendums_count' => $q->addendums->count(),
+            'addendums_count' => $q->addendums->where('status', '!=', 'cancelled')->count(),
+            'combined_summary' => $q->combinedSummary(),
             'document_kind' => $q->document_kind,
             'client_name' => $q->client_name,
             'client_phone' => $q->client_phone,
@@ -444,7 +451,7 @@ class PlanningDocumentController extends Controller
     public function pdfQuotation(Request $request, PlanningQuote $quote): HttpResponse
     {
         $this->authorizeAccess($request);
-        $quote->load('items', 'project');
+        $quote->load('items', 'project', 'parentQuote.items', 'parentQuote.addendums.items', 'addendums.items');
 
         $office = OfficeSetting::current();
         $logoDataUri = $this->resolveLogoDataUri($office);
@@ -452,6 +459,7 @@ class PlanningDocumentController extends Controller
         $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
         $refNo = $quote->documentNumber('SP');
         $slug = Str::slug($quote->client_name.'-'.$quote->project_title) ?: 'penawaran';
+        $combinedSummary = $quote->document_kind === 'addendum' ? $quote->combinedSummary() : null;
 
         return Pdf::loadView('planning-documents.quotation-pdf', [
             'quote' => $quote,
@@ -460,12 +468,80 @@ class PlanningDocumentController extends Controller
             'stampDataUri' => $stampDataUri,
             'signatureDataUri' => $signatureDataUri,
             'refNo' => $refNo,
+            'combinedSummary' => $combinedSummary,
             'stages' => $quote->survey_mode === 'included'
                 ? $quote->paymentStages()
                 : collect($quote->paymentStages())->where('key', '!=', 'survey')->values()->all(),
         ])
             ->setPaper('a4', 'portrait')
             ->download("Surat-Penawaran-{$slug}.pdf");
+    }
+
+    /**
+     * Download combined Surat Penawaran PDF (Main Quote + all active Addendums in 1 unified document).
+     */
+    public function pdfCombinedQuotation(Request $request, PlanningQuote $quote): HttpResponse
+    {
+        $this->authorizeAccess($request);
+
+        $rootQuote = $quote->rootQuote();
+        $rootQuote->load(['items', 'project', 'addendums.items']);
+
+        $activeAddendums = $rootQuote->addendums
+            ->filter(fn (PlanningQuote $add): bool => $add->status !== 'cancelled')
+            ->values();
+
+        if ($activeAddendums->isEmpty()) {
+            abort(404, 'Dokumen ini belum memiliki penawaran adendum untuk digabungkan.');
+        }
+
+        $combinedSummary = $rootQuote->combinedSummary();
+        $office = OfficeSetting::current();
+        $logoDataUri = $this->resolveLogoDataUri($office);
+        $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
+        $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
+        $refNo = $rootQuote->documentNumber('SP').'-GABUNGAN';
+        $slug = Str::slug($rootQuote->client_name.'-'.$rootQuote->project_title) ?: 'penawaran-gabungan';
+
+        $paidEntries = collect();
+        foreach ($rootQuote->paymentStages() as $st) {
+            if ($st['is_paid']) {
+                $paidEntries->push([
+                    'source' => 'Kontrak Awal ('.$rootQuote->documentNumber('SP').')',
+                    'label' => $st['label'],
+                    'paid_at' => $st['paid_at_formatted'],
+                    'amount' => $st['amount'],
+                ]);
+            }
+        }
+        foreach ($activeAddendums as $add) {
+            foreach ($add->paymentStages() as $st) {
+                if ($st['is_paid']) {
+                    $paidEntries->push([
+                        'source' => 'Adendum ('.$add->documentNumber('SP').')',
+                        'label' => $st['label'],
+                        'paid_at' => $st['paid_at_formatted'],
+                        'amount' => $st['amount'],
+                    ]);
+                }
+            }
+        }
+
+        return Pdf::loadView('planning-documents.combined-quotation-pdf', [
+            'rootQuote' => $rootQuote,
+            'addendums' => $activeAddendums,
+            'combinedSummary' => $combinedSummary,
+            'paidEntries' => $paidEntries->all(),
+            'office' => $office,
+            'logoDataUri' => $logoDataUri,
+            'stampDataUri' => $stampDataUri,
+            'signatureDataUri' => $signatureDataUri,
+            'refNo' => $refNo,
+            'terbilangTotal' => PlanningQuote::terbilang((int) ($combinedSummary['combined_total'] ?? 0)),
+            'terbilangRemaining' => PlanningQuote::terbilang((int) ($combinedSummary['combined_remaining'] ?? 0)),
+        ])
+            ->setPaper('a4', 'portrait')
+            ->download("Rekap-Penawaran-Gabungan-{$slug}.pdf");
     }
 
     /**

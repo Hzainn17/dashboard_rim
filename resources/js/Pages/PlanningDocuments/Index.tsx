@@ -10,6 +10,7 @@ import {
     FileSpreadsheet,
     FileText,
     FolderPlus,
+    Layers,
     Plus,
     Receipt,
     Search,
@@ -74,6 +75,31 @@ interface PaymentStageItem {
     is_paid: boolean;
 }
 
+interface CombinedSummaryAddendum {
+    id: number;
+    ref_no: string;
+    project_title: string;
+    quote_date_formatted: string;
+    total_billable: number;
+    paid_total: number;
+    status: string;
+}
+
+interface CombinedSummary {
+    root_quote_id: number;
+    root_ref_no: string;
+    root_title: string;
+    parent_total: number;
+    parent_paid: number;
+    addendums_count: number;
+    addendums_total: number;
+    addendums_paid: number;
+    combined_total: number;
+    combined_paid: number;
+    combined_remaining: number;
+    addendums: CombinedSummaryAddendum[];
+}
+
 interface QuoteRecord {
     id: number;
     client_number: number;
@@ -127,6 +153,7 @@ interface QuoteRecord {
     notes?: string | null;
     payment_stages: PaymentStageItem[];
     items: QuoteLineItem[];
+    combined_summary?: CombinedSummary | null;
 }
 
 interface Props extends PageProps {
@@ -856,6 +883,25 @@ export default function PlanningDocumentsIndex({
                                                         style={{ width: `${paidPct}%` }}
                                                     />
                                                 </div>
+                                                {q.combined_summary && (
+                                                    <div className="mt-2 rounded-md border border-teal-200/80 bg-teal-50/70 px-2 py-1 text-right">
+                                                        <p className="text-[10px] font-semibold text-teal-800">
+                                                            {q.parent_quote_id
+                                                                ? 'Gabungan dgn Induk'
+                                                                : `Gabungan (+${q.combined_summary.addendums_count} Adendum)`}
+                                                            :{' '}
+                                                            <span className="font-mono font-bold">
+                                                                {formatRp(q.combined_summary.combined_total)}
+                                                            </span>
+                                                        </p>
+                                                        <p className="text-[10px] text-teal-700/90">
+                                                            Sisa Gabungan:{' '}
+                                                            <span className="font-mono font-semibold">
+                                                                {formatRp(q.combined_summary.combined_remaining)}
+                                                            </span>
+                                                        </p>
+                                                    </div>
+                                                )}
                                             </td>
 
                                             <td className="px-4 py-3.5 text-right align-top">
@@ -871,6 +917,19 @@ export default function PlanningDocumentsIndex({
                                                         >
                                                             <FileText className="size-3 text-primary" />
                                                             SP PDF
+                                                        </a>
+                                                    )}
+                                                    {q.combined_summary && (
+                                                        <a
+                                                            href={route(
+                                                                'planning-documents.pdf.combined',
+                                                                q.id,
+                                                            )}
+                                                            className="inline-flex h-7 items-center gap-1 rounded-md border border-teal-300 bg-teal-50 px-2 text-[11px] font-semibold text-teal-900 hover:bg-teal-100"
+                                                            title="Download 1 PDF Rekap Gabungan (Kontrak Induk + Adendum)"
+                                                        >
+                                                            <Layers className="size-3 text-teal-700" />
+                                                            PDF Gabungan
                                                         </a>
                                                     )}
                                                     <button

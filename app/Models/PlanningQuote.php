@@ -247,6 +247,81 @@ class PlanningQuote extends Model
     }
 
     /**
+     * Resolve the root (main) quote for a quote or its addendum.
+     */
+    public function rootQuote(): self
+    {
+        if ($this->parent_quote_id) {
+            return $this->parentQuote ?? self::query()->find($this->parent_quote_id) ?? $this;
+        }
+
+        return $this;
+    }
+
+    /**
+     * Compute combined contract totals (Main Quote + all non-cancelled Addendums).
+     * Returns null when the quote is standalone with no linked addendums.
+     *
+     * @return array{
+     *     root_quote_id: int,
+     *     root_ref_no: string,
+     *     root_title: string,
+     *     parent_total: int,
+     *     parent_paid: int,
+     *     addendums_count: int,
+     *     addendums_total: int,
+     *     addendums_paid: int,
+     *     combined_total: int,
+     *     combined_paid: int,
+     *     combined_remaining: int,
+     *     addendums: list<array{id: int, ref_no: string, project_title: string, quote_date_formatted: string, total_billable: int, paid_total: int, status: string}>
+     * }|null
+     */
+    public function combinedSummary(): ?array
+    {
+        $root = $this->rootQuote();
+        $root->loadMissing(['items', 'addendums.items']);
+
+        $activeAddendums = $root->addendums
+            ->filter(fn (self $add): bool => $add->status !== 'cancelled')
+            ->values();
+
+        if ($activeAddendums->isEmpty()) {
+            return null;
+        }
+
+        $parentTotal = $root->totalBillable();
+        $parentPaid = $root->paidTotal();
+        $addendumsTotal = (int) $activeAddendums->sum(fn (self $add): int => $add->totalBillable());
+        $addendumsPaid = (int) $activeAddendums->sum(fn (self $add): int => $add->paidTotal());
+        $combinedTotal = $parentTotal + $addendumsTotal;
+        $combinedPaid = $parentPaid + $addendumsPaid;
+
+        return [
+            'root_quote_id' => $root->id,
+            'root_ref_no' => $root->documentNumber('SP'),
+            'root_title' => $root->project_title,
+            'parent_total' => $parentTotal,
+            'parent_paid' => $parentPaid,
+            'addendums_count' => $activeAddendums->count(),
+            'addendums_total' => $addendumsTotal,
+            'addendums_paid' => $addendumsPaid,
+            'combined_total' => $combinedTotal,
+            'combined_paid' => $combinedPaid,
+            'combined_remaining' => max(0, $combinedTotal - $combinedPaid),
+            'addendums' => $activeAddendums->map(fn (self $add): array => [
+                'id' => $add->id,
+                'ref_no' => $add->documentNumber('SP'),
+                'project_title' => $add->project_title,
+                'quote_date_formatted' => $add->quote_date->format('d-M-Y'),
+                'total_billable' => $add->totalBillable(),
+                'paid_total' => $add->paidTotal(),
+                'status' => $add->status,
+            ])->all(),
+        ];
+    }
+
+    /**
      * Convert an integer Rupiah amount to Indonesian Terbilang text.
      */
     public static function terbilang(int $number): string
