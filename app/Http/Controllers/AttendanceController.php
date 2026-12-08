@@ -1183,11 +1183,15 @@ class AttendanceController extends Controller
         $users = User::query()
             ->with('employee')
             ->where('is_active', true)
+            ->where('role', '!=', UserRole::SuperAdmin)
             ->whereDoesntHave('employee', fn ($q) => $q->where('employment_status', 'freelance'))
             ->orderBy('id')
             ->get();
 
+        $userIds = $users->pluck('id');
+
         $todayAttendances = Attendance::query()
+            ->whereIn('user_id', $userIds)
             ->whereDate('date', $today)
             ->get();
 
@@ -1198,12 +1202,14 @@ class AttendanceController extends Controller
 
         $monthAttendances = Attendance::query()
             ->with(['user.employee', 'siteVisitProject:id,name'])
+            ->whereIn('user_id', $userIds)
             ->whereMonth('date', $month)
             ->whereYear('date', $year)
             ->orderByDesc('date')
             ->get();
 
         $monthOvertimes = Overtime::query()
+            ->whereIn('user_id', $userIds)
             ->where('status', 'approved')
             ->whereMonth('start_at', $month)
             ->whereYear('start_at', $year)
@@ -1249,6 +1255,7 @@ class AttendanceController extends Controller
 
         $overtimeLogs = Overtime::query()
             ->with(['user.employee', 'project:id,name'])
+            ->whereIn('user_id', $userIds)
             ->whereMonth('start_at', $month)
             ->whereYear('start_at', $year)
             ->orderByDesc('start_at')
@@ -1444,7 +1451,13 @@ class AttendanceController extends Controller
         $month = $request->integer('month', $today->month);
         $year = $request->integer('year', $today->year);
 
-        $users = User::query()->with('employee')->orderBy('id')->get();
+        $users = User::query()
+            ->with('employee')
+            ->where('is_active', true)
+            ->where('role', '!=', UserRole::SuperAdmin)
+            ->whereDoesntHave('employee', fn ($q) => $q->where('employment_status', 'freelance'))
+            ->orderBy('id')
+            ->get();
         $monthAttendances = Attendance::query()
             ->whereMonth('date', $month)
             ->whereYear('date', $year)

@@ -691,11 +691,17 @@ export default function AttendanceMonitoring({
                                     </div>
 
                                     {/* Sticky-Column Calendar Matrix */}
-                                    <div className="overflow-x-auto">
-                                        <table className="w-full border-collapse text-left text-xs">
+                                    <div className="relative isolate overflow-x-auto overscroll-x-contain">
+                                        <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-left text-xs">
+                                            <colgroup>
+                                                <col className="w-[200px]" />
+                                                {daysInMonth.map((d) => (
+                                                    <col key={d.dateStr} className="w-[44px]" />
+                                                ))}
+                                            </colgroup>
                                             <thead>
-                                                <tr className="border-b bg-muted/40">
-                                                    <th className="sticky left-0 z-20 min-w-[190px] border-r bg-card px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)]">
+                                                <tr>
+                                                    <th className="sticky left-0 z-20 w-[200px] min-w-[200px] max-w-[200px] border-b border-r border-border bg-card px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)]">
                                                         Karyawan
                                                     </th>
                                                     {daysInMonth.map((d) => {
@@ -704,12 +710,12 @@ export default function AttendanceMonitoring({
                                                             <th
                                                                 key={d.dateStr}
                                                                 className={cn(
-                                                                    'min-w-[42px] border-r px-1 py-2 text-center font-medium last:border-r-0',
+                                                                    'w-[44px] min-w-[44px] max-w-[44px] border-b border-r border-border px-1 py-2 text-center font-medium last:border-r-0',
                                                                     d.isToday
                                                                         ? 'bg-primary text-primary-foreground'
                                                                         : isWeekendCol
-                                                                          ? 'bg-muted/70 text-muted-foreground'
-                                                                          : 'text-foreground',
+                                                                          ? 'bg-muted text-muted-foreground'
+                                                                          : 'bg-background text-foreground',
                                                                 )}
                                                             >
                                                                 <div className="font-mono text-[11px] font-bold leading-none">
@@ -730,19 +736,24 @@ export default function AttendanceMonitoring({
                                                     })}
                                                 </tr>
                                             </thead>
-                                            <tbody className="divide-y">
+                                            <tbody>
                                                 {monthlyRecap.map((emp) => (
-                                                    <tr key={emp.user_id} className="group hover:bg-muted/20">
-                                                        <td className="sticky left-0 z-10 border-r bg-card px-4 py-2.5 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)] group-hover:bg-muted/20">
-                                                            <p className="truncate text-xs font-semibold text-foreground">
-                                                                {emp.name}
-                                                            </p>
-                                                            <p className="truncate text-[10px] text-muted-foreground">
-                                                                <span className="font-mono text-primary">
-                                                                    {emp.employee_code}
-                                                                </span>{' '}
-                                                                · {emp.position}
-                                                            </p>
+                                                    <tr key={emp.user_id} className="group hover:bg-background">
+                                                        <td
+                                                            title={`${emp.name} (${emp.employee_code} · ${emp.position})`}
+                                                            className="sticky left-0 z-10 w-[200px] min-w-[200px] max-w-[200px] border-b border-r border-border bg-card px-4 py-2.5 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)] transition-colors group-hover:bg-background"
+                                                        >
+                                                            <div className="min-w-0 overflow-hidden">
+                                                                <p className="truncate text-xs font-semibold text-foreground">
+                                                                    {emp.name}
+                                                                </p>
+                                                                <p className="truncate text-[10px] text-muted-foreground">
+                                                                    <span className="font-mono text-primary">
+                                                                        {emp.employee_code}
+                                                                    </span>{' '}
+                                                                    · {emp.position}
+                                                                </p>
+                                                            </div>
                                                         </td>
                                                         {daysInMonth.map((d) => {
                                                             const log =
@@ -759,7 +770,7 @@ export default function AttendanceMonitoring({
                                                                 <td
                                                                     key={d.dateStr}
                                                                     className={cn(
-                                                                        'border-r p-1 text-center align-middle last:border-r-0',
+                                                                        'w-[44px] min-w-[44px] max-w-[44px] border-b border-r border-border p-1 text-center align-middle last:border-r-0',
                                                                         d.isToday
                                                                             ? 'bg-primary/5'
                                                                             : isOffDay

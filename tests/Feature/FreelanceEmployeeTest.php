@@ -67,7 +67,7 @@ class FreelanceEmployeeTest extends TestCase
             ->get(route('attendance.monitoring'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->has('employees', 2)); // SuperAdmin + regularStaff (freelancer excluded)
+                ->has('employees', 1)); // regularStaff only (SuperAdmin & freelancer excluded)
 
         // 3. Freelancer is skipped during Monthly Payroll generation
         $this->actingAs($superAdmin)

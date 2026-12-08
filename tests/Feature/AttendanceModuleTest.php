@@ -1485,4 +1485,31 @@ class AttendanceModuleTest extends TestCase
         $this->assertSame(60, $genuineShortage->shortage_minutes);
         $this->assertSame('kurang_jam', $genuineShortage->status);
     }
+
+    public function test_monitoring_and_csv_export_exclude_super_admin(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create(['name' => 'Admin RIM']);
+        $regularAdmin = User::factory()->admin()->create(['name' => 'Hilma Admin']);
+        $staff = User::factory()->create(['name' => 'Syifa Arsitek']);
+
+        $this->actingAs($superAdmin)
+            ->get(route('attendance.monitoring'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Attendance/Monitoring')
+                ->where('todayTracker.total_team', 2)
+                ->has('monthlyRecap', 2)
+                ->where('monthlyRecap', fn ($rows) => collect($rows)->pluck('user_id')->doesntContain($superAdmin->id)
+                    && collect($rows)->pluck('user_id')->contains($regularAdmin->id)
+                    && collect($rows)->pluck('user_id')->contains($staff->id))
+                ->where('employees', fn ($rows) => collect($rows)->pluck('id')->doesntContain($superAdmin->id))
+            );
+
+        $csvResponse = $this->actingAs($superAdmin)->get(route('attendance.monitoring.export'));
+        $csvResponse->assertOk();
+        $csv = $csvResponse->streamedContent();
+        $this->assertStringNotContainsString('Admin RIM', $csv);
+        $this->assertStringContainsString('Hilma Admin', $csv);
+        $this->assertStringContainsString('Syifa Arsitek', $csv);
+    }
 }
