@@ -1,16 +1,20 @@
 import * as React from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
     Building2,
     CalendarCheck,
     CalendarDays,
+    Check,
     CheckCircle2,
     ClockAlert,
+    Copy,
     Download,
     HardHat,
     List,
+    MessageCircle,
     PencilLine,
+    Send,
     SlidersHorizontal,
     Timer,
     X,
@@ -33,7 +37,10 @@ type RecapRow = {
     leave_days: number;
     ganti_hari_days: number;
     alpha_days: number;
+    overtime_minutes?: number;
     overtime_hours: number;
+    overtime_rate_per_hour?: number;
+    overtime_amount?: number;
 };
 
 type RecentLog = {
@@ -105,6 +112,48 @@ const monthNames = [
     'November',
     'Desember',
 ];
+
+const shortMonthNames = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+];
+
+const shortDayNames = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+function formatRupiah(amount: number): string {
+    return `Rp ${new Intl.NumberFormat('id-ID').format(Math.round(amount))}`;
+}
+
+function formatHoursId(minutes: number): string {
+    const hrs = Math.round((minutes / 60) * 100) / 100;
+    return hrs.toLocaleString('id-ID', { maximumFractionDigits: 2 });
+}
+
+function formatOvertimeDateId(dateStr: string): string {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    if (!y || !m || !d) return dateStr;
+    const dt = new Date(y, m - 1, d);
+    const dayName = shortDayNames[dt.getDay()] ?? '';
+    const monName = shortMonthNames[m - 1] ?? '';
+    return `${dayName}, ${String(d).padStart(2, '0')} ${monName} ${y}`;
+}
+
+function formatOvertimeDateShort(dateStr: string): string {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    if (!y || !m || !d) return dateStr;
+    const monName = shortMonthNames[m - 1] ?? '';
+    return `${String(d).padStart(2, '0')} ${monName}`;
+}
 
 export default function AttendanceMonitoring({
     todayTracker,
@@ -184,6 +233,204 @@ export default function AttendanceMonitoring({
             return { code: 'WFH', label: 'WFH', cls: 'bg-sky-100 text-sky-800 ring-sky-300' };
         }
         return { code: 'H', label: 'Hadir', cls: 'bg-emerald-100 text-emerald-800 ring-emerald-300' };
+    };
+
+    // WA Overtime Recap Modal state
+    const [waModalOpen, setWaModalOpen] = useState(false);
+    const [waTargetUserId, setWaTargetUserId] = useState<string>('all');
+    const [waIncludePending, setWaIncludePending] = useState(false);
+    const [waIncludeNominal, setWaIncludeNominal] = useState(true);
+    const [waDraftText, setWaDraftText] = useState('');
+    const [waCopied, setWaCopied] = useState(false);
+
+    const employeesWithAnyOvertime = useMemo(() => {
+        const set = new Set<number>();
+        overtimeLogs.forEach((ot) => {
+            if (ot.status !== 'rejected') {
+                set.add(ot.user_id);
+            }
+        });
+        return set;
+    }, [overtimeLogs]);
+
+    const waComputedRecap = useMemo(() => {
+        const periodLabel = `${monthNames[filters.month - 1]} ${filters.year}`;
+        const allowedStatuses = waIncludePending ? ['approved', 'pending'] : ['approved'];
+
+        const filteredLogs = overtimeLogs
+            .filter((ot) => allowedStatuses.includes(ot.status))
+            .slice()
+            .sort((a, b) => a.date.localeCompare(b.date) || a.start_time.localeCompare(b.start_time));
+
+        if (waTargetUserId === 'all') {
+            const perEmployee = monthlyRecap
+                .map((emp) => {
+                    const logs = filteredLogs.filter((ot) => ot.user_id === emp.user_id);
+                    const totalMinutes = logs.reduce((sum, l) => sum + (l.duration_minutes || 0), 0);
+                    const rate = emp.overtime_rate_per_hour ?? 25000;
+                    const hoursExact = Math.round((totalMinutes / 60) * 100) / 100;
+                    const amount = Math.round(hoursExact * rate);
+                    return { emp, logs, totalMinutes, rate, amount };
+                })
+                .filter((item) => item.logs.length > 0);
+
+            const grandMinutes = perEmployee.reduce((sum, i) => sum + i.totalMinutes, 0);
+            const grandSessions = perEmployee.reduce((sum, i) => sum + i.logs.length, 0);
+            const grandAmount = perEmployee.reduce((sum, i) => sum + i.amount, 0);
+
+            const statusNote = waIncludePending ? 'Approved & Pending' : 'Disetujui / Approved';
+            const lines: string[] = [
+                `*REKAP LEMBUR TIM — ${periodLabel.toUpperCase()}*`,
+                `*RIM Projects* (${statusNote})`,
+                '',
+            ];
+
+            if (perEmployee.length === 0) {
+                lines.push(`Belum ada data lembur (${statusNote}) pada periode ${periodLabel}.`);
+            } else {
+                perEmployee.forEach((item, idx) => {
+                    const nominalPart = waIncludeNominal ? ` | *${formatRupiah(item.amount)}*` : '';
+                    lines.push(
+                        `${idx + 1}. *${item.emp.name}* (${item.emp.position})`,
+                        `   Total: *${formatHoursId(item.totalMinutes)} jam* (${item.logs.length}x lembur)${nominalPart}`,
+                    );
+                    item.logs.forEach((l) => {
+                        const pendingTag = l.status === 'pending' ? ' [Pending]' : '';
+                        const desc = l.task_description ? ` — ${l.task_description}` : '';
+                        lines.push(
+                            `   • ${formatOvertimeDateShort(l.date)} (${l.start_time}–${l.end_time} · ${formatHoursId(l.duration_minutes)} jam)${pendingTag}: ${l.project_name}${desc}`,
+                        );
+                    });
+                    lines.push('');
+                });
+
+                lines.push(
+                    '----------------------------------------',
+                    `Total Karyawan : ${perEmployee.length} orang (${grandSessions}x lembur)`,
+                    `Total Durasi   : *${formatHoursId(grandMinutes)} jam* (${grandMinutes} mnt)`,
+                );
+                if (waIncludeNominal) {
+                    lines.push(`*Grand Total   : ${formatRupiah(grandAmount)}*`);
+                }
+            }
+
+            return {
+                sessions: grandSessions,
+                totalMinutes: grandMinutes,
+                totalAmount: grandAmount,
+                text: lines.join('\n'),
+            };
+        }
+
+        const emp = monthlyRecap.find((r) => String(r.user_id) === waTargetUserId);
+        if (!emp) {
+            return { sessions: 0, totalMinutes: 0, totalAmount: 0, text: '' };
+        }
+
+        const logs = filteredLogs.filter((ot) => ot.user_id === emp.user_id);
+        const totalMinutes = logs.reduce((sum, l) => sum + (l.duration_minutes || 0), 0);
+        const rate = emp.overtime_rate_per_hour ?? 25000;
+        const hoursExact = Math.round((totalMinutes / 60) * 100) / 100;
+        const totalAmount = Math.round(hoursExact * rate);
+        const statusNote = waIncludePending ? 'Approved & Pending' : 'Disetujui';
+
+        const lines: string[] = [
+            `*REKAP LEMBUR KARYAWAN — ${periodLabel.toUpperCase()}*`,
+            '*RIM Projects*',
+            '',
+            `Nama    : *${emp.name}* (${emp.employee_code})`,
+            `Jabatan : ${emp.position} — ${emp.department}`,
+            '',
+            `*Rincian Lembur (${statusNote}):*`,
+        ];
+
+        if (logs.length === 0) {
+            lines.push(`Belum ada data lembur (${statusNote}) pada periode ${periodLabel}.`);
+        } else {
+            logs.forEach((l, idx) => {
+                const pendingTag = l.status === 'pending' ? ' [Pending]' : '';
+                lines.push(
+                    `${idx + 1}. ${formatOvertimeDateId(l.date)} (${l.start_time}–${l.end_time} WIB)${pendingTag}`,
+                    `   • Durasi    : ${formatHoursId(l.duration_minutes)} jam (${l.duration_minutes} mnt)`,
+                    `   • Proyek    : ${l.project_name}`,
+                );
+                if (l.task_description) {
+                    lines.push(`   • Pekerjaan : ${l.task_description}`);
+                }
+            });
+
+            lines.push(
+                '',
+                '----------------------------------------',
+                `Total Sesi   : ${logs.length}x lembur`,
+                `Total Durasi : *${formatHoursId(totalMinutes)} jam* (${totalMinutes} mnt)`,
+            );
+            if (waIncludeNominal) {
+                lines.push(
+                    `Tarif Lembur : ${formatRupiah(rate)} / jam`,
+                    `*Total Lembur: ${formatRupiah(totalAmount)}*`,
+                );
+            }
+        }
+
+        return {
+            sessions: logs.length,
+            totalMinutes,
+            totalAmount,
+            text: lines.join('\n'),
+        };
+    }, [
+        filters.month,
+        filters.year,
+        monthlyRecap,
+        overtimeLogs,
+        waIncludeNominal,
+        waIncludePending,
+        waTargetUserId,
+    ]);
+
+    useEffect(() => {
+        if (waModalOpen) {
+            setWaDraftText(waComputedRecap.text);
+            setWaCopied(false);
+        }
+    }, [waModalOpen, waComputedRecap.text]);
+
+    const openWaOvertimeModal = (userId?: number) => {
+        if (userId) {
+            setWaTargetUserId(String(userId));
+        } else {
+            const firstWithOt = monthlyRecap.find((r) => employeesWithAnyOvertime.has(r.user_id));
+            setWaTargetUserId(firstWithOt ? String(firstWithOt.user_id) : 'all');
+        }
+        setWaCopied(false);
+        setWaModalOpen(true);
+    };
+
+    const handleCopyWaText = async () => {
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(waDraftText);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = waDraftText;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            }
+            setWaCopied(true);
+            setTimeout(() => setWaCopied(false), 2500);
+        } catch {
+            // ignore clipboard failure
+        }
+    };
+
+    const handleOpenWhatsAppRecap = () => {
+        const url = `https://wa.me/?text=${encodeURIComponent(waDraftText)}`;
+        window.open(url, '_blank', 'noopener,noreferrer');
     };
 
     // Form 1: Attendance Adjustment (with optional overtime minutes)
@@ -391,6 +638,14 @@ export default function AttendanceMonitoring({
                                 <Timer className="size-3.5 text-primary" />
                                 Koreksi / Input Lembur Manual
                             </button>
+                            <button
+                                type="button"
+                                onClick={() => openWaOvertimeModal()}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
+                            >
+                                <MessageCircle className="size-3.5 text-emerald-700" />
+                                Rekap WA Lembur
+                            </button>
                             <a
                                 href={route('attendance.monitoring.export', {
                                     month: filters.month,
@@ -565,6 +820,18 @@ export default function AttendanceMonitoring({
                                                         <Timer className="size-3" />
                                                         + Lembur
                                                     </button>
+                                                    {(row.overtime_hours > 0 ||
+                                                        employeesWithAnyOvertime.has(row.user_id)) && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openWaOvertimeModal(row.user_id)}
+                                                            title={`Salin rekap lembur ${row.name} untuk WhatsApp`}
+                                                            className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                                                        >
+                                                            <MessageCircle className="size-3 text-emerald-700" />
+                                                            WA
+                                                        </button>
+                                                    )}
                                                 </div>
                                             </td>
                                         </tr>
@@ -639,6 +906,17 @@ export default function AttendanceMonitoring({
                                         Tabel ({recentLogs.length})
                                     </button>
                                 </div>
+                            )}
+
+                            {logTab === 'overtime' && (
+                                <button
+                                    type="button"
+                                    onClick={() => openWaOvertimeModal()}
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
+                                >
+                                    <MessageCircle className="size-3.5 text-emerald-700" />
+                                    Salin Rekap WA Lembur
+                                </button>
                             )}
                         </div>
 
@@ -1552,6 +1830,191 @@ export default function AttendanceMonitoring({
                                     </div>
                                 </form>
                             )}
+                        </div>
+                    </div>
+                )}
+
+                {/* Modal Rekap Lembur untuk WhatsApp (Per Orang / Semua Tim) */}
+                {waModalOpen && (
+                    <div
+                        onClick={() => setWaModalOpen(false)}
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
+                    >
+                        <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl"
+                        >
+                            <div className="flex items-start justify-between border-b px-5 py-4">
+                                <div>
+                                    <div className="flex items-center gap-2">
+                                        <span className="inline-flex size-7 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
+                                            <MessageCircle className="size-4" />
+                                        </span>
+                                        <h3 className="text-base font-bold text-foreground">
+                                            Rekap Lembur Siap Kirim WhatsApp
+                                        </h3>
+                                    </div>
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                        Periode{' '}
+                                        <strong>
+                                            {monthNames[filters.month - 1]} {filters.year}
+                                        </strong>{' '}
+                                        · Nominal otomatis mengikuti tarif lembur Payroll masing-masing karyawan.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setWaModalOpen(false)}
+                                    className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                >
+                                    <X className="size-4" />
+                                </button>
+                            </div>
+
+                            <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+                                {/* Employee Selector & Toggles */}
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                                    <div className="sm:col-span-12">
+                                        <label className="mb-1 block text-xs font-semibold text-foreground">
+                                            Pilih Karyawan
+                                        </label>
+                                        <select
+                                            value={waTargetUserId}
+                                            onChange={(e) => setWaTargetUserId(e.target.value)}
+                                            className="h-9 w-full rounded-lg border bg-background px-3 text-xs font-medium text-foreground outline-none focus:border-primary"
+                                        >
+                                            <option value="all">
+                                                Semua Karyawan yang Lembur (Rekap Tim Bulan Ini)
+                                            </option>
+                                            {monthlyRecap.map((emp) => (
+                                                <option key={emp.user_id} value={String(emp.user_id)}>
+                                                    {emp.name} ({emp.employee_code}) —{' '}
+                                                    {emp.overtime_hours > 0
+                                                        ? `${emp.overtime_hours} jam approved`
+                                                        : employeesWithAnyOvertime.has(emp.user_id)
+                                                          ? 'ada lembur pending'
+                                                          : '0 jam'}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-4 sm:col-span-12">
+                                        <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                                            <input
+                                                type="checkbox"
+                                                checked={waIncludeNominal}
+                                                onChange={(e) => setWaIncludeNominal(e.target.checked)}
+                                                className="size-3.5 rounded border-border accent-primary"
+                                            />
+                                            <span>Sertakan hitungan nominal (Rp)</span>
+                                        </label>
+                                        <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                                            <input
+                                                type="checkbox"
+                                                checked={waIncludePending}
+                                                onChange={(e) => setWaIncludePending(e.target.checked)}
+                                                className="size-3.5 rounded border-border accent-primary"
+                                            />
+                                            <span>Ikutkan lembur berstatus Pending</span>
+                                        </label>
+                                    </div>
+                                </div>
+
+                                {/* 3 Quick Summary Cards */}
+                                <div className="grid grid-cols-3 gap-2.5">
+                                    <div className="rounded-xl border bg-muted/30 px-3 py-2.5">
+                                        <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                                            Total Sesi
+                                        </p>
+                                        <p className="mt-0.5 font-mono text-sm font-bold text-foreground">
+                                            {waComputedRecap.sessions}x lembur
+                                        </p>
+                                    </div>
+                                    <div className="rounded-xl border bg-muted/30 px-3 py-2.5">
+                                        <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                                            Total Durasi
+                                        </p>
+                                        <p className="mt-0.5 font-mono text-sm font-bold text-primary">
+                                            {formatHoursId(waComputedRecap.totalMinutes)} jam
+                                        </p>
+                                    </div>
+                                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5">
+                                        <p className="text-[10px] font-medium uppercase tracking-wider text-emerald-700">
+                                            Estimasi Lembur
+                                        </p>
+                                        <p className="mt-0.5 font-mono text-sm font-bold text-emerald-900">
+                                            {formatRupiah(waComputedRecap.totalAmount)}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {/* Editable Preview Box */}
+                                <div>
+                                    <div className="mb-1.5 flex items-center justify-between">
+                                        <label className="text-xs font-semibold text-foreground">
+                                            Preview Teks WhatsApp (bisa diedit sebelum disalin)
+                                        </label>
+                                        {waDraftText !== waComputedRecap.text && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setWaDraftText(waComputedRecap.text)}
+                                                className="text-[11px] font-medium text-primary hover:underline"
+                                            >
+                                                Reset ke format otomatis
+                                            </button>
+                                        )}
+                                    </div>
+                                    <textarea
+                                        rows={12}
+                                        value={waDraftText}
+                                        onChange={(e) => setWaDraftText(e.target.value)}
+                                        className="w-full rounded-xl border bg-background p-3 font-mono text-xs leading-relaxed text-foreground outline-none focus:border-primary"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/20 px-5 py-3.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setWaModalOpen(false)}
+                                    className="h-9 rounded-lg border bg-card px-4 text-xs font-medium text-foreground hover:bg-muted"
+                                >
+                                    Tutup
+                                </button>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={handleCopyWaText}
+                                        className={cn(
+                                            'inline-flex h-9 items-center gap-1.5 rounded-lg border px-4 text-xs font-semibold transition-colors',
+                                            waCopied
+                                                ? 'border-emerald-400 bg-emerald-100 text-emerald-900'
+                                                : 'border-primary/40 bg-card text-primary hover:bg-accent',
+                                        )}
+                                    >
+                                        {waCopied ? (
+                                            <>
+                                                <Check className="size-3.5 text-emerald-700" />
+                                                <span>Tersalin!</span>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <Copy className="size-3.5" />
+                                                <span>Salin Teks WA</span>
+                                            </>
+                                        )}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleOpenWhatsAppRecap}
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+                                    >
+                                        <Send className="size-3.5" />
+                                        <span>Kirim via WhatsApp</span>
+                                    </button>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 )}

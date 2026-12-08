@@ -1512,4 +1512,40 @@ class AttendanceModuleTest extends TestCase
         $this->assertStringContainsString('Hilma Admin', $csv);
         $this->assertStringContainsString('Syifa Arsitek', $csv);
     }
+
+    public function test_monitoring_returns_exact_overtime_rate_and_amount_for_whatsapp_recap(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $staff = User::factory()->create(['name' => 'Reza Hardi']);
+        Employee::factory()->create([
+            'user_id' => $staff->id,
+            'position' => 'Site Supervisor',
+            'overtime_rate_per_hour' => 30000,
+        ]);
+
+        Overtime::query()->create([
+            'user_id' => $staff->id,
+            'start_at' => Carbon::today()->setTime(18, 0),
+            'end_at' => Carbon::today()->setTime(20, 30),
+            'duration_minutes' => 150,
+            'source' => 'manual',
+            'task_description' => 'Pengawasan pengecoran lantai 2',
+            'status' => 'approved',
+        ]);
+
+        $this->actingAs($superAdmin)
+            ->get(route('attendance.monitoring', [
+                'month' => Carbon::today()->month,
+                'year' => Carbon::today()->year,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Attendance/Monitoring')
+                ->where('monthlyRecap.0.user_id', $staff->id)
+                ->where('monthlyRecap.0.overtime_minutes', 150)
+                ->where('monthlyRecap.0.overtime_hours', 2.5)
+                ->where('monthlyRecap.0.overtime_rate_per_hour', 30000)
+                ->where('monthlyRecap.0.overtime_amount', 75000)
+            );
+    }
 }

@@ -1215,7 +1215,10 @@ class AttendanceController extends Controller
             ->whereYear('start_at', $year)
             ->get();
 
-        $monthlyRecap = $users->map(function (User $u) use ($monthAttendances, $monthOvertimes): array {
+        $officeSetting = OfficeSetting::current();
+        $defaultOvertimeRate = (float) ($officeSetting->overtime_rate_per_hour ?: 25000);
+
+        $monthlyRecap = $users->map(function (User $u) use ($monthAttendances, $monthOvertimes, $defaultOvertimeRate): array {
             $userAtts = $monthAttendances->where('user_id', $u->id);
             $userOts = $monthOvertimes->where('user_id', $u->id);
 
@@ -1227,6 +1230,9 @@ class AttendanceController extends Controller
             $gantiHariDays = $userAtts->where('status', 'ganti_hari')->count();
             $alphaDays = $userAtts->where('status', 'alpha')->count();
             $overtimeMinutes = (int) $userOts->sum('duration_minutes');
+            $overtimeRate = (int) round((float) ($u->employee?->overtime_rate_per_hour ?: $defaultOvertimeRate));
+            $overtimeHoursExact = round($overtimeMinutes / 60, 2);
+            $overtimeAmount = (int) round($overtimeHoursExact * $overtimeRate);
 
             return [
                 'user_id' => $u->id,
@@ -1242,7 +1248,10 @@ class AttendanceController extends Controller
                 'leave_days' => $leaveDays,
                 'ganti_hari_days' => $gantiHariDays,
                 'alpha_days' => $alphaDays,
+                'overtime_minutes' => $overtimeMinutes,
                 'overtime_hours' => round($overtimeMinutes / 60, 1),
+                'overtime_rate_per_hour' => $overtimeRate,
+                'overtime_amount' => $overtimeAmount,
             ];
         });
 
