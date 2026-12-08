@@ -21,6 +21,7 @@ import {
     Save,
     Settings2,
     Trash2,
+    Unlock,
     X,
     ZoomIn,
 } from 'lucide-react';
@@ -126,6 +127,18 @@ export function ProjectBriefTab({
     }));
     const [manualNewFiles, setManualNewFiles] = useState<Record<string, File[]>>({});
     const [savingResponses, setSavingResponses] = useState(false);
+    const [unlockingForm, setUnlockingForm] = useState(false);
+
+    const isFormLocked = brief.status === 'submitted' || Boolean(brief.submitted_at);
+    const hasAnyResponses = Object.values(brief.responses || {}).some((val) => {
+        if (Array.isArray(val)) return val.length > 0;
+        if (val && typeof val === 'object') {
+            return Object.values(val as Record<string, unknown>).some(
+                (v) => v !== null && v !== undefined && String(v).trim() !== ''
+            );
+        }
+        return val !== null && val !== undefined && String(val).trim() !== '';
+    });
 
     const handleSwitchStage = (stageKey: string) => {
         setActiveStageKey(stageKey);
@@ -263,13 +276,34 @@ export function ProjectBriefTab({
 
         const waNumber = formatWaPhone(clientPhone);
         const stageTitle = brief.stage_label || 'Form Data Eksisting & Brief Desain';
-        const text = encodeURIComponent(
-            `Halo Bapak/Ibu ${clientName},\n\nBerikut link *${stageTitle}* untuk proyek *${projectName}* di RIM Projects:\n${brief.public_url}\n\nMohon dapat dilengkapi agar tim arsitek kami bisa segera melanjutkan proses perancangan. Terima kasih!`
-        );
+        const messageText =
+            !isFormLocked && hasAnyResponses
+                ? `Halo Bapak/Ibu ${clientName},\n\nKunci *${stageTitle}* untuk proyek *${projectName}* di RIM Projects sudah kami buka kembali.\n\nJawaban sebelumnya tetap tersimpan — Bapak/Ibu bisa langsung membuka link yang sama untuk melengkapi atau mengubah data:\n${brief.public_url}\n\nTerima kasih!`
+                : `Halo Bapak/Ibu ${clientName},\n\nBerikut link *${stageTitle}* untuk proyek *${projectName}* di RIM Projects:\n${brief.public_url}\n\nMohon dapat dilengkapi agar tim arsitek kami bisa segera melanjutkan proses perancangan. Terima kasih!`;
+        const text = encodeURIComponent(messageText);
         const url = waNumber
             ? `https://wa.me/${waNumber}?text=${text}`
             : `https://wa.me/?text=${text}`;
         window.open(url, '_blank', 'noopener,noreferrer');
+    };
+
+    const handleUnlockForm = () => {
+        if (
+            !confirm(
+                'Buka kunci form ini agar klien bisa mengubah atau melengkapi jawabannya kembali?\n\nSemua jawaban & foto yang sudah diisi klien TIDAK akan hilang, dan klien tetap memakai link yang sama.'
+            )
+        ) {
+            return;
+        }
+        setUnlockingForm(true);
+        router.post(
+            route('projects.brief.unlock', projectId),
+            { stage_key: currentStageKey },
+            {
+                preserveScroll: true,
+                onFinish: () => setUnlockingForm(false),
+            }
+        );
     };
 
     const handleRegenerateToken = () => {
@@ -589,6 +623,18 @@ export function ProjectBriefTab({
 
                     {isOwnerOrLead && (
                         <div className="flex shrink-0 flex-wrap items-center gap-2">
+                            {isFormLocked && (
+                                <button
+                                    type="button"
+                                    disabled={unlockingForm}
+                                    onClick={handleUnlockForm}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50"
+                                    title="Buka kunci agar klien bisa mengisi / melengkapi form ini kembali menggunakan link yang sama"
+                                >
+                                    <Unlock className="size-3.5" />
+                                    <span>{unlockingForm ? 'Membuka...' : 'Buka Kunci Form'}</span>
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 onClick={() =>

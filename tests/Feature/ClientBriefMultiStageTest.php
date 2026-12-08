@@ -97,4 +97,98 @@ class ClientBriefMultiStageTest extends TestCase
         $pdf->assertOk();
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
     }
+
+    public function test_admin_can_unlock_submitted_brief_preserving_responses_and_allowing_client_resubmit(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $regularUser = User::factory()->create();
+
+        $project = Project::query()->create([
+            'name' => 'Rumah Tinggal Pak Budi',
+            'client_name' => 'Pak Budi',
+            'project_type' => 'perencanaan',
+            'building_type' => 'rumah_hunian',
+            'status' => 'planning',
+            'owner_id' => $admin->id,
+        ]);
+
+        $brief = ProjectClientBrief::forProject($project, 'survey');
+        $brief->update([
+            'fields' => [
+                [
+                    'key' => 'catatan_klien',
+                    'section' => 'Umum',
+                    'label' => 'Catatan Kebutuhan',
+                    'type' => 'text',
+                    'required' => true,
+                ],
+                [
+                    'key' => 'catatan_tambahan',
+                    'section' => 'Umum',
+                    'label' => 'Catatan Tambahan',
+                    'type' => 'text',
+                    'required' => false,
+                ],
+            ],
+        ]);
+
+        $originalToken = $brief->token;
+
+        // 1. Client submits initial brief -> form becomes locked
+        $this->post(route('brief.submit', $originalToken), [
+            'answers' => [
+                'catatan_klien' => 'Ingin rumah 2 lantai gaya tropis',
+            ],
+        ])->assertRedirect();
+
+        $brief->refresh();
+        $this->assertSame('submitted', $brief->status);
+        $this->assertNotNull($brief->submitted_at);
+
+        // 2. Trying to submit again while locked is blocked (403)
+        $this->post(route('brief.submit', $originalToken), [
+            'answers' => [
+                'catatan_klien' => 'Coba ubah saat terkunci',
+            ],
+        ])->assertForbidden();
+
+        // 3. Unauthorized user cannot unlock
+        $this->actingAs($regularUser)
+            ->post(route('projects.brief.unlock', $project), ['stage_key' => 'survey'])
+            ->assertForbidden();
+
+        // 4. Admin unlocks form -> same token, existing answers preserved, submitted_at cleared
+        $this->actingAs($admin)
+            ->post(route('projects.brief.unlock', $project), ['stage_key' => 'survey'])
+            ->assertRedirect();
+
+        $brief->refresh();
+        $this->assertSame('sent', $brief->status);
+        $this->assertNull($brief->submitted_at);
+        $this->assertSame($originalToken, $brief->token);
+        $this->assertSame('Ingin rumah 2 lantai gaya tropis', $brief->responses['catatan_klien'] ?? null);
+
+        // 5. Public form shows unlocked state with previous answers prefilled
+        $this->get(route('brief.show', $originalToken))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('ClientBrief/Form')
+                ->where('submittedAt', null)
+                ->where('responses.catatan_klien', 'Ingin rumah 2 lantai gaya tropis')
+            );
+
+        // 6. Client updates & re-submits using the exact same link -> locks again
+        $this->post(route('brief.submit', $originalToken), [
+            'answers' => [
+                'catatan_klien' => 'Ingin rumah 2 lantai gaya tropis modern',
+                'catatan_tambahan' => 'Tambah mushola & taman belakang',
+            ],
+        ])->assertRedirect();
+
+        $brief->refresh();
+        $this->assertSame('submitted', $brief->status);
+        $this->assertNotNull($brief->submitted_at);
+        $this->assertSame('Ingin rumah 2 lantai gaya tropis modern', $brief->responses['catatan_klien'] ?? null);
+        $this->assertSame('Tambah mushola & taman belakang', $brief->responses['catatan_tambahan'] ?? null);
+    }
 }

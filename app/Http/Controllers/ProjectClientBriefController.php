@@ -128,6 +128,35 @@ class ProjectClientBriefController extends Controller
     }
 
     /**
+     * Unlock a submitted brief form so the client can edit or add answers using the same link
+     * without losing any previously submitted responses or uploaded files.
+     */
+    public function unlock(Request $request, Project $project): RedirectResponse
+    {
+        $this->authorizeManage($request, $project);
+
+        $stageKey = $this->resolveStageKey($request);
+        $stageMeta = ClientBriefTemplate::stages()[$stageKey] ?? null;
+        $stageLabel = $stageMeta['short_label'] ?? 'Data Klien';
+
+        $brief = ProjectClientBrief::forProject($project, $stageKey);
+        $brief->update([
+            'status' => 'sent',
+            'submitted_at' => null,
+            'sent_at' => $brief->sent_at ?? now(),
+        ]);
+
+        ActivityLog::record(
+            action: 'project.brief_unlocked',
+            description: "{$request->user()->name} membuka kunci form {$stageLabel} agar klien {$project->client_name} dapat mengisi/mengedit kembali",
+            reference: $project,
+            user: $request->user(),
+        );
+
+        return redirect()->back()->with('success', "Kunci form {$stageLabel} berhasil dibuka. Data sebelumnya tetap tersimpan — klien bisa langsung membuka link yang sama untuk melengkapi atau mengubah jawaban.");
+    }
+
+    /**
      * Regenerate the public link token (/projects/{project}/brief/regenerate).
      */
     public function regenerate(Request $request, Project $project): RedirectResponse

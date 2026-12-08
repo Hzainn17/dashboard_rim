@@ -99,6 +99,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/projects/{project}/brief/reference-image', [ProjectClientBriefController::class, 'uploadReferenceImage'])->name('projects.brief.reference-image');
     Route::post('/projects/{project}/brief/responses', [ProjectClientBriefController::class, 'updateResponses'])->name('projects.brief.responses');
     Route::post('/projects/{project}/brief/send', [ProjectClientBriefController::class, 'markSent'])->name('projects.brief.send');
+    Route::post('/projects/{project}/brief/unlock', [ProjectClientBriefController::class, 'unlock'])->name('projects.brief.unlock');
     Route::post('/projects/{project}/brief/regenerate', [ProjectClientBriefController::class, 'regenerate'])->name('projects.brief.regenerate');
     Route::post('/projects/{project}/brief/apply-template', [ProjectClientBriefController::class, 'applyTemplate'])->name('projects.brief.apply-template');
     Route::get('/projects/{project}/brief/print', [ProjectClientBriefController::class, 'print'])->name('projects.brief.print');
