@@ -254,7 +254,7 @@ class ProjectClientBriefController extends Controller
                 $mode = 'blank';
             }
             $responses = $mode === 'filled' ? $combinedResponses : [];
-            $templateTitle = 'Rangkuman Lengkap Brief Klien (Tahap 1–3)';
+            $templateTitle = 'Rangkuman Lengkap Brief Klien (Tahap 1–2)';
         } else {
             $stageKey = array_key_exists($stageParam, $stagesMeta) ? $stageParam : 'survey';
             $brief = ProjectClientBrief::forProject($project, $stageKey);
@@ -300,7 +300,7 @@ class ProjectClientBriefController extends Controller
 
         if ($request->boolean('download')) {
             $slugName = Str::slug($project->name) ?: 'proyek';
-            $modeLabel = $stageParam === 'all' ? 'lengkap-tahap-1-3' : ($mode === 'blank' ? "blanko-{$stageParam}" : "hasil-{$stageParam}");
+            $modeLabel = $stageParam === 'all' ? 'lengkap-tahap-1-2' : ($mode === 'blank' ? "blanko-{$stageParam}" : "hasil-{$stageParam}");
             $filename = "Formulir-Klien-{$slugName}-{$modeLabel}.pdf";
 
             return Pdf::loadView('projects.brief-pdf', $viewData)

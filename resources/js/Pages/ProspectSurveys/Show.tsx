@@ -372,39 +372,41 @@ export default function ProspectSurveyShow({ survey, flash }: Props) {
                         </Link>
                     </div>
                 ) : (
-                    <div className="flex flex-col gap-3 rounded-2xl border border-primary/25 bg-primary/5 p-5 lg:flex-row lg:items-center lg:justify-between">
-                        <div>
-                            <p className="text-xs font-bold uppercase tracking-wider text-primary">
-                                Kelanjutan Setelah Survey (1 Klik)
-                            </p>
-                            <p className="mt-0.5 text-xs text-muted-foreground">
-                                Kalau klien sudah jelas arahnya setelah survey, langsung teruskan ke Penawaran atau konversi jadi Proyek (data &amp; foto survey ikut terbawa otomatis).
-                            </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <Link
-                                href={survey.quote_prefill_url}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
-                            >
-                                <FileSpreadsheet className="size-3.5" />
-                                Buat Surat Penawaran
-                            </Link>
-                            <button
-                                type="button"
-                                onClick={handleConvertPlanning}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
-                            >
-                                <FolderPlus className="size-3.5" />
-                                Jadikan Proyek Perencanaan
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleConvertField}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-teal-300 bg-teal-50 px-3.5 text-xs font-semibold text-teal-900 hover:bg-teal-100"
-                            >
-                                <HardHat className="size-3.5" />
-                                Jadikan Proyek Lapangan
-                            </button>
+                    <div className="rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/[0.06] via-primary/[0.03] to-card p-5">
+                        <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+                            <div className="min-w-0 max-w-xl">
+                                <p className="text-[11px] font-bold uppercase tracking-wider text-primary">
+                                    Kelanjutan Setelah Survey (1 Klik)
+                                </p>
+                                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                                    Jika calon klien sudah menentukan arahnya setelah survey, langsung teruskan ke Penawaran atau konversi jadi Proyek (seluruh jawaban &amp; foto survey ikut terbawa otomatis).
+                                </p>
+                            </div>
+                            <div className="grid shrink-0 grid-cols-1 gap-2 sm:grid-cols-3">
+                                <Link
+                                    href={survey.quote_prefill_url}
+                                    className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-amber-300 bg-amber-50 px-3.5 text-xs font-semibold text-amber-900 shadow-2xs transition hover:bg-amber-100"
+                                >
+                                    <FileSpreadsheet className="size-3.5 shrink-0" />
+                                    <span>Buat Penawaran</span>
+                                </Link>
+                                <button
+                                    type="button"
+                                    onClick={handleConvertPlanning}
+                                    className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-2xs transition hover:bg-primary/90"
+                                >
+                                    <FolderPlus className="size-3.5 shrink-0" />
+                                    <span>Proyek Perencanaan</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleConvertField}
+                                    className="inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-teal-300 bg-teal-50 px-3.5 text-xs font-semibold text-teal-900 shadow-2xs transition hover:bg-teal-100"
+                                >
+                                    <HardHat className="size-3.5 shrink-0" />
+                                    <span>Proyek Lapangan</span>
+                                </button>
+                            </div>
                         </div>
                     </div>
                 )}

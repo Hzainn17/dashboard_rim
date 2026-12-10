@@ -15,7 +15,7 @@ class ClientBriefTemplate
     }
 
     /**
-     * Progressive client brief stages (DED & RAB use compiled data from stages 1-3).
+     * Progressive client brief stages (Survey feeds Conceptual; DED & RAB use compiled data from stages 1-2).
      *
      * @return array<string, array{key: string, step: int, label: string, short_label: string, description: string}>
      */
@@ -25,23 +25,16 @@ class ClientBriefTemplate
             'survey' => [
                 'key' => 'survey',
                 'step' => 1,
-                'label' => 'Tahap 1 — Form Survey & Data Eksisting',
-                'short_label' => '1. Survey & Eksisting',
-                'description' => 'Data klien, kondisi lahan, arah hadap, estimasi budget, dan foto lokasi eksisting.',
-            ],
-            'conceptual' => [
-                'key' => 'conceptual',
-                'step' => 2,
-                'label' => 'Tahap 2 — Form Brief Konseptual',
-                'short_label' => '2. Tahap Konseptual',
-                'description' => 'Data penghuni/aktivitas, kebutuhan ruang per lantai, prioritas, dan referensi gaya desain.',
+                'label' => 'Tahap 1 — Form Survey & Brief Awal',
+                'short_label' => '1. Survey & Brief Awal',
+                'description' => 'Data klien, lahan, kebutuhan ruang, gaya desain, & foto lokasi untuk acuan Tahap Konseptual.',
             ],
             'development' => [
                 'key' => 'development',
-                'step' => 3,
-                'label' => 'Tahap 3 — Form Brief Pengembangan',
-                'short_label' => '3. Tahap Pengembangan',
-                'description' => 'Preferensi material, warna, detail fasad, sanitair, MEP & furniture sebelum DED & RAB.',
+                'step' => 2,
+                'label' => 'Tahap 2 — Form Brief Pengembangan',
+                'short_label' => '2. Tahap Pengembangan',
+                'description' => 'Preferensi material, warna, detail fasad, plafon, sanitair, MEP & dapur sebelum DED & RAB.',
             ],
         ];
     }
@@ -54,7 +47,6 @@ class ClientBriefTemplate
     public static function forBuildingTypeAndStage(?string $buildingType, string $stageKey = 'survey'): array
     {
         return match ($stageKey) {
-            'conceptual' => self::conceptualFields($buildingType),
             'development' => self::developmentFields($buildingType),
             default => self::forBuildingType($buildingType),
         };
@@ -226,8 +218,6 @@ class ClientBriefTemplate
             ['key' => 'gaya_desain', 'section' => 'Referensi Desain', 'label' => 'Gaya Desain yang Disukai', 'type' => 'multiselect', 'required' => true, 'options' => ['Modern Minimalis', 'Tropis Modern', 'Japandi', 'Skandinavia', 'American Classic', 'Mediterania', 'Industrial', 'Kontemporer']],
             ['key' => 'gaya_desain_lainnya', 'section' => 'Referensi Desain', 'label' => 'Gaya Desain Lainnya', 'type' => 'text', 'required' => false],
             ['key' => 'warna_favorit', 'section' => 'Referensi Desain', 'label' => 'Warna Favorit', 'type' => 'text', 'required' => false],
-            ['key' => 'material_favorit', 'section' => 'Referensi Desain', 'label' => 'Material Favorit', 'type' => 'textarea', 'required' => false],
-            ['key' => 'material_dihindari', 'section' => 'Referensi Desain', 'label' => 'Material yang Tidak Disukai', 'type' => 'textarea', 'required' => false],
             ['key' => 'link_referensi', 'section' => 'Referensi Desain', 'label' => 'Link Referensi (Pinterest / Instagram)', 'type' => 'textarea', 'required' => false],
             ['key' => 'gambar_referensi', 'section' => 'Referensi Desain', 'label' => 'Upload Gambar Referensi Desain', 'type' => 'files', 'required' => false],
 
@@ -299,7 +289,6 @@ class ClientBriefTemplate
             ['key' => 'gaya_desain', 'section' => 'Identitas Brand & Referensi Desain', 'label' => 'Referensi Gaya Desain Komersial', 'type' => 'multiselect', 'required' => true, 'options' => ['Modern Minimalis', 'Industrial', 'Tropis Modern', 'Japandi', 'Skandinavia', 'Mediterania', 'Kontemporer', 'American Classic']],
             ['key' => 'gaya_desain_lainnya', 'section' => 'Identitas Brand & Referensi Desain', 'label' => 'Gaya Desain Lainnya', 'type' => 'text', 'required' => false],
             ['key' => 'warna_favorit', 'section' => 'Identitas Brand & Referensi Desain', 'label' => 'Warna Favorit', 'type' => 'text', 'required' => false],
-            ['key' => 'material_dihindari', 'section' => 'Identitas Brand & Referensi Desain', 'label' => 'Material yang Tidak Disukai', 'type' => 'textarea', 'required' => false],
             ['key' => 'link_referensi', 'section' => 'Identitas Brand & Referensi Desain', 'label' => 'Link Referensi', 'type' => 'textarea', 'required' => false],
             ['key' => 'gambar_referensi', 'section' => 'Identitas Brand & Referensi Desain', 'label' => 'Upload Gambar Referensi Desain', 'type' => 'files', 'required' => false],
 
@@ -369,8 +358,6 @@ class ClientBriefTemplate
             ['key' => 'gaya_konsep', 'section' => 'Referensi Desain', 'label' => 'Gaya Konsep Interior yang Disukai', 'type' => 'multiselect', 'required' => true, 'options' => ['Japandi', 'Modern Minimalis', 'Skandinavia', 'Industrial', 'Tropis Modern', 'American Classic', 'Mediterania', 'Kontemporer']],
             ['key' => 'gaya_konsep_lainnya', 'section' => 'Referensi Desain', 'label' => 'Gaya Konsep Lainnya (Opsional)', 'type' => 'text', 'required' => false],
             ['key' => 'warna_favorit', 'section' => 'Referensi Desain', 'label' => 'Warna Favorit', 'type' => 'text', 'required' => false],
-            ['key' => 'material_favorit', 'section' => 'Referensi Desain', 'label' => 'Material Favorit', 'type' => 'textarea', 'required' => false],
-            ['key' => 'material_dihindari', 'section' => 'Referensi Desain', 'label' => 'Material yang Dihindari', 'type' => 'textarea', 'required' => false],
             ['key' => 'gambar_referensi', 'section' => 'Referensi Desain', 'label' => 'Upload Gambar Referensi Desain Interior', 'type' => 'files', 'required' => false],
 
             // Budget, Timeline & Harapan

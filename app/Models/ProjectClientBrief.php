@@ -27,7 +27,7 @@ class ProjectClientBrief extends Model
     }
 
     /**
-     * Get or create the brief form for a project & stage (survey, conceptual, development),
+     * Get or create the brief form for a project & stage (survey, development),
      * seeded with the official template matching the project's building type.
      */
     public static function forProject(Project $project, string $stageKey = 'survey'): self

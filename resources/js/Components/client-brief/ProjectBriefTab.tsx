@@ -44,7 +44,7 @@ import { cn } from '@/lib/utils';
 import { prepareWebImage } from '@/lib/image-upload';
 
 export interface ProjectBriefData {
-    stage_key?: 'survey' | 'conceptual' | 'development' | string;
+    stage_key?: 'survey' | 'development' | string;
     stage_label?: string;
     stage_short_label?: string;
     stage_description?: string;
@@ -507,7 +507,7 @@ export function ProjectBriefTab({
 
     return (
         <div className="flex flex-col gap-5">
-            {/* Multi-Stage Stepper Bar (Survey -> Konseptual -> Pengembangan; DED & RAB use compiled summary) */}
+            {/* Multi-Stage Stepper Bar (Survey & Brief Awal -> Pengembangan; DED & RAB use compiled summary) */}
             {stageList.length > 1 && (
                 <div className="rounded-2xl border bg-card p-4 shadow-2xs">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -516,7 +516,7 @@ export function ProjectBriefTab({
                                 Formulir Klien per Tahapan Perencanaan
                             </p>
                             <p className="text-[11px] text-muted-foreground">
-                                Setiap tahap memiliki link &amp; pertanyaan yang dapat disesuaikan. Tahap <strong>DED &amp; RAB</strong> memakai rangkuman dari Form 1–3.
+                                Data <strong>Tahap 1 (Survey)</strong> dipakai langsung untuk tahap Konseptual, sedangkan <strong>DED &amp; RAB</strong> memakai rangkuman Form 1–2.
                             </p>
                         </div>
                         {brief.print_all_url && (
@@ -525,11 +525,11 @@ export function ProjectBriefTab({
                                 className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3 py-1.5 text-[11px] font-semibold text-foreground hover:bg-muted"
                             >
                                 <Printer className="size-3.5 text-primary" />
-                                Download Rangkuman Lengkap (Tahap 1–3)
+                                Download Rangkuman Lengkap (Tahap 1–2)
                             </a>
                         )}
                     </div>
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                         {stageList.map((st) => {
                             const sKey = st.stage_key || 'survey';
                             const isActive = sKey === currentStageKey;
