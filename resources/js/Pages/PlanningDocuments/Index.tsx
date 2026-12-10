@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     ArrowUpRight,
@@ -320,6 +320,27 @@ export default function PlanningDocumentsIndex({
         });
         setFormModalOpen(true);
     };
+
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('create') === '1') {
+            const cName = params.get('client_name') || '';
+            const cPhone = params.get('client_phone') || '';
+            const pTitle = params.get('project_title') || '';
+            setEditingQuote(null);
+            form.clearErrors();
+            form.setData((prev) => ({
+                ...prev,
+                document_kind: 'main',
+                client_name: cName,
+                client_phone: cPhone,
+                project_title: pTitle,
+            }));
+            setFormModalOpen(true);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     const openAddendumModal = (parent: QuoteRecord) => {
         setEditingQuote(null);

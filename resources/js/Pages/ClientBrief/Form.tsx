@@ -35,6 +35,7 @@ import { cn } from '@/lib/utils';
 
 interface Props {
     token: string;
+    submitUrl?: string;
     project: {
         name: string;
         client_name: string;
@@ -73,6 +74,7 @@ function isFieldAnswered(
 
 export default function ClientBriefForm({
     token,
+    submitUrl,
     project,
     studioInfo,
     fields,
@@ -242,7 +244,7 @@ export default function ClientBriefForm({
             }
         });
 
-        router.post(route('brief.submit', token), formData, {
+        router.post(submitUrl || route('brief.submit', token), formData, {
             forceFormData: true,
             preserveScroll: true,
             onSuccess: () => {

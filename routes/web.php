@@ -13,6 +13,7 @@ use App\Http\Controllers\PlanningDocumentController;
 use App\Http\Controllers\ProjectClientBriefController;
 use App\Http\Controllers\ProjectClientEvaluationController;
 use App\Http\Controllers\ProjectController;
+use App\Http\Controllers\ProspectSurveyController;
 use App\Http\Controllers\StudioSettingController;
 use Illuminate\Support\Facades\Route;
 
@@ -38,6 +39,17 @@ Route::get('/feedback/{token}', [ProjectClientEvaluationController::class, 'show
 Route::post('/feedback/{token}', [ProjectClientEvaluationController::class, 'submit'])
     ->middleware('throttle:10,1')
     ->name('feedback.submit');
+
+// Public pre-deal prospect survey form (shared via WhatsApp before project creation)
+Route::get('/survey-prospek/{token}', [ProspectSurveyController::class, 'showPublic'])
+    ->middleware('throttle:brief-view')
+    ->name('prospect-surveys.public.show');
+Route::post('/survey-prospek/{token}', [ProspectSurveyController::class, 'submitPublic'])
+    ->middleware('throttle:10,1')
+    ->name('prospect-surveys.public.submit');
+Route::get('/survey-prospek/{token}/files/{filename}', [ProspectSurveyController::class, 'servePublicFile'])
+    ->middleware('throttle:brief-file')
+    ->name('prospect-surveys.public.file');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
@@ -66,6 +78,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Planning Commercial Documents (Surat Penawaran, Invoice, Kwitansi — Admin Perencanaan)
     Route::get('/planning-documents', [PlanningDocumentController::class, 'index'])->name('planning-documents.index');
+
+    // Pre-Deal Prospect Surveys (Super Admin & Admin Project only)
+    Route::get('/prospect-surveys', [ProspectSurveyController::class, 'index'])->name('prospect-surveys.index');
+    Route::post('/prospect-surveys', [ProspectSurveyController::class, 'store'])->name('prospect-surveys.store');
+    Route::get('/prospect-surveys/{survey}', [ProspectSurveyController::class, 'show'])->name('prospect-surveys.show');
+    Route::put('/prospect-surveys/{survey}', [ProspectSurveyController::class, 'update'])->name('prospect-surveys.update');
+    Route::post('/prospect-surveys/{survey}/send', [ProspectSurveyController::class, 'markSent'])->name('prospect-surveys.send');
+    Route::post('/prospect-surveys/{survey}/unlock', [ProspectSurveyController::class, 'unlock'])->name('prospect-surveys.unlock');
+    Route::post('/prospect-surveys/{survey}/regenerate', [ProspectSurveyController::class, 'regenerate'])->name('prospect-surveys.regenerate');
+    Route::post('/prospect-surveys/{survey}/apply-template', [ProspectSurveyController::class, 'applyTemplate'])->name('prospect-surveys.apply-template');
+    Route::post('/prospect-surveys/{survey}/responses', [ProspectSurveyController::class, 'updateResponses'])->name('prospect-surveys.responses');
+    Route::get('/prospect-surveys/{survey}/print', [ProspectSurveyController::class, 'print'])->name('prospect-surveys.print');
+    Route::post('/prospect-surveys/{survey}/convert-planning', [ProspectSurveyController::class, 'convertToPlanning'])->name('prospect-surveys.convert-planning');
+    Route::post('/prospect-surveys/{survey}/convert-field', [ProspectSurveyController::class, 'convertToField'])->name('prospect-surveys.convert-field');
+    Route::delete('/prospect-surveys/{survey}', [ProspectSurveyController::class, 'destroy'])->name('prospect-surveys.destroy');
     Route::post('/planning-documents', [PlanningDocumentController::class, 'store'])->name('planning-documents.store');
     Route::put('/planning-documents/{quote}', [PlanningDocumentController::class, 'update'])->name('planning-documents.update');
     Route::patch('/planning-documents/{quote}/payments', [PlanningDocumentController::class, 'updatePayments'])->name('planning-documents.payments');

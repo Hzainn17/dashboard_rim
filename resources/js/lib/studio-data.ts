@@ -2,6 +2,7 @@ import {
     Banknote,
     CalendarDays,
     ClipboardCheck,
+    ClipboardList,
     FileSpreadsheet,
     FolderKanban,
     HardHat,
@@ -49,9 +50,10 @@ export const superAdminNavGroups: NavGroup[] = [
     {
         title: 'Proyek & Klien',
         items: [
+            { id: 'prospect-surveys', label: 'Survey Prospek', icon: ClipboardList },
+            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
             { id: 'projects', label: 'Proyek Perencanaan', icon: FolderKanban },
             { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
-            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
             { id: 'evaluations', label: 'Evaluasi Klien', icon: Star },
         ],
     },
@@ -92,9 +94,10 @@ export const regularAdminNavGroups: NavGroup[] = [
     {
         title: 'Proyek & Klien',
         items: [
+            { id: 'prospect-surveys', label: 'Survey Prospek', icon: ClipboardList },
+            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
             { id: 'projects', label: 'Proyek Perencanaan', icon: FolderKanban },
             { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
-            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
         ],
     },
     {
@@ -118,9 +121,10 @@ export const karyawanNavGroups: NavGroup[] = [
     {
         title: 'Proyek',
         items: [
+            { id: 'prospect-surveys', label: 'Survey Prospek', icon: ClipboardList },
+            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
             { id: 'projects', label: 'Proyek Perencanaan', icon: FolderKanban },
             { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
-            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
         ],
     },
     {

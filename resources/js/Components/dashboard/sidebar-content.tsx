@@ -54,7 +54,10 @@ export function SidebarContent({ role, active, onNavigate }: SidebarContentProps
               .map((group) => ({
                   ...group,
                   items: group.items.filter((item) => {
-                      if (item.id === 'planning-documents' && !canManagePlanningDocs) {
+                      if (
+                          (item.id === 'planning-documents' || item.id === 'prospect-surveys') &&
+                          !canManagePlanningDocs
+                      ) {
                           return false;
                       }
                       if (
