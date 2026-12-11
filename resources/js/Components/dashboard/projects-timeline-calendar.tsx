@@ -1,7 +1,16 @@
 import * as React from 'react';
 import { useMemo, useState } from 'react';
 import { Link } from '@inertiajs/react';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
+import {
+    AlertTriangle,
+    ArrowUpRight,
+    CalendarDays,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    ChevronUp,
+    List,
+} from 'lucide-react';
 import { getIndonesianHoliday, type IndonesianHoliday } from '@/lib/indonesian-holidays';
 import { cn } from '@/lib/utils';
 
@@ -39,18 +48,16 @@ interface CellState {
     note: string;
 }
 
-const cellStyles: Record<CellKind, string> = {
-    deadline: 'bg-rose-500 text-white font-bold',
-    deadline_internal: 'bg-amber-400 text-amber-950 font-bold',
-    working: 'bg-emerald-200/85 text-emerald-950',
-    owner_ball: 'bg-sky-200/90 text-sky-950',
-    review: 'bg-purple-200/90 text-purple-950',
-};
-
 const addDaysIso = (iso: string, days: number): string => {
     const d = new Date(iso + 'T00:00:00Z');
     d.setUTCDate(d.getUTCDate() + days);
     return d.toISOString().split('T')[0];
+};
+
+const diffDaysIso = (fromIso: string, toIso: string): number => {
+    const a = new Date(fromIso + 'T00:00:00Z').getTime();
+    const b = new Date(toIso + 'T00:00:00Z').getTime();
+    return Math.round((b - a) / (1000 * 60 * 60 * 24));
 };
 
 const eachDate = (startIso: string, endIso: string, cb: (iso: string) => void) => {
@@ -81,21 +88,22 @@ const shortenStage = (name?: string): string => {
 };
 
 const stageBadgeClass = (name?: string, status?: string): string => {
-    if (status === 'final_review') return 'bg-violet-600 text-white';
-    if (status === 'done') return 'bg-blue-600 text-white';
-    if (status === 'review') return 'bg-purple-600 text-white';
-    if (!name) return 'bg-slate-600 text-white';
+    if (status === 'final_review') return 'bg-violet-100 text-violet-800 border-violet-200';
+    if (status === 'done') return 'bg-blue-100 text-blue-800 border-blue-200';
+    if (status === 'review') return 'bg-purple-100 text-purple-800 border-purple-200';
+    if (!name) return 'bg-slate-100 text-slate-700 border-slate-200';
     const lower = name.toLowerCase();
-    if (lower.includes('konseptual')) return 'bg-emerald-600 text-white';
-    if (lower.includes('pengembangan')) return 'bg-sky-600 text-white';
-    if (lower.includes('ded')) return 'bg-indigo-600 text-white';
-    if (lower.includes('rab')) return 'bg-amber-600 text-white';
-    return 'bg-teal-700 text-white';
+    if (lower.includes('konseptual')) return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+    if (lower.includes('pengembangan')) return 'bg-sky-50 text-sky-800 border-sky-200';
+    if (lower.includes('ded')) return 'bg-indigo-50 text-indigo-800 border-indigo-200';
+    if (lower.includes('rab')) return 'bg-amber-50 text-amber-800 border-amber-200';
+    return 'bg-teal-50 text-teal-800 border-teal-200';
 };
 
 export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProject[] }) {
     const todayIso = toLocalIso(new Date());
-    const [startDateIso, setStartDateIso] = useState<string>(() => addDaysIso(todayIso, -3));
+    const [startDateIso, setStartDateIso] = useState<string>(() => addDaysIso(todayIso, -2));
+    const [viewMode, setViewMode] = useState<'timeline' | 'agenda'>('timeline');
     const [picFilter, setPicFilter] = useState<string>('all');
     const [projectFilter, setProjectFilter] = useState<string>('all');
     const [stageFilter, setStageFilter] = useState<string>('all');
@@ -104,10 +112,11 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
     const [selectedCell, setSelectedCell] = useState<{
         project: TimelineProject;
         iso: string;
+        stageName: string;
         note: string;
     } | null>(null);
 
-    const DAYS_COUNT = 26;
+    const DAYS_COUNT = 24;
 
     const dateColumns = useMemo(() => {
         const dayNames = ['Mg', 'Sn', 'Sl', 'Rb', 'Km', 'Jm', 'Sb'];
@@ -118,6 +127,7 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
             monthShort: string;
             monthYearLabel: string;
             isToday: boolean;
+            isPast: boolean;
             isWeekend: boolean;
             holiday: IndonesianHoliday | null;
         }> = [];
@@ -136,6 +146,7 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                     timeZone: 'UTC',
                 }),
                 isToday: iso === todayIso,
+                isPast: iso < todayIso,
                 isWeekend: dow === 0 || dow === 6,
                 holiday: getIndonesianHoliday(iso),
             });
@@ -253,7 +264,7 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                             setCell(iso, {
                                 kind: 'owner_ball',
                                 stageName: stage.name,
-                                note: `Bola di Owner (Review): ${stage.name}`,
+                                note: `Menunggu Respon Klien: ${stage.name}`,
                             });
                         }
                     });
@@ -277,12 +288,101 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
         return result;
     }, [filteredProjects]);
 
+    // Count holiday collisions on deadlines across visible range
+    const holidayCollisionCount = useMemo(() => {
+        let count = 0;
+        filteredProjects.forEach((p) => {
+            const map = projectCellMaps[p.id] || {};
+            dateColumns.forEach((col) => {
+                if (!col.holiday) return;
+                const cell = map[col.iso];
+                if (cell && (cell.kind === 'deadline' || cell.kind === 'deadline_internal')) {
+                    count++;
+                }
+            });
+        });
+        return count;
+    }, [filteredProjects, projectCellMaps, dateColumns]);
+
+    // Build Agenda List (for Ringkas mode) — upcoming & overdue milestones sorted nearest-first
+    const agendaRows = useMemo(() => {
+        const items: Array<{
+            project: TimelineProject;
+            iso: string;
+            kind: 'deadline' | 'deadline_internal';
+            stageName: string;
+            label: string;
+            daysDiff: number;
+            holiday: IndonesianHoliday | null;
+        }> = [];
+
+        filteredProjects.forEach((project) => {
+            const candidates: Array<{
+                iso: string;
+                kind: 'deadline' | 'deadline_internal';
+                stageName: string;
+                label: string;
+            }> = [];
+
+            project.stages.forEach((st) => {
+                if (st.status === 'completed') return;
+                if (st.update_design_date) {
+                    candidates.push({
+                        iso: st.update_design_date,
+                        kind: 'deadline',
+                        stageName: st.name,
+                        label: `Deadline Desain (${st.name})`,
+                    });
+                }
+                if (st.client_response_date) {
+                    candidates.push({
+                        iso: st.client_response_date,
+                        kind: 'deadline_internal',
+                        stageName: st.name,
+                        label: `Batas Respon Klien (${st.name})`,
+                    });
+                }
+            });
+
+            if (candidates.length === 0 && project.due_date) {
+                candidates.push({
+                    iso: project.due_date,
+                    kind: 'deadline',
+                    stageName: 'Serah Terima',
+                    label: 'Deadline Serah Terima Proyek',
+                });
+            }
+
+            candidates.sort((a, b) => a.iso.localeCompare(b.iso));
+            const nextOne = candidates.find((c) => c.iso >= todayIso) ?? candidates[0];
+
+            if (nextOne) {
+                items.push({
+                    project,
+                    ...nextOne,
+                    daysDiff: diffDaysIso(todayIso, nextOne.iso),
+                    holiday: getIndonesianHoliday(nextOne.iso),
+                });
+            }
+        });
+
+        return items.sort((a, b) => a.iso.localeCompare(b.iso));
+    }, [filteredProjects, todayIso]);
+
     const lastVisibleIso = dateColumns[dateColumns.length - 1]?.iso ?? '';
     const formatShortDate = (iso: string) =>
         new Date(iso + 'T00:00:00Z').toLocaleDateString('id-ID', {
             day: 'numeric',
             month: 'short',
             year: iso.slice(0, 4) !== todayIso.slice(0, 4) ? 'numeric' : undefined,
+            timeZone: 'UTC',
+        });
+
+    const formatFullShortDate = (iso: string) =>
+        new Date(iso + 'T00:00:00Z').toLocaleDateString('id-ID', {
+            weekday: 'short',
+            day: 'numeric',
+            month: 'short',
             timeZone: 'UTC',
         });
 
@@ -293,24 +393,26 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
     return (
         <section
             aria-label="Timeline proyek perencanaan"
-            className="flex flex-col gap-3 rounded-xl border bg-card p-4"
+            className="flex flex-col gap-3 rounded-2xl border bg-card p-4 shadow-2xs"
         >
             {/* Header Bar */}
             <div className="flex flex-col gap-2.5">
-                {/* Row 1: Title & Date Navigation */}
+                {/* Row 1: Title, View Toggle & Date Navigation */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <button
                         type="button"
                         onClick={() => setIsCollapsed((prev) => !prev)}
                         className="flex items-center gap-2.5 text-left transition-opacity hover:opacity-85"
                     >
-                        <CalendarDays className="size-4 shrink-0 text-[#46797b]" aria-hidden="true" />
+                        <span className="flex size-8 items-center justify-center rounded-lg bg-[#46797b]/10 text-[#46797b]">
+                            <CalendarDays className="size-4 shrink-0" aria-hidden="true" />
+                        </span>
                         <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                                <h2 className="text-sm font-bold uppercase tracking-wide text-foreground">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h2 className="text-sm font-bold tracking-tight text-foreground">
                                     Timeline Proyek Perencanaan
                                 </h2>
-                                <span className="inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                                <span className="inline-flex items-center gap-0.5 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
                                     {isCollapsed ? (
                                         <>
                                             Buka <ChevronDown className="size-3" />
@@ -321,40 +423,80 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                                         </>
                                     )}
                                 </span>
+                                {!isCollapsed && holidayCollisionCount > 0 && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200">
+                                        <AlertTriangle className="size-3" />
+                                        {holidayCollisionCount} jadwal kena libur
+                                    </span>
+                                )}
                             </div>
                             <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                Rentang {rangeLabel} · {filteredProjects.length}{' '}
+                                {viewMode === 'timeline' ? `Rentang ${rangeLabel} · ` : ''}
+                                {filteredProjects.length}{' '}
                                 {showClosed ? 'proyek ditampilkan' : 'proyek aktif'} · urut deadline terdekat
-                                {isCollapsed ? ' · Klik judul untuk menampilkan matriks jadwal' : ''}
                             </p>
                         </div>
                     </button>
 
                     {!isCollapsed && (
-                        <div className="inline-flex shrink-0 items-center rounded-lg border bg-background">
-                            <button
-                                type="button"
-                                onClick={() => setStartDateIso((d) => addDaysIso(d, -7))}
-                                className="rounded-l-lg p-1.5 hover:bg-muted"
-                                title="Mundur 1 minggu"
-                            >
-                                <ChevronLeft className="size-3.5" />
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setStartDateIso(addDaysIso(todayIso, -3))}
-                                className="border-x px-3 py-1 text-[11px] font-semibold hover:bg-muted"
-                            >
-                                Hari Ini
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setStartDateIso((d) => addDaysIso(d, 7))}
-                                className="rounded-r-lg p-1.5 hover:bg-muted"
-                                title="Maju 1 minggu"
-                            >
-                                <ChevronRight className="size-3.5" />
-                            </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {/* View Switcher: Timeline vs Ringkas */}
+                            <div className="inline-flex items-center rounded-lg border bg-muted/40 p-0.5 text-[11px]">
+                                <button
+                                    type="button"
+                                    onClick={() => setViewMode('timeline')}
+                                    className={cn(
+                                        'inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition-colors',
+                                        viewMode === 'timeline'
+                                            ? 'bg-card text-foreground shadow-2xs'
+                                            : 'text-muted-foreground hover:text-foreground',
+                                    )}
+                                >
+                                    <CalendarDays className="size-3" />
+                                    Timeline
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setViewMode('agenda')}
+                                    className={cn(
+                                        'inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition-colors',
+                                        viewMode === 'agenda'
+                                            ? 'bg-card text-foreground shadow-2xs'
+                                            : 'text-muted-foreground hover:text-foreground',
+                                    )}
+                                >
+                                    <List className="size-3" />
+                                    Ringkas ({agendaRows.length})
+                                </button>
+                            </div>
+
+                            {viewMode === 'timeline' && (
+                                <div className="inline-flex shrink-0 items-center rounded-lg border bg-background">
+                                    <button
+                                        type="button"
+                                        onClick={() => setStartDateIso((d) => addDaysIso(d, -7))}
+                                        className="rounded-l-lg p-1.5 hover:bg-muted"
+                                        title="Mundur 1 minggu"
+                                    >
+                                        <ChevronLeft className="size-3.5" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setStartDateIso(addDaysIso(todayIso, -2))}
+                                        className="border-x px-3 py-1 text-[11px] font-semibold hover:bg-muted"
+                                    >
+                                        Hari Ini
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setStartDateIso((d) => addDaysIso(d, 7))}
+                                        className="rounded-r-lg p-1.5 hover:bg-muted"
+                                        title="Maju 1 minggu"
+                                    >
+                                        <ChevronRight className="size-3.5" />
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>
@@ -431,309 +573,448 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                 )}
             </div>
 
-            {!isCollapsed && (
-                <>
-                    {/* Matrix Table (bounded vertical & horizontal scroll with isolated sticky headers) */}
-                    <div className="relative isolate z-0 max-h-[260px] overflow-auto rounded-lg border border-border">
-                        <table className="w-full border-collapse text-[11px]">
-                            <thead className="sticky top-0 z-20 bg-card shadow-2xs">
-                                {/* Row 1: Sticky Left Headers + Month/Year Groups */}
-                                <tr className="border-b bg-muted text-foreground">
-                                    <th
-                                        rowSpan={2}
-                                        className="sticky left-0 z-30 w-8 border-r bg-muted px-2 py-1.5 text-center font-bold align-middle"
-                                    >
-                                        NO
-                                    </th>
-                                    <th
-                                        rowSpan={2}
-                                        className="sticky left-8 z-30 min-w-[165px] border-r bg-muted px-2.5 py-1.5 text-left font-bold align-middle"
-                                    >
-                                        NAMA PROYEK
-                                    </th>
-                                    <th
-                                        rowSpan={2}
-                                        className="border-r bg-muted px-2 py-1.5 text-left font-bold whitespace-nowrap align-middle"
-                                    >
-                                        PIC
-                                    </th>
-                                    <th
-                                        rowSpan={2}
-                                        className="border-r bg-muted px-2 py-1.5 text-center font-bold whitespace-nowrap align-middle"
-                                    >
-                                        STATUS
-                                    </th>
-                                    {monthGroups.map((grp, idx) => (
-                                        <th
-                                            key={`${grp.label}-${idx}`}
-                                            colSpan={grp.count}
-                                            className="border-r bg-[#e8f0f0] px-2 py-1 text-center text-[10.5px] font-bold uppercase tracking-wider text-[#46797b] last:border-r-0"
-                                        >
-                                            {grp.label}
-                                        </th>
-                                    ))}
-                                </tr>
+            {!isCollapsed &&
+                (viewMode === 'agenda' ? (
+                    /* Mode Ringkas: Daftar Deadline Terdekat (Clean & Super Scannable) */
+                    <div className="divide-y rounded-xl border bg-background/40">
+                        {agendaRows.length === 0 ? (
+                            <div className="px-4 py-8 text-center text-xs text-muted-foreground">
+                                Belum ada jadwal deadline aktif pada proyek yang dipilih.
+                            </div>
+                        ) : (
+                            agendaRows.map((row) => {
+                                const countdownLabel =
+                                    row.daysDiff < 0
+                                        ? `Lewat ${Math.abs(row.daysDiff)} hr`
+                                        : row.daysDiff === 0
+                                          ? 'Hari Ini!'
+                                          : row.daysDiff === 1
+                                            ? 'Besok'
+                                            : `${row.daysDiff} hr lagi`;
 
-                                {/* Row 2: Day Number & Day Name */}
-                                <tr className="border-b bg-muted text-foreground">
-                                    {dateColumns.map((col) => (
-                                        <th
-                                            key={col.iso}
-                                            className={cn(
-                                                'min-w-[28px] border-r px-0.5 py-1 text-center font-bold tabular-nums last:border-r-0',
-                                                col.isToday
-                                                    ? 'bg-emerald-500 text-white'
-                                                    : col.holiday?.kind === 'national'
-                                                    ? 'bg-rose-100 text-rose-800'
-                                                    : col.holiday?.kind === 'cuti_bersama'
-                                                    ? 'bg-amber-100 text-amber-900'
-                                                    : col.isWeekend
-                                                    ? 'bg-zinc-300 text-zinc-700'
-                                                    : 'bg-muted text-foreground',
-                                            )}
-                                            title={
-                                                col.holiday
-                                                    ? `${col.iso} — ${col.holiday.kind === 'national' ? 'Libur Nasional' : 'Cuti Bersama'}: ${col.holiday.name}`
-                                                    : col.iso
-                                            }
-                                        >
-                                            <div className="leading-none">{col.dayNum}</div>
+                                const countdownCls =
+                                    row.daysDiff < 0
+                                        ? 'bg-rose-100 text-rose-800'
+                                        : row.daysDiff <= 2
+                                          ? 'bg-amber-100 text-amber-900'
+                                          : 'bg-muted text-muted-foreground';
+
+                                return (
+                                    <Link
+                                        key={`${row.project.id}-${row.iso}`}
+                                        href={route('projects.show', row.project.id)}
+                                        className="flex flex-col gap-2 px-4 py-3 transition hover:bg-muted/35 sm:flex-row sm:items-center sm:justify-between"
+                                    >
+                                        <div className="flex min-w-0 items-center gap-3">
                                             <div
                                                 className={cn(
-                                                    'mt-0.5 text-[8.5px] font-semibold leading-none',
-                                                    col.isToday
-                                                        ? 'text-emerald-50'
-                                                        : col.holiday?.kind === 'national'
-                                                        ? 'text-rose-700'
-                                                        : col.holiday?.kind === 'cuti_bersama'
-                                                        ? 'text-amber-800'
-                                                        : 'text-muted-foreground',
+                                                    'flex w-16 shrink-0 flex-col items-center justify-center rounded-lg border py-1 text-center',
+                                                    row.holiday
+                                                        ? 'border-rose-300 bg-rose-50 text-rose-800'
+                                                        : row.kind === 'deadline'
+                                                          ? 'border-rose-200 bg-rose-50/70 text-rose-700'
+                                                          : 'border-amber-200 bg-amber-50/70 text-amber-800',
                                                 )}
                                             >
-                                                {col.holiday ? 'LBR' : col.dayName}
+                                                <span className="font-mono text-[11px] font-bold leading-tight">
+                                                    {formatFullShortDate(row.iso)}
+                                                </span>
+                                                <span className="text-[9px] font-bold uppercase opacity-80">
+                                                    {row.kind === 'deadline' ? 'DL Desain' : 'Respon'}
+                                                </span>
                                             </div>
-                                        </th>
-                                    ))}
-                                </tr>
-                            </thead>
+                                            <div className="min-w-0">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <span className="truncate text-xs font-bold text-foreground">
+                                                        {row.project.name}
+                                                    </span>
+                                                    <span
+                                                        className={cn(
+                                                            'rounded border px-1.5 py-px text-[9.5px] font-semibold',
+                                                            stageBadgeClass(
+                                                                row.project.active_stage,
+                                                                row.project.status,
+                                                            ),
+                                                        )}
+                                                    >
+                                                        {shortenStage(row.project.active_stage)}
+                                                    </span>
+                                                </div>
+                                                <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                                                    {row.label} · PIC: <strong>{row.project.pic || '-'}</strong>
+                                                </p>
+                                                {row.holiday && (
+                                                    <p className="mt-1 inline-flex items-center gap-1 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-800">
+                                                        <AlertTriangle className="size-3" />
+                                                        Bertepatan dengan{' '}
+                                                        {row.holiday.kind === 'national'
+                                                            ? 'Libur Nasional'
+                                                            : 'Cuti Bersama'}
+                                                        : {row.holiday.name}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        </div>
 
-                            <tbody className="divide-y">
-                                {filteredProjects.length === 0 ? (
-                                    <tr>
-                                        <td
-                                            colSpan={4 + dateColumns.length}
-                                            className="px-4 py-6 text-center text-xs text-muted-foreground"
-                                        >
-                                            Belum ada proyek yang sesuai filter.
-                                        </td>
-                                    </tr>
-                                ) : (
-                                    filteredProjects.map((project, idx) => {
-                                const cellMap = projectCellMaps[project.id] || {};
-                                return (
-                                    <tr key={project.id} className="group hover:bg-muted/20">
-                                        <td className="sticky left-0 z-10 border-r bg-card px-2 py-1.5 text-center font-medium text-muted-foreground tabular-nums">
-                                            {idx + 1}
-                                        </td>
-                                        <td className="sticky left-8 z-10 border-r bg-card px-2.5 py-1.5">
-                                            <Link
-                                                href={route('projects.show', project.id)}
-                                                className="block max-w-[165px] truncate font-semibold text-foreground hover:text-[#46797b] hover:underline"
-                                                title={`${project.name} (${project.client_name})`}
-                                            >
-                                                {project.name}
-                                            </Link>
-                                            <span className="block max-w-[165px] truncate text-[9.5px] text-muted-foreground">
-                                                {project.client_name}
-                                            </span>
-                                            {project.status !== 'final_review' &&
-                                                project.status !== 'done' &&
-                                                (!project.next_deadline ? (
-                                                    <span className="mt-0.5 block text-[9px] text-muted-foreground/80">
-                                                        Belum ada jadwal
-                                                    </span>
-                                                ) : project.next_deadline < todayIso ? (
-                                                    <span className="mt-0.5 block text-[9px] text-amber-700">
-                                                        Jadwal lama · {formatShortDate(project.next_deadline)}
-                                                    </span>
-                                                ) : project.next_deadline > lastVisibleIso ? (
-                                                    <span className="mt-0.5 block text-[9px] text-[#46797b]">
-                                                        Jadwal: {formatShortDate(project.next_deadline)}
-                                                    </span>
-                                                ) : null)}
-                                        </td>
-                                        <td className="border-r px-2 py-1.5 text-muted-foreground whitespace-nowrap font-medium">
-                                            {project.pic || '-'}
-                                        </td>
-                                        <td className="border-r px-1.5 py-1 text-center whitespace-nowrap">
+                                        <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
                                             <span
                                                 className={cn(
-                                                    'inline-block rounded px-1.5 py-0.5 text-[10px] font-bold leading-none',
-                                                    stageBadgeClass(project.active_stage, project.status)
+                                                    'rounded-full px-2.5 py-0.5 text-[10.5px] font-bold tabular-nums',
+                                                    countdownCls,
                                                 )}
-                                                title={project.active_stage}
                                             >
-                                                {shortenStage(project.active_stage)}
+                                                {countdownLabel}
                                             </span>
-                                        </td>
-
-                                        {dateColumns.map((col) => {
-                                            const cell = cellMap[col.iso];
-                                            const isSelectedCell =
-                                                selectedCell?.project.id === project.id &&
-                                                selectedCell?.iso === col.iso;
-
-                                            return (
-                                                <td
-                                                    key={col.iso}
-                                                    title={
-                                                        cell
-                                                            ? `${project.name} — ${cell.note}${col.holiday ? ` (⚠️ ${col.holiday.kind === 'national' ? 'Libur Nasional' : 'Cuti Bersama'}: ${col.holiday.name})` : ''}`
-                                                            : col.holiday
-                                                            ? `${col.holiday.kind === 'national' ? 'Libur Nasional' : 'Cuti Bersama'}: ${col.holiday.name}`
-                                                            : undefined
-                                                    }
-                                                    className={cn(
-                                                        'border-r p-0 text-center last:border-r-0',
-                                                        col.holiday?.kind === 'national' && !cell
-                                                            ? 'bg-rose-50/85'
-                                                            : col.holiday?.kind === 'cuti_bersama' && !cell
-                                                            ? 'bg-amber-50/75'
-                                                            : col.isWeekend && !cell
-                                                            ? 'bg-zinc-200/70'
-                                                            : col.isToday && !cell
-                                                            ? 'bg-emerald-50/70'
-                                                            : '',
-                                                        isSelectedCell && 'ring-2 ring-inset ring-foreground'
-                                                    )}
-                                                >
-                                                    {cell ? (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                                setSelectedCell(
-                                                                    isSelectedCell
-                                                                        ? null
-                                                                        : {
-                                                                              project,
-                                                                              iso: col.iso,
-                                                                              note: cell.note,
-                                                                          }
-                                                                )
-                                                            }
-                                                            className={cn(
-                                                                'flex h-8 w-full items-center justify-center text-[9px] transition hover:opacity-85',
-                                                                cellStyles[cell.kind]
-                                                            )}
-                                                        >
-                                                            {cell.kind === 'deadline'
-                                                                ? 'DL'
-                                                                : cell.kind === 'deadline_internal'
-                                                                ? 'RP'
-                                                                : ''}
-                                                        </button>
-                                                    ) : (
-                                                        <div className="h-8 w-full" />
-                                                    )}
-                                                </td>
-                                            );
-                                        })}
-                                    </tr>
+                                            <ArrowUpRight className="size-4 text-muted-foreground" />
+                                        </div>
+                                    </Link>
                                 );
                             })
                         )}
-                        </tbody>
-                    </table>
-                </div>
+                    </div>
+                ) : (
+                    <>
+                        {/* Calm, Clean Gantt Matrix Table */}
+                        <div className="relative isolate z-0 max-h-[420px] overflow-auto rounded-xl border border-border">
+                            <table className="w-max min-w-full border-separate border-spacing-0 text-[11px]">
+                                <thead className="sticky top-0 z-20 bg-card">
+                                    {/* Row 1: Sticky Left Headers + Month/Year Groups */}
+                                    <tr>
+                                        <th
+                                            rowSpan={2}
+                                            className="sticky left-0 z-30 w-9 min-w-[36px] border-b border-r border-border bg-muted/80 px-2 py-2 text-center text-[10px] font-bold text-muted-foreground align-middle"
+                                        >
+                                            NO
+                                        </th>
+                                        <th
+                                            rowSpan={2}
+                                            className="sticky left-9 z-30 w-[190px] min-w-[190px] max-w-[190px] border-b border-r border-border bg-muted/80 px-3 py-2 text-left text-[10px] font-bold uppercase tracking-wider text-muted-foreground shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)] align-middle"
+                                        >
+                                            Proyek &amp; PIC
+                                        </th>
+                                        <th
+                                            rowSpan={2}
+                                            className="w-[62px] min-w-[62px] border-b border-r border-border bg-muted/60 px-2 py-2 text-center text-[10px] font-bold uppercase tracking-wider text-muted-foreground whitespace-nowrap align-middle"
+                                        >
+                                            Tahap
+                                        </th>
+                                        {monthGroups.map((grp, idx) => (
+                                            <th
+                                                key={`${grp.label}-${idx}`}
+                                                colSpan={grp.count}
+                                                className="border-b border-r border-border bg-[#f1f6f6] px-2 py-1 text-center text-[10px] font-bold uppercase tracking-wider text-[#3a6668] last:border-r-0"
+                                            >
+                                                {grp.label}
+                                            </th>
+                                        ))}
+                                    </tr>
 
-                {selectedCell && (
-                    <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                            <span className="font-bold text-foreground">{selectedCell.project.name}</span>
-                            <span className="text-muted-foreground"> ({selectedCell.project.client_name})</span>
-                            <span className="mx-1.5 text-muted-foreground">·</span>
-                            <span className="font-medium text-[#46797b]">
-                                {new Date(selectedCell.iso + 'T00:00:00Z').toLocaleDateString('id-ID', {
-                                    weekday: 'short',
-                                    day: 'numeric',
-                                    month: 'short',
-                                    year: 'numeric',
-                                    timeZone: 'UTC',
-                                })}
-                            </span>
-                            <span className="mx-1.5 text-muted-foreground">·</span>
-                            <span className="text-foreground">{selectedCell.note}</span>
-                            {(() => {
-                                const h = getIndonesianHoliday(selectedCell.iso);
-                                if (!h) return null;
-                                return (
-                                    <span className="ml-2 inline-flex items-center rounded-md bg-rose-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-800">
-                                        ⚠️ {h.kind === 'national' ? 'Libur Nasional' : 'Cuti Bersama'}: {h.name}
-                                    </span>
-                                );
-                            })()}
+                                    {/* Row 2: Day Number & Day Name */}
+                                    <tr>
+                                        {dateColumns.map((col) => (
+                                            <th
+                                                key={col.iso}
+                                                className={cn(
+                                                    'w-[34px] min-w-[34px] border-b border-r border-border/70 px-0.5 py-1.5 text-center font-bold tabular-nums last:border-r-0',
+                                                    col.isToday
+                                                        ? 'border-x-2 border-x-emerald-500 bg-emerald-600 text-white'
+                                                        : col.holiday?.kind === 'national'
+                                                          ? 'bg-rose-50 text-rose-700'
+                                                          : col.holiday?.kind === 'cuti_bersama'
+                                                            ? 'bg-amber-50 text-amber-800'
+                                                            : col.isWeekend
+                                                              ? 'bg-muted/70 text-muted-foreground/80'
+                                                              : col.isPast
+                                                                ? 'bg-card text-muted-foreground/70'
+                                                                : 'bg-card text-foreground',
+                                                )}
+                                                title={
+                                                    col.holiday
+                                                        ? `${col.iso} — ${col.holiday.kind === 'national' ? 'Libur Nasional' : 'Cuti Bersama'}: ${col.holiday.name}`
+                                                        : col.iso
+                                                }
+                                            >
+                                                <div className="leading-none">{col.dayNum}</div>
+                                                <div
+                                                    className={cn(
+                                                        'mt-0.5 text-[8.5px] font-semibold leading-none',
+                                                        col.isToday
+                                                            ? 'text-emerald-100'
+                                                            : col.holiday?.kind === 'national'
+                                                              ? 'text-rose-600'
+                                                              : col.holiday?.kind === 'cuti_bersama'
+                                                                ? 'text-amber-700'
+                                                                : 'text-muted-foreground/75',
+                                                    )}
+                                                >
+                                                    {col.holiday ? 'LBR' : col.dayName}
+                                                </div>
+                                            </th>
+                                        ))}
+                                    </tr>
+                                </thead>
+
+                                <tbody>
+                                    {filteredProjects.length === 0 ? (
+                                        <tr>
+                                            <td
+                                                colSpan={3 + dateColumns.length}
+                                                className="px-4 py-8 text-center text-xs text-muted-foreground"
+                                            >
+                                                Belum ada proyek yang sesuai filter.
+                                            </td>
+                                        </tr>
+                                    ) : (
+                                        filteredProjects.map((project, idx) => {
+                                            const cellMap = projectCellMaps[project.id] || {};
+                                            return (
+                                                <tr
+                                                    key={project.id}
+                                                    className="group transition-colors hover:bg-background"
+                                                >
+                                                    <td className="sticky left-0 z-10 border-b border-r border-border bg-card px-2 py-2 text-center text-[10.5px] font-medium text-muted-foreground tabular-nums group-hover:bg-background">
+                                                        {idx + 1}
+                                                    </td>
+                                                    <td className="sticky left-9 z-10 w-[190px] min-w-[190px] max-w-[190px] border-b border-r border-border bg-card px-3 py-2 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.06)] group-hover:bg-background">
+                                                        <div className="min-w-0 overflow-hidden">
+                                                            <Link
+                                                                href={route('projects.show', project.id)}
+                                                                className="block truncate text-[11.5px] font-semibold text-foreground hover:text-[#46797b] hover:underline"
+                                                                title={`${project.name} (${project.client_name})`}
+                                                            >
+                                                                {project.name}
+                                                            </Link>
+                                                            <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                                                                <span className="truncate font-medium text-foreground/75">
+                                                                    {project.pic || '-'}
+                                                                </span>
+                                                                <span>·</span>
+                                                                <span className="truncate">
+                                                                    {project.client_name}
+                                                                </span>
+                                                            </div>
+                                                            {project.status !== 'final_review' &&
+                                                                project.status !== 'done' &&
+                                                                project.next_deadline &&
+                                                                project.next_deadline > lastVisibleIso && (
+                                                                    <span className="mt-0.5 block text-[9px] font-medium text-[#46797b]">
+                                                                        Berikutnya: {formatShortDate(project.next_deadline)}
+                                                                    </span>
+                                                                )}
+                                                        </div>
+                                                    </td>
+                                                    <td className="border-b border-r border-border px-1.5 py-2 text-center whitespace-nowrap">
+                                                        <span
+                                                            className={cn(
+                                                                'inline-block rounded-md border px-1.5 py-0.5 text-[9.5px] font-bold leading-none',
+                                                                stageBadgeClass(
+                                                                    project.active_stage,
+                                                                    project.status,
+                                                                ),
+                                                            )}
+                                                            title={project.active_stage}
+                                                        >
+                                                            {shortenStage(project.active_stage)}
+                                                        </span>
+                                                    </td>
+
+                                                    {dateColumns.map((col, cIdx) => {
+                                                        const cell = cellMap[col.iso];
+                                                        const prevCell =
+                                                            cIdx > 0 ? cellMap[dateColumns[cIdx - 1].iso] : undefined;
+                                                        const nextCell =
+                                                            cIdx < dateColumns.length - 1
+                                                                ? cellMap[dateColumns[cIdx + 1].iso]
+                                                                : undefined;
+
+                                                        const isSelectedCell =
+                                                            selectedCell?.project.id === project.id &&
+                                                            selectedCell?.iso === col.iso;
+
+                                                        const isDeadlinePill =
+                                                            cell?.kind === 'deadline' ||
+                                                            cell?.kind === 'deadline_internal';
+                                                        const collidesHoliday = Boolean(col.holiday && isDeadlinePill);
+
+                                                        const sameAsPrev =
+                                                            cell && prevCell && prevCell.kind === cell.kind;
+                                                        const sameAsNext =
+                                                            cell && nextCell && nextCell.kind === cell.kind;
+
+                                                        return (
+                                                            <td
+                                                                key={col.iso}
+                                                                title={
+                                                                    cell
+                                                                        ? `${project.name} — ${cell.note}${col.holiday ? ` (⚠️ ${col.holiday.kind === 'national' ? 'Libur Nasional' : 'Cuti Bersama'}: ${col.holiday.name})` : ''}`
+                                                                        : col.holiday
+                                                                          ? `${col.holiday.kind === 'national' ? 'Libur Nasional' : 'Cuti Bersama'}: ${col.holiday.name}`
+                                                                          : undefined
+                                                                }
+                                                                className={cn(
+                                                                    'relative h-10 border-b border-r border-border/50 p-0 text-center align-middle last:border-r-0',
+                                                                    col.isToday
+                                                                        ? 'border-x-2 border-x-emerald-500/50 bg-emerald-50/45'
+                                                                        : col.holiday?.kind === 'national'
+                                                                          ? 'bg-rose-50/75'
+                                                                          : col.holiday?.kind === 'cuti_bersama'
+                                                                            ? 'bg-amber-50/65'
+                                                                            : col.isWeekend
+                                                                              ? 'bg-muted/45'
+                                                                              : '',
+                                                                    isSelectedCell &&
+                                                                        'ring-2 ring-inset ring-foreground',
+                                                                )}
+                                                            >
+                                                                {cell ? (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            setSelectedCell(
+                                                                                isSelectedCell
+                                                                                    ? null
+                                                                                    : {
+                                                                                          project,
+                                                                                          iso: col.iso,
+                                                                                          stageName: cell.stageName,
+                                                                                          note: cell.note,
+                                                                                      },
+                                                                            )
+                                                                        }
+                                                                        className={cn(
+                                                                            'flex h-full w-full items-center justify-center transition',
+                                                                            col.isPast && !isSelectedCell && 'opacity-50',
+                                                                        )}
+                                                                    >
+                                                                        {isDeadlinePill ? (
+                                                                            <span
+                                                                                className={cn(
+                                                                                    'relative inline-flex h-6 min-w-[26px] items-center justify-center rounded-md px-1 text-[9px] font-bold tracking-tight shadow-2xs transition hover:brightness-95',
+                                                                                    cell.kind === 'deadline'
+                                                                                        ? 'bg-rose-600 text-white'
+                                                                                        : 'bg-amber-500 text-white',
+                                                                                    collidesHoliday &&
+                                                                                        'ring-2 ring-rose-900 ring-offset-1',
+                                                                                )}
+                                                                            >
+                                                                                {cell.kind === 'deadline' ? 'DL' : 'RP'}
+                                                                                {collidesHoliday && (
+                                                                                    <span className="absolute -top-1.5 -right-1.5 flex size-3.5 items-center justify-center rounded-full bg-rose-950 text-[8px] font-black text-white">
+                                                                                        !
+                                                                                    </span>
+                                                                                )}
+                                                                            </span>
+                                                                        ) : (
+                                                                            /* Calm slim Gantt bar */
+                                                                            <span
+                                                                                className={cn(
+                                                                                    'block h-3.5 w-full transition hover:brightness-95',
+                                                                                    cell.kind === 'working'
+                                                                                        ? 'bg-[#46797b]/25'
+                                                                                        : cell.kind === 'review'
+                                                                                          ? 'bg-violet-400/30'
+                                                                                          : 'bg-sky-400/25',
+                                                                                    !sameAsPrev && 'ml-1 rounded-l-full',
+                                                                                    !sameAsNext && 'mr-1 rounded-r-full',
+                                                                                )}
+                                                                            />
+                                                                        )}
+                                                                    </button>
+                                                                ) : null}
+                                                            </td>
+                                                        );
+                                                    })}
+                                                </tr>
+                                            );
+                                        })
+                                    )}
+                                </tbody>
+                            </table>
                         </div>
-                        <Link
-                            href={route('projects.show', selectedCell.project.id)}
-                            className="shrink-0 font-semibold text-[#46797b] hover:underline"
-                        >
-                            Buka Detail Proyek →
-                        </Link>
-                    </div>
-                )}
 
-                {/* Compact Color Legend matching Studio Spreadsheet */}
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[10.5px] text-muted-foreground">
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="h-3 w-5 rounded-xs bg-rose-500" /> Deadline (DL)
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="h-3 w-5 rounded-xs bg-amber-400" /> Batas Respon (RP)
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="h-3 w-5 rounded-xs bg-emerald-500" /> Hari Ini
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="h-3 w-5 rounded-xs bg-emerald-200 border border-emerald-300" /> PIC Sedang Mengerjakan
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="h-3 w-5 rounded-xs bg-sky-200 border border-sky-300" /> Bola di Owner
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="h-3 w-5 rounded-xs bg-purple-200 border border-purple-300" /> Review
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="h-3 w-5 rounded-xs bg-zinc-200 border border-zinc-300" /> Akhir Pekan
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="h-3 w-5 rounded-xs bg-rose-100 border border-rose-300" /> Libur Nasional
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                        <span className="h-3 w-5 rounded-xs bg-amber-100 border border-amber-300" /> Cuti Bersama
-                    </span>
-                </div>
+                        {/* Clicked Cell Detail Bar */}
+                        {selectedCell && (
+                            <div className="flex flex-col gap-2 rounded-xl border bg-muted/30 px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-bold text-foreground">
+                                        {selectedCell.project.name}
+                                    </span>
+                                    <span className="text-muted-foreground">·</span>
+                                    <span className="font-semibold text-[#46797b]">
+                                        {formatFullShortDate(selectedCell.iso)}
+                                    </span>
+                                    <span className="text-muted-foreground">·</span>
+                                    <span className="text-foreground">{selectedCell.note}</span>
+                                    {(() => {
+                                        const h = getIndonesianHoliday(selectedCell.iso);
+                                        if (!h) return null;
+                                        return (
+                                            <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-[10.5px] font-semibold text-rose-800">
+                                                <AlertTriangle className="size-3" />
+                                                {h.kind === 'national' ? 'Libur Nasional' : 'Cuti Bersama'}: {h.name}
+                                            </span>
+                                        );
+                                    })()}
+                                </div>
+                                <Link
+                                    href={route('projects.show', selectedCell.project.id)}
+                                    className="shrink-0 font-semibold text-[#46797b] hover:underline"
+                                >
+                                    Buka Detail Proyek →
+                                </Link>
+                            </div>
+                        )}
 
-                {visibleHolidays.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-rose-200/70 bg-rose-50/40 px-2.5 py-1.5 text-[10.5px]">
-                        <span className="font-semibold text-rose-700">Libur pada rentang ini:</span>
-                        {visibleHolidays.map((h) => (
-                            <span
-                                key={h.date}
-                                className={cn(
-                                    'inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium',
-                                    h.kind === 'cuti_bersama'
-                                        ? 'bg-amber-100/90 text-amber-900'
-                                        : 'bg-rose-100/90 text-rose-800',
-                                )}
-                            >
-                                <strong className="font-mono">{formatShortDate(h.date)}</strong>
-                                {h.name}
-                            </span>
-                        ))}
-                    </div>
-                )}
-            </>
-            )}
+                        {/* Minimal 5-Item Legend + Holiday Strip */}
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[10.5px] text-muted-foreground">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="inline-flex h-4 items-center rounded bg-rose-600 px-1 text-[8.5px] font-bold text-white">
+                                        DL
+                                    </span>
+                                    Deadline Desain
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="inline-flex h-4 items-center rounded bg-amber-500 px-1 text-[8.5px] font-bold text-white">
+                                        RP
+                                    </span>
+                                    Batas Respon
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="h-2.5 w-5 rounded-full bg-[#46797b]/30" /> Pengerjaan
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="h-2.5 w-5 rounded-full bg-sky-400/30" /> Respon Klien
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="h-3 w-3 rounded-xs border border-emerald-500 bg-emerald-50" /> Hari Ini
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="h-3 w-3 rounded-xs border border-rose-300 bg-rose-50" /> Libur Nasional
+                                </span>
+                            </div>
+
+                            {visibleHolidays.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1 text-[10.5px]">
+                                    {visibleHolidays.map((h) => (
+                                        <span
+                                            key={h.date}
+                                            className={cn(
+                                                'inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium',
+                                                h.kind === 'cuti_bersama'
+                                                    ? 'bg-amber-50 text-amber-900 ring-1 ring-amber-200'
+                                                    : 'bg-rose-50 text-rose-800 ring-1 ring-rose-200',
+                                            )}
+                                        >
+                                            <strong className="font-mono">{formatShortDate(h.date)}</strong>
+                                            <span className="max-w-[160px] truncate">{h.name}</span>
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </>
+                ))}
         </section>
     );
 }
