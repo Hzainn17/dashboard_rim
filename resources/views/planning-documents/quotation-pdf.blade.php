@@ -104,17 +104,7 @@
         @if ($quote->intro_notes)
             {!! nl2br(e($quote->intro_notes)) !!}
         @else
-            Sehubungan dengan rencana pekerjaan perancangan <strong>{{ $quote->project_title }}</strong>
-            @if (! empty($quote->floor_breakdown))
-                ({{ count($quote->floor_breakdown) }} lantai:
-                @foreach ($quote->floor_breakdown as $fl)
-                    {{ $fl['label'] }} {{ rtrim(rtrim(number_format($fl['area'], 2, '.', ''), '0'), '.') }} m²{{ ! $loop->last ? ', ' : '' }}
-                @endforeach
-                — Total Luas Aktual {{ rtrim(rtrim(number_format($quote->actual_area ?? 0, 2, '.', ''), '0'), '.') }} m²)
-            @elseif ($quote->actual_area)
-                (luasan aktual {{ rtrim(rtrim(number_format($quote->actual_area, 2, '.', ''), '0'), '.') }} m²)
-            @endif
-            , kami dari <strong>RIM Projects</strong> bermaksud mengajukan penawaran jasa konsultan perencanaan arsitektur &amp; desain. Adapun rincian penawaran dari kami adalah sebagai berikut:
+            Sehubungan dengan rencana pekerjaan perancangan <strong>{{ $quote->project_title }}</strong>@if (! empty($quote->floor_breakdown)) ({{ count($quote->floor_breakdown) }} lantai: @foreach ($quote->floor_breakdown as $fl){{ $fl['label'] }} {{ rtrim(rtrim(number_format($fl['area'], 2, '.', ''), '0'), '.') }} m²{{ ! $loop->last ? ', ' : '' }}@endforeach — Total Luas Aktual {{ rtrim(rtrim(number_format($quote->actual_area ?? 0, 2, '.', ''), '0'), '.') }} m²)@elseif ($quote->actual_area) (luasan aktual {{ rtrim(rtrim(number_format($quote->actual_area, 2, '.', ''), '0'), '.') }} m²)@endif, kami dari <strong>RIM Projects</strong> bermaksud mengajukan penawaran jasa konsultan perencanaan arsitektur &amp; desain. Adapun rincian penawaran dari kami adalah sebagai berikut:
         @endif
     </div>
 

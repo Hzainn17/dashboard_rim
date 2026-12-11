@@ -2069,6 +2069,83 @@ export default function PlanningDocumentsIndex({
                                 </div>
                             )}
 
+                            {/* Custom Intro / Deskripsi Pembuka Surat Penawaran */}
+                            {form.data.document_kind !== 'survey_only' && (
+                                <div className="space-y-2 rounded-xl border bg-muted/20 p-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <label className="block text-[11px] font-bold text-foreground">
+                                                Deskripsi / Kalimat Pembuka Surat Penawaran (Opsional)
+                                            </label>
+                                            <p className="text-[10px] text-muted-foreground">
+                                                Kosongkan untuk teks standar otomatis, atau pilih preset / ketik sendiri (misal untuk Penawaran Deposit, Adendum, atau Renovasi).
+                                            </p>
+                                        </div>
+                                        {form.data.intro_notes && (
+                                            <button
+                                                type="button"
+                                                onClick={() => form.setData('intro_notes', '')}
+                                                className="text-[10.5px] font-semibold text-rose-600 hover:underline"
+                                            >
+                                                Reset ke Default
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {[
+                                            {
+                                                label: 'Default Otomatis',
+                                                text: '',
+                                            },
+                                            {
+                                                label: 'Penawaran Deposit',
+                                                text: `Sehubungan dengan rencana pekerjaan ${form.data.project_title || '[Nama Proyek]'}, kami dari RIM Projects bermaksud mengajukan penawaran deposit / tanda jadi pekerjaan sebagai langkah awal pelaksanaan proyek. Adapun rincian penawaran deposit dari kami adalah sebagai berikut:`,
+                                            },
+                                            {
+                                                label: 'Penawaran Adendum',
+                                                text: `Sehubungan dengan adanya penambahan lingkup pekerjaan (Adendum) pada proyek ${form.data.project_title || '[Nama Proyek]'}, kami dari RIM Projects bermaksud mengajukan penawaran pekerjaan tambahan di luar kontrak awal. Adapun rincian penawaran tambahan dari kami adalah sebagai berikut:`,
+                                            },
+                                            {
+                                                label: 'Survey & Pra-Desain',
+                                                text: `Sehubungan dengan permintaan survey lokasi dan kajian awal untuk rencana ${form.data.project_title || '[Nama Proyek]'}, kami dari RIM Projects bermaksud mengajukan penawaran jasa survey & pra-perancangan. Adapun rincian penawaran dari kami adalah sebagai berikut:`,
+                                            },
+                                        ].map((preset) => {
+                                            const isSelected =
+                                                preset.text === ''
+                                                    ? !form.data.intro_notes.trim()
+                                                    : form.data.intro_notes.trim() === preset.text.trim();
+                                            return (
+                                                <button
+                                                    key={preset.label}
+                                                    type="button"
+                                                    onClick={() => form.setData('intro_notes', preset.text)}
+                                                    className={cn(
+                                                        'rounded-md border px-2.5 py-1 text-[10.5px] font-semibold transition-colors',
+                                                        isSelected
+                                                            ? 'border-primary bg-primary text-primary-foreground'
+                                                            : 'bg-background text-muted-foreground hover:bg-muted hover:text-foreground',
+                                                    )}
+                                                >
+                                                    {preset.label}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+
+                                    <textarea
+                                        rows={3}
+                                        value={form.data.intro_notes}
+                                        onChange={(e) => form.setData('intro_notes', e.target.value)}
+                                        placeholder="Kosongkan untuk pakai kalimat standar: &quot;Sehubungan dengan rencana pekerjaan perancangan..., kami dari RIM Projects bermaksud mengajukan penawaran jasa konsultan perencanaan arsitektur & desain...&quot;"
+                                        className="w-full rounded-lg border bg-background p-2.5 text-xs leading-relaxed outline-none focus:border-primary"
+                                    />
+                                    {form.errors.intro_notes && (
+                                        <p className="text-[11px] text-rose-600">{form.errors.intro_notes}</p>
+                                    )}
+                                </div>
+                            )}
+
                             {/* Live Total Banner */}
                             <div className="space-y-2 rounded-xl bg-primary/10 px-4 py-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
