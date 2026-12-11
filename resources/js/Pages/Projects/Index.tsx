@@ -402,18 +402,17 @@ export default function ProjectIndex({
                     </div>
                 )}
 
-                {/* 3 Metric Cards + Kalender Timeline Semua Proyek Berjalan */}
-                <div className="grid grid-cols-1 gap-3 lg:grid-cols-[240px_minmax(0,1fr)]">
+                {/* 3 Metric Cards (Full-Width Horizontal Row) */}
                 <section
                     aria-label="Statistik proyek"
-                    className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-1 lg:content-start"
+                    className="grid grid-cols-1 gap-3 sm:grid-cols-3"
                 >
                     {metricCards.map((m) => {
                         const Icon = m.icon;
                         return (
                             <div
                                 key={m.label}
-                                className="flex flex-col gap-3 rounded-xl border bg-card p-4"
+                                className="flex flex-col gap-2.5 rounded-xl border bg-card p-4"
                             >
                                 <div className="flex items-center justify-between gap-2">
                                     <p className="text-xs font-medium text-muted-foreground">
@@ -449,8 +448,8 @@ export default function ProjectIndex({
                     })}
                 </section>
 
+                {/* Full-Width Kalender Timeline Semua Proyek Berjalan */}
                 <ProjectsTimelineCalendar projects={timelineProjects} />
-                </div>
 
                 {/* Filter & Search Bar */}
                 <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
