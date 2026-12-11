@@ -14,6 +14,7 @@ import {
     X,
 } from 'lucide-react';
 import { AppShell } from '@/Components/dashboard/app-shell';
+import { HolidayDatePicker } from '@/Components/HolidayDatePicker';
 import {
     ProjectCard,
     type UnifiedProjectCardData,
@@ -951,26 +952,24 @@ export default function ProjectIndex({
                             {/* Section 2: Jadwal & Link Drive */}
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
-                                    <label className="text-xs font-semibold text-foreground">
+                                    <label className="mb-1 block text-xs font-semibold text-foreground">
                                         Tanggal Mulai
                                     </label>
-                                    <input
-                                        type="date"
+                                    <HolidayDatePicker
                                         value={data.start_date}
-                                        onChange={(e) => setData('start_date', e.target.value)}
-                                        className="mt-1 h-9 w-full rounded-lg border bg-background px-3 text-xs focus:border-foreground focus:outline-none focus:ring-1 focus:ring-foreground"
+                                        onChange={(val) => setData('start_date', val)}
+                                        placeholder="Pilih tanggal mulai..."
                                     />
                                 </div>
 
                                 <div>
-                                    <label className="text-xs font-semibold text-foreground">
+                                    <label className="mb-1 block text-xs font-semibold text-foreground">
                                         Target Deadline Serah Terima
                                     </label>
-                                    <input
-                                        type="date"
+                                    <HolidayDatePicker
                                         value={data.due_date}
-                                        onChange={(e) => setData('due_date', e.target.value)}
-                                        className="mt-1 h-9 w-full rounded-lg border bg-background px-3 text-xs focus:border-foreground focus:outline-none focus:ring-1 focus:ring-foreground"
+                                        onChange={(val) => setData('due_date', val)}
+                                        placeholder="Pilih target deadline..."
                                     />
                                     {errors.due_date && (
                                         <p className="mt-1 text-xs text-rose-500">

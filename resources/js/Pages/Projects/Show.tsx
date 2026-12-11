@@ -40,6 +40,7 @@ import {
     X,
 } from 'lucide-react';
 import { AppShell } from '@/Components/dashboard/app-shell';
+import { HolidayDatePicker } from '@/Components/HolidayDatePicker';
 import {
     ProjectBriefTab,
     type ProjectBriefData,
@@ -47,6 +48,7 @@ import {
 import { PageProps } from '@/types';
 import { cn } from '@/lib/utils';
 import { getAvatarTone } from '@/lib/studio-data';
+import { getHolidaysForMonth, getIndonesianHoliday } from '@/lib/indonesian-holidays';
 import { prepareWebImage } from '@/lib/image-upload';
 
 interface ProjectMemberItem {
@@ -2207,7 +2209,41 @@ export default function ProjectShow({
                                         <span className="size-3 rounded-sm bg-sky-100 border border-sky-300" />
                                         Diskusi &amp; Respon Klien
                                     </span>
+                                    <span className="inline-flex items-center gap-1.5 font-medium">
+                                        <span className="size-3 rounded-sm bg-rose-100 border border-rose-300" />
+                                        Libur Nasional
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5 font-medium">
+                                        <span className="size-3 rounded-sm bg-amber-100 border border-amber-300" />
+                                        Cuti Bersama
+                                    </span>
                                 </div>
+
+                                {(() => {
+                                    const monthHolidays = getHolidaysForMonth(year, month + 1);
+                                    if (monthHolidays.length === 0) return null;
+                                    return (
+                                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-xl border border-rose-200/70 bg-rose-50/40 px-3 py-2 text-[11px]">
+                                            <span className="font-semibold text-rose-700">
+                                                Libur Bulan Ini:
+                                            </span>
+                                            {monthHolidays.map((h) => (
+                                                <span
+                                                    key={h.date}
+                                                    className={cn(
+                                                        'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium',
+                                                        h.kind === 'cuti_bersama'
+                                                            ? 'bg-amber-100/90 text-amber-900'
+                                                            : 'bg-rose-100/90 text-rose-800',
+                                                    )}
+                                                >
+                                                    <strong className="font-mono">{h.date.slice(8)}</strong>
+                                                    {h.name}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    );
+                                })()}
 
                                 <div className="mt-3 grid grid-cols-7 gap-1.5 text-center text-[11px] font-bold text-muted-foreground">
                                     {['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'].map((d) => (
@@ -2235,12 +2271,18 @@ export default function ProjectShow({
                                         const isToday = todayIso === isoDate;
                                         const dayOfWeek = (startWeekday + day - 1) % 7;
                                         const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+                                        const holiday = getIndonesianHoliday(isoDate);
 
                                         // Determine full-cell block style from primary block of this date
                                         const primary = dayBlocks[0];
-                                        let cellBgClass = isWeekend
-                                            ? 'border-border/60 bg-muted/25'
-                                            : 'border-border bg-background';
+                                        let cellBgClass =
+                                            holiday?.kind === 'national'
+                                                ? 'border-rose-200 bg-rose-50/75'
+                                                : holiday?.kind === 'cuti_bersama'
+                                                ? 'border-amber-200 bg-amber-50/60'
+                                                : isWeekend
+                                                ? 'border-border/60 bg-muted/25'
+                                                : 'border-border bg-background';
 
                                         if (primary) {
                                             if (
@@ -2265,15 +2307,33 @@ export default function ProjectShow({
                                                         openEditStageModal(primary.stage);
                                                     }
                                                 }}
+                                                title={
+                                                    holiday
+                                                        ? `${holiday.kind === 'national' ? 'Libur Nasional' : 'Cuti Bersama'}: ${holiday.name}`
+                                                        : undefined
+                                                }
                                                 className={cn(
                                                     'min-h-[96px] rounded-xl border p-2 flex flex-col justify-between gap-1.5 transition-all',
                                                     cellBgClass,
                                                     isToday && 'ring-2 ring-[#46797b] ring-offset-1',
+                                                    holiday && primary && 'ring-2 ring-rose-400',
                                                     isOwnerOrLead && primary && 'cursor-pointer hover:brightness-95'
                                                 )}
                                             >
-                                                <div className="flex items-center justify-between">
-                                                    {isWeekend && !primary ? (
+                                                <div className="flex items-center justify-between gap-1">
+                                                    {holiday ? (
+                                                        <span
+                                                            className={cn(
+                                                                'truncate rounded px-1 py-0.5 text-[9px] font-bold leading-none',
+                                                                holiday.kind === 'national'
+                                                                    ? 'bg-rose-600 text-white'
+                                                                    : 'bg-amber-600 text-white',
+                                                            )}
+                                                            title={holiday.name}
+                                                        >
+                                                            {holiday.kind === 'national' ? 'Libur' : 'Cuti'}
+                                                        </span>
+                                                    ) : isWeekend && !primary ? (
                                                         <span className="text-[9px] font-medium text-muted-foreground/70">
                                                             Libur
                                                         </span>
@@ -2282,9 +2342,13 @@ export default function ProjectShow({
                                                     )}
                                                     <span
                                                         className={cn(
-                                                            'text-[11px] font-bold px-1.5 py-0.5 rounded-md',
+                                                            'text-[11px] font-bold px-1.5 py-0.5 rounded-md shrink-0',
                                                             isToday
                                                                 ? 'bg-[#46797b] text-white'
+                                                                : holiday?.kind === 'national' || dayOfWeek === 0
+                                                                ? 'text-rose-600 bg-white/80'
+                                                                : holiday?.kind === 'cuti_bersama'
+                                                                ? 'text-amber-800 bg-white/80'
                                                                 : primary
                                                                 ? 'text-foreground/90 bg-white/70'
                                                                 : 'text-muted-foreground'
@@ -2293,6 +2357,20 @@ export default function ProjectShow({
                                                         {day}
                                                     </span>
                                                 </div>
+
+                                                {holiday && (
+                                                    <p
+                                                        className={cn(
+                                                            'text-[9.5px] font-semibold leading-tight line-clamp-2',
+                                                            holiday.kind === 'national'
+                                                                ? 'text-rose-700'
+                                                                : 'text-amber-800',
+                                                        )}
+                                                    >
+                                                        {primary ? '⚠️ ' : ''}
+                                                        {holiday.name}
+                                                    </p>
+                                                )}
 
                                                 {dayBlocks.length > 0 && (
                                                     <div className="flex flex-col gap-1">
@@ -2890,14 +2968,13 @@ export default function ProjectShow({
                             </div>
 
                             <div>
-                                <label className="text-xs font-semibold text-foreground">
+                                <label className="mb-1 block text-xs font-semibold text-foreground">
                                     Tenggat Waktu Tugas
                                 </label>
-                                <input
-                                    type="date"
+                                <HolidayDatePicker
                                     value={taskForm.data.due_date}
-                                    onChange={(e) => taskForm.setData('due_date', e.target.value)}
-                                    className="mt-1 h-9 w-full rounded-lg border bg-background px-3 text-xs focus:border-foreground focus:outline-none focus:ring-1 focus:ring-foreground"
+                                    onChange={(val) => taskForm.setData('due_date', val)}
+                                    placeholder="Pilih tanggal deadline tugas..."
                                 />
                             </div>
 
@@ -3272,25 +3349,23 @@ export default function ProjectShow({
                             {/* Section 2: Jadwal & Link Drive */}
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
-                                    <label className="text-xs font-semibold text-foreground">
+                                    <label className="mb-1 block text-xs font-semibold text-foreground">
                                         Tanggal Mulai
                                     </label>
-                                    <input
-                                        type="date"
+                                    <HolidayDatePicker
                                         value={editProjectForm.data.start_date}
-                                        onChange={(e) => editProjectForm.setData('start_date', e.target.value)}
-                                        className="mt-1 h-9 w-full rounded-lg border bg-background px-3 text-xs focus:border-foreground focus:outline-none focus:ring-1 focus:ring-foreground"
+                                        onChange={(val) => editProjectForm.setData('start_date', val)}
+                                        placeholder="Pilih tanggal mulai..."
                                     />
                                 </div>
                                 <div>
-                                    <label className="text-xs font-semibold text-foreground">
+                                    <label className="mb-1 block text-xs font-semibold text-foreground">
                                         Target Deadline Serah Terima
                                     </label>
-                                    <input
-                                        type="date"
+                                    <HolidayDatePicker
                                         value={editProjectForm.data.due_date}
-                                        onChange={(e) => editProjectForm.setData('due_date', e.target.value)}
-                                        className="mt-1 h-9 w-full rounded-lg border bg-background px-3 text-xs focus:border-foreground focus:outline-none focus:ring-1 focus:ring-foreground"
+                                        onChange={(val) => editProjectForm.setData('due_date', val)}
+                                        placeholder="Pilih target deadline..."
                                     />
                                     {editProjectForm.errors.due_date && (
                                         <p className="mt-1 text-xs text-rose-500">{editProjectForm.errors.due_date}</p>
@@ -3535,27 +3610,25 @@ export default function ProjectShow({
 
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
-                                    <label className="text-xs font-semibold text-foreground">
+                                    <label className="mb-1 block text-xs font-semibold text-foreground">
                                         Update Desain Maksimal
                                     </label>
-                                    <input
-                                        type="date"
+                                    <HolidayDatePicker
                                         value={stageTimelineForm.data.update_design_date}
-                                        onChange={(e) => handleStageUpdateDesignDateChange(e.target.value)}
-                                        className="mt-1 h-9 w-full rounded-lg border bg-background px-3 text-xs focus:border-foreground focus:outline-none"
+                                        onChange={(val) => handleStageUpdateDesignDateChange(val)}
+                                        placeholder="Pilih deadline desain..."
                                     />
                                 </div>
                                 <div>
-                                    <label className="text-xs font-semibold text-foreground">
+                                    <label className="mb-1 block text-xs font-semibold text-foreground">
                                         Diskusi &amp; Respon Maksimal (+3 Hari)
                                     </label>
-                                    <input
-                                        type="date"
+                                    <HolidayDatePicker
                                         value={stageTimelineForm.data.client_response_date}
-                                        onChange={(e) =>
-                                            stageTimelineForm.setData('client_response_date', e.target.value)
+                                        onChange={(val) =>
+                                            stageTimelineForm.setData('client_response_date', val)
                                         }
-                                        className="mt-1 h-9 w-full rounded-lg border bg-background px-3 text-xs focus:border-foreground focus:outline-none"
+                                        placeholder="Pilih batas respon klien..."
                                     />
                                 </div>
                             </div>

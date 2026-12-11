@@ -8,6 +8,7 @@ use App\Models\CalendarEvent;
 use App\Models\Project;
 use App\Models\ProjectStage;
 use App\Models\User;
+use App\Services\IndonesianHolidayService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -199,7 +200,35 @@ class CalendarController extends Controller
                 return $events;
             });
 
+        // Integrate official Indonesian National Holidays & Cuti Bersama automatically
+        $nationalHolidays = collect(IndonesianHolidayService::forRange($rangeStart, $rangeEnd))
+            ->map(function (array $h, int $idx): array {
+                $dt = Carbon::parse($h['date']);
+                $kindLabel = $h['kind'] === 'cuti_bersama' ? 'Cuti Bersama Nasional' : 'Hari Libur Nasional';
+
+                return [
+                    'id' => "id_holiday_{$h['date']}_{$idx}",
+                    'raw_id' => 0,
+                    'title' => $h['name'],
+                    'description' => "{$kindLabel} sesuai SKB 3 Menteri. Periksa kembali jadwal deadline proyek agar tidak berbenturan dengan hari libur.",
+                    'location' => 'Nasional (Indonesia)',
+                    'type' => 'holiday',
+                    'start_at' => $dt->copy()->startOfDay()->toIso8601String(),
+                    'end_at' => $dt->copy()->endOfDay()->toIso8601String(),
+                    'date' => $h['date'],
+                    'time' => $kindLabel,
+                    'end_time' => null,
+                    'is_all_day' => true,
+                    'is_virtual' => true,
+                    'project_id' => null,
+                    'project_name' => null,
+                    'creator_name' => 'Kalender Nasional RI',
+                    'participants' => [],
+                ];
+            });
+
         $allEvents = collect($calendarEvents->all())
+            ->concat($nationalHolidays->all())
             ->concat($projectDeadlines->all())
             ->concat($stageDeadlines->all())
             ->concat($siteVisits->all());

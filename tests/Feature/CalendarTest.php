@@ -58,7 +58,9 @@ class CalendarTest extends TestCase
         $response->assertOk();
         $response->assertInertia(fn (Assert $page) => $page
             ->component('Calendar/Index')
-            ->has('events', 3)
+            ->where('events', fn ($events) => collect($events)
+                ->where('type', '!=', 'holiday')
+                ->count() === 3)
             ->has('projects')
             ->has('teamMembers')
             ->where('currentMonth', $currentMonth)
@@ -118,5 +120,26 @@ class CalendarTest extends TestCase
 
         $response->assertRedirect();
         $this->assertDatabaseMissing('calendar_events', ['id' => $event->id]);
+    }
+
+    public function test_calendar_automatically_includes_indonesian_national_holidays_and_cuti_bersama(): void
+    {
+        $admin = User::factory()->admin()->create();
+        Employee::factory()->for($admin)->create();
+
+        $this->actingAs($admin)
+            ->get(route('calendar.index', ['month' => 12, 'year' => 2026]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Calendar/Index')
+                ->where('events', fn ($events) => collect($events)
+                    ->contains(fn ($ev) => $ev['date'] === '2026-12-25'
+                        && $ev['type'] === 'holiday'
+                        && $ev['title'] === 'Hari Raya Natal')
+                    && collect($events)
+                        ->contains(fn ($ev) => $ev['date'] === '2026-12-24'
+                            && $ev['type'] === 'holiday'
+                            && str_contains($ev['title'], 'Cuti Bersama')))
+            );
     }
 }

@@ -18,10 +18,12 @@ import {
     X,
 } from 'lucide-react';
 import { AppShell } from '@/Components/dashboard/app-shell';
+import { HolidayDatePicker } from '@/Components/HolidayDatePicker';
 import { AvatarStack } from '@/Components/dashboard/member-avatar';
 import { PageProps } from '@/types';
 import { cn } from '@/lib/utils';
 import { getAvatarTone } from '@/lib/studio-data';
+import { getHolidaysForMonth, getIndonesianHoliday } from '@/lib/indonesian-holidays';
 
 interface CalendarEventItem {
     id: string;
@@ -111,7 +113,7 @@ const eventTypeConfig: Record<
         border: 'border-l-amber-500',
     },
     holiday: {
-        label: 'Libur Studio',
+        label: 'Libur Nasional / Studio',
         dot: 'bg-red-600',
         badge: 'bg-red-50 text-red-800 border-red-200',
         border: 'border-l-red-500',
@@ -199,6 +201,10 @@ export default function CalendarIndex({
     }).format(new Date(currentYear, currentMonth - 1, 1));
 
     const selectedEvents = eventsByDate.get(selectedDateKey) || [];
+    const monthHolidays = useMemo(
+        () => getHolidaysForMonth(currentYear, currentMonth),
+        [currentYear, currentMonth],
+    );
 
     const navigateMonth = (delta: number) => {
         let newMonth = currentMonth + delta;
@@ -466,15 +472,22 @@ export default function CalendarIndex({
                                     const dayEvents = eventsByDate.get(cell.dateKey) || [];
                                     const isToday = cell.dateKey === todayKey;
                                     const isSelected = cell.dateKey === selectedDateKey;
+                                    const holiday = getIndonesianHoliday(cell.dateKey);
+                                    const isSunday = idx % 7 === 6;
 
                                     return (
                                         <div
                                             key={cell.dateKey}
                                             onClick={() => setSelectedDateKey(cell.dateKey!)}
+                                            title={holiday ? `${holiday.kind === 'cuti_bersama' ? 'Cuti Bersama' : 'Libur Nasional'}: ${holiday.name}` : undefined}
                                             className={cn(
                                                 'group relative flex min-h-[90px] flex-col rounded-xl border p-1.5 transition cursor-pointer',
                                                 isSelected
                                                     ? 'border-foreground bg-accent/40 shadow-xs ring-1 ring-foreground'
+                                                    : holiday?.kind === 'national'
+                                                    ? 'border-rose-200 bg-rose-50/45 hover:bg-rose-50/80'
+                                                    : holiday?.kind === 'cuti_bersama'
+                                                    ? 'border-amber-200 bg-amber-50/40 hover:bg-amber-50/75'
                                                     : 'bg-card hover:bg-muted/40 hover:border-foreground/40',
                                                 isToday && !isSelected && 'border-primary/60 bg-primary/5'
                                             )}
@@ -485,6 +498,10 @@ export default function CalendarIndex({
                                                         'flex size-6 items-center justify-center rounded-full text-xs font-bold',
                                                         isToday
                                                             ? 'bg-foreground text-background'
+                                                            : holiday?.kind === 'national' || isSunday
+                                                            ? 'text-rose-600'
+                                                            : holiday?.kind === 'cuti_bersama'
+                                                            ? 'text-amber-700'
                                                             : isSelected
                                                             ? 'font-extrabold text-foreground'
                                                             : 'text-foreground'
@@ -535,6 +552,28 @@ export default function CalendarIndex({
                                     );
                                 })}
                             </div>
+
+                            {monthHolidays.length > 0 && (
+                                <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-rose-200/70 bg-rose-50/40 px-3 py-2 text-[11px]">
+                                    <span className="font-semibold text-rose-700">
+                                        Libur Nasional &amp; Cuti Bersama Bulan Ini:
+                                    </span>
+                                    {monthHolidays.map((h) => (
+                                        <span
+                                            key={h.date}
+                                            className={cn(
+                                                'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium',
+                                                h.kind === 'cuti_bersama'
+                                                    ? 'bg-amber-100/90 text-amber-900'
+                                                    : 'bg-rose-100/90 text-rose-800',
+                                            )}
+                                        >
+                                            <strong className="font-mono">{h.date.slice(8)}</strong>
+                                            {h.name}
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
                         </div>
 
                         {/* Right: Selected Date Agenda List */}
@@ -811,18 +850,17 @@ export default function CalendarIndex({
                             {/* Date & Time */}
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label className="text-xs font-semibold text-foreground">
+                                    <label className="mb-1 block text-xs font-semibold text-foreground">
                                         Tanggal <span className="text-rose-500">*</span>
                                     </label>
-                                    <input
-                                        type="date"
+                                    <HolidayDatePicker
                                         required
                                         value={eventForm.data.start_date}
-                                        onChange={(e) => {
-                                            eventForm.setData('start_date', e.target.value);
-                                            eventForm.setData('end_date', e.target.value);
+                                        onChange={(val) => {
+                                            eventForm.setData('start_date', val);
+                                            eventForm.setData('end_date', val);
                                         }}
-                                        className="mt-1 h-9 w-full rounded-lg border bg-background px-3 text-xs focus:border-foreground focus:outline-none"
+                                        placeholder="Pilih tanggal agenda..."
                                     />
                                 </div>
 

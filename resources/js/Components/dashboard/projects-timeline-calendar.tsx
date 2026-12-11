@@ -2,6 +2,7 @@ import * as React from 'react';
 import { useMemo, useState } from 'react';
 import { Link } from '@inertiajs/react';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
+import { getIndonesianHoliday, type IndonesianHoliday } from '@/lib/indonesian-holidays';
 import { cn } from '@/lib/utils';
 
 export interface TimelineStage {
@@ -118,6 +119,7 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
             monthYearLabel: string;
             isToday: boolean;
             isWeekend: boolean;
+            holiday: IndonesianHoliday | null;
         }> = [];
         for (let i = 0; i < DAYS_COUNT; i++) {
             const iso = addDaysIso(startDateIso, i);
@@ -135,10 +137,16 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                 }),
                 isToday: iso === todayIso,
                 isWeekend: dow === 0 || dow === 6,
+                holiday: getIndonesianHoliday(iso),
             });
         }
         return cols;
     }, [startDateIso, todayIso]);
+
+    const visibleHolidays = useMemo(
+        () => dateColumns.filter((c) => c.holiday !== null).map((c) => c.holiday!),
+        [dateColumns],
+    );
 
     const monthGroups = useMemo(() => {
         const groups: Array<{ label: string; count: number }> = [];
@@ -475,20 +483,34 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                                                 'min-w-[28px] border-r px-0.5 py-1 text-center font-bold tabular-nums last:border-r-0',
                                                 col.isToday
                                                     ? 'bg-emerald-500 text-white'
+                                                    : col.holiday?.kind === 'national'
+                                                    ? 'bg-rose-100 text-rose-800'
+                                                    : col.holiday?.kind === 'cuti_bersama'
+                                                    ? 'bg-amber-100 text-amber-900'
                                                     : col.isWeekend
                                                     ? 'bg-zinc-300 text-zinc-700'
                                                     : 'bg-muted text-foreground',
                                             )}
-                                            title={col.iso}
+                                            title={
+                                                col.holiday
+                                                    ? `${col.iso} — ${col.holiday.kind === 'national' ? 'Libur Nasional' : 'Cuti Bersama'}: ${col.holiday.name}`
+                                                    : col.iso
+                                            }
                                         >
                                             <div className="leading-none">{col.dayNum}</div>
                                             <div
                                                 className={cn(
                                                     'mt-0.5 text-[8.5px] font-semibold leading-none',
-                                                    col.isToday ? 'text-emerald-50' : 'text-muted-foreground',
+                                                    col.isToday
+                                                        ? 'text-emerald-50'
+                                                        : col.holiday?.kind === 'national'
+                                                        ? 'text-rose-700'
+                                                        : col.holiday?.kind === 'cuti_bersama'
+                                                        ? 'text-amber-800'
+                                                        : 'text-muted-foreground',
                                                 )}
                                             >
-                                                {col.dayName}
+                                                {col.holiday ? 'LBR' : col.dayName}
                                             </div>
                                         </th>
                                     ))}
@@ -564,10 +586,20 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                                             return (
                                                 <td
                                                     key={col.iso}
-                                                    title={cell ? `${project.name} — ${cell.note}` : undefined}
+                                                    title={
+                                                        cell
+                                                            ? `${project.name} — ${cell.note}${col.holiday ? ` (⚠️ ${col.holiday.kind === 'national' ? 'Libur Nasional' : 'Cuti Bersama'}: ${col.holiday.name})` : ''}`
+                                                            : col.holiday
+                                                            ? `${col.holiday.kind === 'national' ? 'Libur Nasional' : 'Cuti Bersama'}: ${col.holiday.name}`
+                                                            : undefined
+                                                    }
                                                     className={cn(
                                                         'border-r p-0 text-center last:border-r-0',
-                                                        col.isWeekend && !cell
+                                                        col.holiday?.kind === 'national' && !cell
+                                                            ? 'bg-rose-50/85'
+                                                            : col.holiday?.kind === 'cuti_bersama' && !cell
+                                                            ? 'bg-amber-50/75'
+                                                            : col.isWeekend && !cell
                                                             ? 'bg-zinc-200/70'
                                                             : col.isToday && !cell
                                                             ? 'bg-emerald-50/70'
@@ -631,6 +663,15 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                             </span>
                             <span className="mx-1.5 text-muted-foreground">·</span>
                             <span className="text-foreground">{selectedCell.note}</span>
+                            {(() => {
+                                const h = getIndonesianHoliday(selectedCell.iso);
+                                if (!h) return null;
+                                return (
+                                    <span className="ml-2 inline-flex items-center rounded-md bg-rose-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-800">
+                                        ⚠️ {h.kind === 'national' ? 'Libur Nasional' : 'Cuti Bersama'}: {h.name}
+                                    </span>
+                                );
+                            })()}
                         </div>
                         <Link
                             href={route('projects.show', selectedCell.project.id)}
@@ -664,7 +705,33 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                     <span className="inline-flex items-center gap-1.5">
                         <span className="h-3 w-5 rounded-xs bg-zinc-200 border border-zinc-300" /> Akhir Pekan
                     </span>
+                    <span className="inline-flex items-center gap-1.5">
+                        <span className="h-3 w-5 rounded-xs bg-rose-100 border border-rose-300" /> Libur Nasional
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                        <span className="h-3 w-5 rounded-xs bg-amber-100 border border-amber-300" /> Cuti Bersama
+                    </span>
                 </div>
+
+                {visibleHolidays.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-rose-200/70 bg-rose-50/40 px-2.5 py-1.5 text-[10.5px]">
+                        <span className="font-semibold text-rose-700">Libur pada rentang ini:</span>
+                        {visibleHolidays.map((h) => (
+                            <span
+                                key={h.date}
+                                className={cn(
+                                    'inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium',
+                                    h.kind === 'cuti_bersama'
+                                        ? 'bg-amber-100/90 text-amber-900'
+                                        : 'bg-rose-100/90 text-rose-800',
+                                )}
+                            >
+                                <strong className="font-mono">{formatShortDate(h.date)}</strong>
+                                {h.name}
+                            </span>
+                        ))}
+                    </div>
+                )}
             </>
             )}
         </section>
