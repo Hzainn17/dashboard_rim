@@ -78,14 +78,26 @@ type ActiveOvertime = {
 
 type LeaveRequestItem = {
     id: number;
-    type: 'izin' | 'cuti' | 'sakit' | 'wfh';
+    type: 'izin' | 'cuti' | 'sakit' | 'wfh' | 'izin_terlambat';
     start_date: string;
     end_date: string;
+    estimated_arrival_time?: string | null;
+    late_compensation_mode?: 'accumulate' | 'excused' | null;
     total_days: number;
     reason: string;
     status: 'pending' | 'approved' | 'rejected';
     rejection_reason?: string | null;
     created_at?: string | null;
+};
+
+type MonthlyHourBalance = {
+    raw_shortage_minutes: number;
+    surplus_minutes: number;
+    offset_minutes: number;
+    net_shortage_minutes: number;
+    net_surplus_minutes: number;
+    late_permit_count: number;
+    month_label: string;
 };
 
 type ProjectOption = {
@@ -111,6 +123,7 @@ interface Props {
     unclosedPastAttendance?: AttendanceItem | null;
     activeOvertime: ActiveOvertime | null;
     history: AttendanceItem[];
+    monthlyHourBalance?: MonthlyHourBalance;
     leaveRequests: LeaveRequestItem[];
     leaveQuota: {
         annual_quota: number;
@@ -155,6 +168,7 @@ export default function AttendanceIndex({
     unclosedPastAttendance,
     activeOvertime,
     history,
+    monthlyHourBalance,
     leaveRequests,
     leaveQuota,
     projects,
@@ -172,6 +186,11 @@ export default function AttendanceIndex({
     const isFieldWorker = auth?.workType === 'lapangan';
     const approvedWfhToday = auth?.approvedWfhToday ?? null;
     const pendingWfhToday = auth?.pendingWfhToday ?? false;
+    const todayLatePermit = auth?.todayLatePermit ?? null;
+    const isApprovedAccumulateLate =
+        todayLatePermit?.status === 'approved' && todayLatePermit.late_compensation_mode === 'accumulate';
+    const isApprovedExcusedLate =
+        todayLatePermit?.status === 'approved' && todayLatePermit.late_compensation_mode === 'excused';
     const canUseWfh = !!approvedWfhToday || todayAttendance?.mode === 'wfh';
     const fieldSiteProjects = siteVisitProjects.filter((p) => p.group === 'lapangan');
     const planningSiteProjects = siteVisitProjects.filter((p) => p.group === 'perencanaan');
@@ -392,9 +411,10 @@ export default function AttendanceIndex({
 
     // Leave request form
     const leaveForm = useForm({
-        type: 'cuti' as 'izin' | 'cuti' | 'sakit' | 'wfh',
+        type: 'cuti' as 'izin' | 'cuti' | 'sakit' | 'wfh' | 'izin_terlambat',
         start_date: todayDate,
         end_date: todayDate,
+        estimated_arrival_time: '09:30',
         reason: '',
     });
 
@@ -489,8 +509,32 @@ export default function AttendanceIndex({
         elapsedMinutes >= targetMinutes &&
         (todayAttendance?.mode !== 'office' || (gps.status === 'ready' && gps.isWithinRadius));
 
+    const normalClosingDate = checkInDate
+        ? (() => {
+              const d = new Date(
+                  checkInDate.getFullYear(),
+                  checkInDate.getMonth(),
+                  checkInDate.getDate(),
+                  8,
+                  0,
+                  0,
+                  0,
+              );
+              d.setMinutes(d.getMinutes() + targetMinutes);
+              return d;
+          })()
+        : null;
+
+    const canAccumulateCheckoutNow =
+        isWorking &&
+        isApprovedAccumulateLate &&
+        !todayAttendance?.is_weekend &&
+        elapsedMinutes < targetMinutes &&
+        !!normalClosingDate &&
+        Date.now() >= normalClosingDate.getTime();
+
     const isBeforeTargetCheckout =
-        isWorking && !todayAttendance?.is_weekend && elapsedMinutes < targetMinutes;
+        isWorking && !todayAttendance?.is_weekend && elapsedMinutes < targetMinutes && !canAccumulateCheckoutNow;
 
     const proceedAfterTodoCheck = () => {
         if (elapsedMinutes < targetMinutes && !todayAttendance?.is_weekend) {
@@ -711,6 +755,29 @@ export default function AttendanceIndex({
 
                         {/* Actions: Koreksi Presensi, Pengajuan WFH & Weekend Policy Toggle */}
                         <div className="flex flex-wrap items-center gap-2">
+                            {!todayLatePermit && !hasCheckedOut && !isLockedDay && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setActiveTab('leave');
+                                        leaveForm.setData({
+                                            ...leaveForm.data,
+                                            type: 'izin_terlambat',
+                                            start_date: todayDate,
+                                            end_date: todayDate,
+                                        });
+                                        window.setTimeout(() => {
+                                            document
+                                                .getElementById('pengajuan-izin-section')
+                                                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                        }, 50);
+                                    }}
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50/80 px-3 text-xs font-medium text-amber-900 transition-colors hover:bg-amber-100"
+                                >
+                                    <Clock className="size-3.5 text-amber-700" />
+                                    Ajukan Izin Terlambat
+                                </button>
+                            )}
                             {!canUseWfh && !isWorking && !hasCheckedOut && (
                                 <button
                                     type="button"
@@ -863,6 +930,56 @@ export default function AttendanceIndex({
                             <Laptop className="mt-0.5 size-4 shrink-0 text-amber-700" />
                             <span>
                                 <strong>Pengajuan Izin WFH Menunggu Persetujuan:</strong> Permohonan WFH Anda untuk hari ini sedang menunggu ACC Super Admin. Mode <strong>Check-in WFH</strong> akan terbuka otomatis di sini begitu disetujui.
+                            </span>
+                        </div>
+                    )}
+                    {todayLatePermit && (
+                        <div
+                            className={cn(
+                                'flex items-start gap-2.5 rounded-xl border px-4 py-3 text-xs',
+                                todayLatePermit.status === 'approved'
+                                    ? isApprovedExcusedLate
+                                        ? 'border-emerald-300 bg-emerald-50/80 text-emerald-950'
+                                        : 'border-primary/30 bg-accent/50 text-foreground'
+                                    : 'border-amber-300 bg-amber-50/90 text-amber-950',
+                            )}
+                        >
+                            <Clock
+                                className={cn(
+                                    'mt-0.5 size-4 shrink-0',
+                                    todayLatePermit.status === 'approved'
+                                        ? isApprovedExcusedLate
+                                            ? 'text-emerald-700'
+                                            : 'text-primary'
+                                        : 'text-amber-700',
+                                )}
+                            />
+                            <span>
+                                {todayLatePermit.status === 'pending' ? (
+                                    <>
+                                        <strong>Izin Terlambat Menunggu ACC Super Admin</strong>{' '}
+                                        {todayLatePermit.estimated_arrival_time &&
+                                            `(Est. tiba ${todayLatePermit.estimated_arrival_time} WIB)`}
+                                        : Anda tetap bisa melakukan <strong>Check-in seperti biasa</strong> saat tiba. Super Admin akan menentukan skema Ganti/Akumulasi atau Pulang Normal.
+                                    </>
+                                ) : isApprovedExcusedLate ? (
+                                    <>
+                                        <strong>Izin Terlambat Disetujui · Pulang Normal:</strong> Keterlambatan hari ini dimaafkan Super Admin. Jam kerja tetap dihitung mulai <strong>08:00 WIB</strong> sehingga Anda dapat pulang di jam normal tanpa kekurangan jam.
+                                    </>
+                                ) : (
+                                    <>
+                                        <strong>Izin Terlambat Disetujui · Mode Ganti / Akumulasi:</strong> Anda dapat mengganti sisa jam hari ini atau pulang pada jam tutup normal (
+                                        <strong>
+                                            {normalClosingDate
+                                                ? normalClosingDate.toTimeString().slice(0, 5)
+                                                : isFieldWorker
+                                                ? '16:00'
+                                                : '17:00'}{' '}
+                                            WIB
+                                        </strong>
+                                        ) agar sisa kekurangan masuk ke Saldo Akumulasi Jam bulan ini.
+                                    </>
+                                )}
                             </span>
                         </div>
                     )}
@@ -1495,7 +1612,9 @@ export default function AttendanceIndex({
                                                             className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg border bg-card px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                                                         >
                                                             <LogOut className="size-4" />
-                                                            Check-out Pulang
+                                                            {canAccumulateCheckoutNow
+                                                                ? 'Check-out Pulang (Sisa Masuk Akumulasi)'
+                                                                : 'Check-out Pulang'}
                                                         </button>
                                                         {isOfficeOutOfRadiusForCheckout && (
                                                             <button
@@ -1767,6 +1886,75 @@ export default function AttendanceIndex({
                         </section>
                     </div>
 
+                    {/* Monthly Work-Hour Accumulation Balance Strip */}
+                    {monthlyHourBalance && (
+                        <section className="flex flex-col gap-3 rounded-xl border bg-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex items-start gap-3">
+                                <span
+                                    className={cn(
+                                        'flex size-9 shrink-0 items-center justify-center rounded-lg',
+                                        monthlyHourBalance.net_shortage_minutes > 0
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-emerald-100 text-emerald-700',
+                                    )}
+                                >
+                                    <CalendarClock className="size-4" />
+                                </span>
+                                <div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <h2 className="text-sm font-semibold">
+                                            Saldo Akumulasi Jam · {monthlyHourBalance.month_label}
+                                        </h2>
+                                        <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                            Reset otomatis setiap awal bulan
+                                        </span>
+                                    </div>
+                                    <p className="mt-0.5 text-xs text-muted-foreground">
+                                        Kelebihan menit kerja reguler di hari lain otomatis menutup kekurangan jam bulan ini (terpisah dari Lembur proyek).
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <div className="rounded-lg border bg-background px-3 py-1.5">
+                                    <span className="text-muted-foreground">Kurang Jam: </span>
+                                    <strong className="font-mono text-foreground">
+                                        {monthlyHourBalance.raw_shortage_minutes > 0
+                                            ? `-${monthlyHourBalance.raw_shortage_minutes} mnt`
+                                            : '0 mnt'}
+                                    </strong>
+                                </div>
+                                <div className="rounded-lg border bg-background px-3 py-1.5">
+                                    <span className="text-muted-foreground">Ganti / Surplus: </span>
+                                    <strong className="font-mono text-emerald-700">
+                                        +{monthlyHourBalance.surplus_minutes} mnt
+                                    </strong>
+                                </div>
+                                <div
+                                    className={cn(
+                                        'rounded-lg border px-3 py-1.5 font-semibold',
+                                        monthlyHourBalance.net_shortage_minutes > 0
+                                            ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                            : 'border-emerald-300 bg-emerald-50 text-emerald-800',
+                                    )}
+                                >
+                                    {monthlyHourBalance.net_shortage_minutes > 0 ? (
+                                        <>
+                                            Sisa:{' '}
+                                            <span className="font-mono">
+                                                -{monthlyHourBalance.net_shortage_minutes} mnt
+                                            </span>
+                                        </>
+                                    ) : monthlyHourBalance.raw_shortage_minutes > 0 ? (
+                                        'Lunas ✓ (0 mnt)'
+                                    ) : (
+                                        'Aman · 0 mnt'
+                                    )}
+                                </div>
+                            </div>
+                        </section>
+                    )}
+
                     {/* Bottom Section: Tabs for Personal Attendance History & Leave Requests */}
                     <section className="flex flex-col rounded-xl border bg-card">
                         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5">
@@ -1799,7 +1987,7 @@ export default function AttendanceIndex({
                                     )}
                                 >
                                     <FileText className="size-3.5" />
-                                    Pengajuan Izin, Cuti, Sakit & WFH ({leaveRequests.length})
+                                    Pengajuan Izin, Cuti, WFH & Terlambat ({leaveRequests.length})
                                 </button>
                             </div>
 
@@ -1824,20 +2012,35 @@ export default function AttendanceIndex({
                                     onSubmit={handleLeaveSubmit}
                                     className="flex flex-col gap-3.5 rounded-xl border bg-background p-4"
                                 >
-                                    <h3 className="text-sm font-semibold">Ajukan Izin / Cuti / Sakit / WFH</h3>
+                                    <h3 className="text-sm font-semibold">
+                                        Ajukan Izin / Terlambat / Cuti / WFH
+                                    </h3>
 
                                     <div>
                                         <label className="mb-1 block text-xs font-medium">Jenis Permohonan *</label>
                                         <select
                                             value={leaveForm.data.type}
-                                            onChange={(e) =>
-                                                leaveForm.setData(
-                                                    'type',
-                                                    e.target.value as 'izin' | 'cuti' | 'sakit' | 'wfh',
-                                                )
-                                            }
+                                            onChange={(e) => {
+                                                const nextType = e.target.value as
+                                                    | 'izin'
+                                                    | 'cuti'
+                                                    | 'sakit'
+                                                    | 'wfh'
+                                                    | 'izin_terlambat';
+                                                leaveForm.setData({
+                                                    ...leaveForm.data,
+                                                    type: nextType,
+                                                    end_date:
+                                                        nextType === 'izin_terlambat'
+                                                            ? leaveForm.data.start_date
+                                                            : leaveForm.data.end_date,
+                                                });
+                                            }}
                                             className="h-9 w-full rounded-lg border bg-card px-2.5 text-sm outline-none"
                                         >
+                                            <option value="izin_terlambat">
+                                                Izin Terlambat (Tetap Check-in · Tidak Potong Cuti)
+                                            </option>
                                             <option value="wfh">
                                                 Izin WFH (Work From Home — Tetap Kerja {officeSetting.standard_work_hours} Jam)
                                             </option>
@@ -1852,35 +2055,78 @@ export default function AttendanceIndex({
                                                 Setelah di-ACC Super Admin, tombol <strong>Check-in WFH</strong> otomatis terbuka pada tanggal tersebut (tetap wajib kerja {officeSetting.standard_work_hours} jam &amp; dihitung Hadir).
                                             </p>
                                         )}
+                                        {leaveForm.data.type === 'izin_terlambat' && (
+                                            <p className="mt-1.5 rounded-md border border-amber-200 bg-amber-50/80 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-900">
+                                                Anda tetap melakukan <strong>Check-in seperti biasa</strong> saat tiba. Super Admin akan memilih skema <strong>Ganti / Akumulasi Bulanan</strong> (bisa diganti hari ini atau hari kerja lain dalam bulan yang sama) atau <strong>Pulang Normal</strong> untuk kondisi darurat/medis.
+                                            </p>
+                                        )}
                                     </div>
 
-                                    <div className="grid grid-cols-2 gap-2.5">
-                                        <div>
-                                            <label className="mb-1 block text-xs font-medium">Tanggal Mulai *</label>
-                                            <input
-                                                type="date"
-                                                required
-                                                value={leaveForm.data.start_date}
-                                                onChange={(e) =>
-                                                    leaveForm.setData('start_date', e.target.value)
-                                                }
-                                                className="h-9 w-full rounded-lg border bg-card px-2.5 text-xs outline-none"
-                                            />
+                                    {leaveForm.data.type === 'izin_terlambat' ? (
+                                        <div className="grid grid-cols-2 gap-2.5">
+                                            <div>
+                                                <label className="mb-1 block text-xs font-medium">Tanggal *</label>
+                                                <input
+                                                    type="date"
+                                                    required
+                                                    value={leaveForm.data.start_date}
+                                                    onChange={(e) =>
+                                                        leaveForm.setData({
+                                                            ...leaveForm.data,
+                                                            start_date: e.target.value,
+                                                            end_date: e.target.value,
+                                                        })
+                                                    }
+                                                    className="h-9 w-full rounded-lg border bg-card px-2.5 text-xs outline-none"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="mb-1 block text-xs font-medium">
+                                                    Perkiraan Jam Tiba (WIB) *
+                                                </label>
+                                                <input
+                                                    type="time"
+                                                    required
+                                                    value={leaveForm.data.estimated_arrival_time}
+                                                    onChange={(e) =>
+                                                        leaveForm.setData(
+                                                            'estimated_arrival_time',
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                    className="h-9 w-full rounded-lg border bg-card px-2.5 text-xs outline-none"
+                                                />
+                                            </div>
                                         </div>
-                                        <div>
-                                            <label className="mb-1 block text-xs font-medium">Tanggal Selesai *</label>
-                                            <input
-                                                type="date"
-                                                required
-                                                min={leaveForm.data.start_date}
-                                                value={leaveForm.data.end_date}
-                                                onChange={(e) =>
-                                                    leaveForm.setData('end_date', e.target.value)
-                                                }
-                                                className="h-9 w-full rounded-lg border bg-card px-2.5 text-xs outline-none"
-                                            />
+                                    ) : (
+                                        <div className="grid grid-cols-2 gap-2.5">
+                                            <div>
+                                                <label className="mb-1 block text-xs font-medium">Tanggal Mulai *</label>
+                                                <input
+                                                    type="date"
+                                                    required
+                                                    value={leaveForm.data.start_date}
+                                                    onChange={(e) =>
+                                                        leaveForm.setData('start_date', e.target.value)
+                                                    }
+                                                    className="h-9 w-full rounded-lg border bg-card px-2.5 text-xs outline-none"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="mb-1 block text-xs font-medium">Tanggal Selesai *</label>
+                                                <input
+                                                    type="date"
+                                                    required
+                                                    min={leaveForm.data.start_date}
+                                                    value={leaveForm.data.end_date}
+                                                    onChange={(e) =>
+                                                        leaveForm.setData('end_date', e.target.value)
+                                                    }
+                                                    className="h-9 w-full rounded-lg border bg-card px-2.5 text-xs outline-none"
+                                                />
+                                            </div>
                                         </div>
-                                    </div>
+                                    )}
 
                                     <div>
                                         <label className="mb-1 block text-xs font-medium">Keterangan / Alasan *</label>
@@ -1934,15 +2180,34 @@ export default function AttendanceIndex({
                                                                 <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
                                                                     Izin WFH
                                                                 </span>
+                                                            ) : lr.type === 'izin_terlambat' ? (
+                                                                <div className="flex flex-col items-start gap-0.5">
+                                                                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                                                                        Izin Terlambat
+                                                                    </span>
+                                                                    {lr.estimated_arrival_time && (
+                                                                        <span className="font-mono text-[10px] text-amber-800">
+                                                                            Est. {lr.estimated_arrival_time} WIB
+                                                                        </span>
+                                                                    )}
+                                                                </div>
                                                             ) : (
                                                                 lr.type
                                                             )}
                                                         </td>
                                                         <td className="px-4 py-3 font-mono text-xs">
-                                                            {lr.start_date} s/d {lr.end_date}
+                                                            {lr.type === 'izin_terlambat'
+                                                                ? lr.start_date
+                                                                : `${lr.start_date} s/d ${lr.end_date}`}
                                                         </td>
                                                         <td className="px-4 py-3 text-xs">
-                                                            {lr.total_days} hari kerja
+                                                            {lr.type === 'izin_terlambat'
+                                                                ? lr.late_compensation_mode === 'excused'
+                                                                    ? 'Pulang Normal'
+                                                                    : lr.late_compensation_mode === 'accumulate'
+                                                                    ? 'Akumulasi Bulanan'
+                                                                    : 'Menunggu Skema'
+                                                                : `${lr.total_days} hari kerja`}
                                                         </td>
                                                         <td className="px-4 py-3 text-xs text-muted-foreground">
                                                             {lr.reason}
@@ -1986,18 +2251,33 @@ export default function AttendanceIndex({
                                 </span>
                                 <div>
                                     <h3 className="text-base font-semibold">
-                                        Durasi Kerja Belum Mencapai 9 Jam
+                                        {isApprovedAccumulateLate
+                                            ? 'Check-out dengan Izin Terlambat (Akumulasi)'
+                                            : `Durasi Kerja Belum Mencapai ${officeSetting.standard_work_hours} Jam`}
                                     </h3>
                                     <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                                         Anda baru bekerja selama{' '}
                                         <strong className="text-foreground">
                                             {formatMinutes(elapsedMinutes)}
                                         </strong>{' '}
-                                        dari target {officeSetting.standard_work_hours} jam ({targetMinutes} menit). Checkout sekarang akan mencatat kekurangan{' '}
-                                        <strong className="text-amber-700">
-                                            {Math.max(0, targetMinutes - elapsedMinutes)} menit
-                                        </strong>{' '}
-                                        dengan status <code className="font-mono">kurang_jam</code>.
+                                        dari target {officeSetting.standard_work_hours} jam ({targetMinutes} menit).{' '}
+                                        {isApprovedAccumulateLate ? (
+                                            <>
+                                                Sisa{' '}
+                                                <strong className="text-amber-700">
+                                                    {Math.max(0, targetMinutes - elapsedMinutes)} menit
+                                                </strong>{' '}
+                                                akan masuk ke <strong>Saldo Akumulasi Jam bulan ini</strong> dan otomatis tertutup jika Anda bekerja lebih lama di hari kerja lain bulan ini (reset setiap awal bulan).
+                                            </>
+                                        ) : (
+                                            <>
+                                                Checkout sekarang akan mencatat kekurangan{' '}
+                                                <strong className="text-amber-700">
+                                                    {Math.max(0, targetMinutes - elapsedMinutes)} menit
+                                                </strong>{' '}
+                                                dengan status <code className="font-mono">kurang_jam</code> (dapat ditutup oleh surplus jam kerja bulan ini).
+                                            </>
+                                        )}
                                     </p>
                                 </div>
                             </div>
@@ -2014,7 +2294,9 @@ export default function AttendanceIndex({
                                     onClick={() => confirmCheckOut(elapsedMinutes)}
                                     className="h-9 rounded-lg bg-amber-600 px-3.5 text-xs font-medium text-white hover:bg-amber-700"
                                 >
-                                    Tetap Check-out (Catat Kurang Jam)
+                                    {isApprovedAccumulateLate
+                                        ? 'Check-out & Masuk Akumulasi'
+                                        : 'Tetap Check-out (Catat Kurang Jam)'}
                                 </button>
                             </div>
                         </div>

@@ -45,9 +45,11 @@ type LeaveRequestItem = {
     employee_code: string;
     position: string;
     annual_leave_quota: number;
-    type: 'izin' | 'cuti' | 'sakit' | 'wfh';
+    type: 'izin' | 'cuti' | 'sakit' | 'wfh' | 'izin_terlambat';
     start_date: string;
     end_date: string;
+    estimated_arrival_time?: string | null;
+    late_compensation_mode?: 'accumulate' | 'excused' | null;
     total_days: number;
     reason: string;
     status: 'pending' | 'approved' | 'rejected';
@@ -120,10 +122,17 @@ export default function AttendanceApprovals({
         );
     };
 
-    const handleLeaveAction = (id: number, action: 'approve' | 'reject') => {
+    const handleLeaveAction = (
+        id: number,
+        action: 'approve' | 'reject',
+        lateCompensationMode?: 'accumulate' | 'excused',
+    ) => {
         router.patch(
             route('attendance.approvals.leave', id),
-            { action },
+            {
+                action,
+                ...(lateCompensationMode ? { late_compensation_mode: lateCompensationMode } : {}),
+            },
             { preserveScroll: true },
         );
     };
@@ -310,7 +319,7 @@ export default function AttendanceApprovals({
                                     )}
                                 >
                                     <FileText className="size-3.5" />
-                                    Izin, Cuti & WFH
+                                    Izin, Cuti, WFH & Terlambat
                                     {counts.leave_pending > 0 && (
                                         <span className="rounded-full bg-primary px-1.5 py-px text-[10px] font-semibold text-primary-foreground">
                                             {counts.leave_pending}
@@ -543,6 +552,17 @@ export default function AttendanceApprovals({
                                                             <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-900">
                                                                 Izin WFH (Remote)
                                                             </span>
+                                                        ) : lr.type === 'izin_terlambat' ? (
+                                                            <div className="flex flex-col items-start gap-1">
+                                                                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+                                                                    Izin Terlambat
+                                                                </span>
+                                                                {lr.estimated_arrival_time && (
+                                                                    <span className="font-mono text-[11px] text-amber-800">
+                                                                        Est. tiba {lr.estimated_arrival_time} WIB
+                                                                    </span>
+                                                                )}
+                                                            </div>
                                                         ) : (
                                                             <span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-medium capitalize text-accent-foreground">
                                                                 {lr.type}
@@ -550,15 +570,34 @@ export default function AttendanceApprovals({
                                                         )}
                                                     </td>
                                                     <td className="px-4 py-3.5 font-mono text-xs">
-                                                        {lr.start_date} s/d {lr.end_date}
+                                                        {lr.type === 'izin_terlambat'
+                                                            ? lr.start_date
+                                                            : `${lr.start_date} s/d ${lr.end_date}`}
                                                     </td>
                                                     <td className="px-4 py-3.5 text-xs">
-                                                        <p className="font-medium">{lr.total_days} hari kerja</p>
-                                                        <p className="text-muted-foreground">
-                                                            {lr.type === 'wfh'
-                                                                ? 'Membuka akses Check-in WFH 9 jam'
-                                                                : `Kuota tahunan: ${lr.annual_leave_quota} hari`}
-                                                        </p>
+                                                        {lr.type === 'izin_terlambat' ? (
+                                                            <>
+                                                                <p className="font-medium">
+                                                                    {lr.late_compensation_mode === 'excused'
+                                                                        ? 'Pulang Normal (Dimaafkan)'
+                                                                        : lr.late_compensation_mode === 'accumulate'
+                                                                        ? 'Ganti / Akumulasi Bulanan'
+                                                                        : 'Pilih skema saat ACC'}
+                                                                </p>
+                                                                <p className="text-muted-foreground">
+                                                                    Tidak memotong kuota cuti
+                                                                </p>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <p className="font-medium">{lr.total_days} hari kerja</p>
+                                                                <p className="text-muted-foreground">
+                                                                    {lr.type === 'wfh'
+                                                                        ? 'Membuka akses Check-in WFH 9 jam'
+                                                                        : `Kuota tahunan: ${lr.annual_leave_quota} hari`}
+                                                                </p>
+                                                            </>
+                                                        )}
                                                     </td>
                                                     <td className="px-4 py-3.5 text-xs text-muted-foreground">
                                                         {lr.reason}
@@ -579,31 +618,81 @@ export default function AttendanceApprovals({
                                                     </td>
                                                     <td className="px-5 py-3.5 text-right">
                                                         {lr.status === 'pending' ? (
-                                                            <div className="inline-flex items-center gap-1.5">
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() =>
-                                                                        handleLeaveAction(lr.id, 'approve')
-                                                                    }
-                                                                    className="inline-flex h-8 items-center gap-1 rounded-md bg-success px-2.5 text-xs font-medium text-success-foreground hover:bg-success/90"
-                                                                >
-                                                                    <Check className="size-3.5" />
-                                                                    Setujui
-                                                                </button>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() =>
-                                                                        handleLeaveAction(lr.id, 'reject')
-                                                                    }
-                                                                    className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium text-destructive hover:bg-destructive/10"
-                                                                >
-                                                                    <X className="size-3.5" />
-                                                                    Tolak
-                                                                </button>
-                                                            </div>
+                                                            lr.type === 'izin_terlambat' ? (
+                                                                <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            handleLeaveAction(
+                                                                                lr.id,
+                                                                                'approve',
+                                                                                'accumulate',
+                                                                            )
+                                                                        }
+                                                                        title="Target jam kerja tetap penuh. Kekurangan jam dapat diganti hari ini atau masuk akumulasi bulanan."
+                                                                        className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                                                                    >
+                                                                        <Check className="size-3.5" />
+                                                                        ACC · Akumulasi
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            handleLeaveAction(
+                                                                                lr.id,
+                                                                                'approve',
+                                                                                'excused',
+                                                                            )
+                                                                        }
+                                                                        title="Keterlambatan dimaafkan (darurat/medis). Jam kerja dihitung dari 08:00 WIB sehingga bisa pulang normal."
+                                                                        className="inline-flex h-8 items-center gap-1 rounded-md bg-success px-2.5 text-xs font-medium text-success-foreground hover:bg-success/90"
+                                                                    >
+                                                                        <Check className="size-3.5" />
+                                                                        ACC · Pulang Normal
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            handleLeaveAction(lr.id, 'reject')
+                                                                        }
+                                                                        className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium text-destructive hover:bg-destructive/10"
+                                                                    >
+                                                                        <X className="size-3.5" />
+                                                                        Tolak
+                                                                    </button>
+                                                                </div>
+                                                            ) : (
+                                                                <div className="inline-flex items-center gap-1.5">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            handleLeaveAction(lr.id, 'approve')
+                                                                        }
+                                                                        className="inline-flex h-8 items-center gap-1 rounded-md bg-success px-2.5 text-xs font-medium text-success-foreground hover:bg-success/90"
+                                                                    >
+                                                                        <Check className="size-3.5" />
+                                                                        Setujui
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            handleLeaveAction(lr.id, 'reject')
+                                                                        }
+                                                                        className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium text-destructive hover:bg-destructive/10"
+                                                                    >
+                                                                        <X className="size-3.5" />
+                                                                        Tolak
+                                                                    </button>
+                                                                </div>
+                                                            )
                                                         ) : (
                                                             <span className="text-xs text-muted-foreground">
-                                                                Selesai diverifikasi
+                                                                {lr.type === 'izin_terlambat' &&
+                                                                lr.status === 'approved'
+                                                                    ? lr.late_compensation_mode === 'excused'
+                                                                        ? 'Disetujui · Pulang Normal'
+                                                                        : 'Disetujui · Akumulasi'
+                                                                    : 'Selesai diverifikasi'}
                                                             </span>
                                                         )}
                                                     </td>

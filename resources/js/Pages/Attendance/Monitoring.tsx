@@ -23,6 +23,17 @@ import { AppShell } from '@/Components/dashboard/app-shell';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 
+type TodayLatePermit = {
+    id: number;
+    user_id: number;
+    user_name: string;
+    employee_code: string;
+    estimated_arrival_time?: string | null;
+    late_compensation_mode?: 'accumulate' | 'excused' | null;
+    status: 'pending' | 'approved';
+    reason: string;
+};
+
 type RecapRow = {
     user_id: number;
     name: string;
@@ -34,6 +45,18 @@ type RecapRow = {
     site_visit_days: number;
     kurang_jam_days: number;
     shortage_minutes: number;
+    raw_shortage_minutes?: number;
+    surplus_minutes?: number;
+    offset_minutes?: number;
+    net_shortage_minutes?: number;
+    late_permit_count?: number;
+    today_late_permit?: {
+        id: number;
+        estimated_arrival_time?: string | null;
+        late_compensation_mode?: 'accumulate' | 'excused' | null;
+        status: 'pending' | 'approved';
+        reason: string;
+    } | null;
     leave_days: number;
     ganti_hari_days: number;
     alpha_days: number;
@@ -87,6 +110,7 @@ interface Props {
         not_yet_present: number;
         total_team: number;
     };
+    todayLatePermits?: TodayLatePermit[];
     monthlyRecap: RecapRow[];
     recentLogs: RecentLog[];
     overtimeLogs: OvertimeLog[];
@@ -157,6 +181,7 @@ function formatOvertimeDateShort(dateStr: string): string {
 
 export default function AttendanceMonitoring({
     todayTracker,
+    todayLatePermits = [],
     monthlyRecap,
     recentLogs,
     overtimeLogs = [],
@@ -699,6 +724,58 @@ export default function AttendanceMonitoring({
                         })}
                     </section>
 
+                    {/* Today's Late Permits Live Strip */}
+                    {todayLatePermits.length > 0 && (
+                        <section className="rounded-xl border border-amber-300/80 bg-amber-50/75 px-4 py-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 text-xs font-semibold text-amber-950">
+                                    <ClockAlert className="size-4 text-amber-700" />
+                                    <span>
+                                        Izin Terlambat Hari Ini ({todayLatePermits.length} karyawan)
+                                    </span>
+                                </div>
+                                <a
+                                    href={route('attendance.approvals')}
+                                    className="text-xs font-medium text-amber-900 underline hover:text-amber-950"
+                                >
+                                    Kelola di Pusat Approval →
+                                </a>
+                            </div>
+                            <div className="mt-2 flex flex-wrap gap-2">
+                                {todayLatePermits.map((lp) => (
+                                    <div
+                                        key={lp.id}
+                                        className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-white/90 px-3 py-1.5 text-xs"
+                                    >
+                                        <span className="font-semibold text-foreground">{lp.user_name}</span>
+                                        {lp.estimated_arrival_time && (
+                                            <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-900">
+                                                Est. {lp.estimated_arrival_time} WIB
+                                            </span>
+                                        )}
+                                        <span
+                                            className={cn(
+                                                'rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                                                lp.status === 'approved'
+                                                    ? 'bg-emerald-100 text-emerald-800'
+                                                    : 'bg-amber-200/80 text-amber-950',
+                                            )}
+                                        >
+                                            {lp.status === 'approved'
+                                                ? lp.late_compensation_mode === 'excused'
+                                                    ? 'ACC · Pulang Normal'
+                                                    : 'ACC · Akumulasi'
+                                                : 'Menunggu ACC'}
+                                        </span>
+                                        <span className="max-w-[220px] truncate text-[11px] text-muted-foreground">
+                                            “{lp.reason}”
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
+                    )}
+
                     {/* Monthly Recap Table */}
                     <section className="flex flex-col rounded-xl border bg-card">
                         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
@@ -750,7 +827,7 @@ export default function AttendanceMonitoring({
                                         <th className="px-4 py-3">Divisi</th>
                                         <th className="px-4 py-3 text-center">Hari Hadir</th>
                                         <th className="px-4 py-3 text-center">Site Visit</th>
-                                        <th className="px-4 py-3 text-center">Kurang Jam</th>
+                                        <th className="px-4 py-3 text-center">Akumulasi Kurang Jam</th>
                                         <th className="px-4 py-3 text-center">Izin / Cuti</th>
                                         <th className="px-4 py-3 text-center">Ganti Hari</th>
                                         <th className="px-4 py-3 text-center">Lembur Approved</th>
@@ -779,13 +856,45 @@ export default function AttendanceMonitoring({
                                                 {row.site_visit_days} hr
                                             </td>
                                             <td className="px-4 py-3.5 text-center font-mono text-xs">
-                                                {row.shortage_minutes > 0 ? (
-                                                    <span className="rounded bg-warning/20 px-2 py-0.5 text-amber-800">
-                                                        {row.kurang_jam_days}x (-{row.shortage_minutes}m)
-                                                    </span>
-                                                ) : (
-                                                    <span className="text-muted-foreground">0</span>
-                                                )}
+                                                {(() => {
+                                                    const raw = row.raw_shortage_minutes ?? row.shortage_minutes;
+                                                    const offset = row.offset_minutes ?? 0;
+                                                    const net = row.net_shortage_minutes ?? row.shortage_minutes;
+                                                    const lateCount = row.late_permit_count ?? 0;
+
+                                                    return (
+                                                        <div className="flex flex-col items-center gap-1">
+                                                            {net > 0 ? (
+                                                                <span
+                                                                    title={`Kurang kotor ${raw}m · Tertutup ganti jam ${offset}m · Sisa ${net}m`}
+                                                                    className="rounded bg-warning/20 px-2 py-0.5 font-semibold text-amber-800"
+                                                                >
+                                                                    Sisa -{net}m
+                                                                </span>
+                                                            ) : raw > 0 ? (
+                                                                <span
+                                                                    title={`Kurang kotor ${raw}m sudah tertutup seluruhnya oleh surplus jam kerja (+${offset}m)`}
+                                                                    className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800"
+                                                                >
+                                                                    Lunas ✓
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-muted-foreground">0</span>
+                                                            )}
+                                                            {(raw > 0 || lateCount > 0) && (
+                                                                <span className="font-sans text-[10px] text-muted-foreground">
+                                                                    {raw > 0 && offset > 0
+                                                                        ? `${raw}m · ganti +${offset}m`
+                                                                        : raw > 0
+                                                                        ? `${row.kurang_jam_days}x kurang`
+                                                                        : ''}
+                                                                    {raw > 0 && lateCount > 0 ? ' · ' : ''}
+                                                                    {lateCount > 0 ? `${lateCount}x telat` : ''}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })()}
                                             </td>
                                             <td className="px-4 py-3.5 text-center font-mono text-xs">
                                                 {row.leave_days} hr

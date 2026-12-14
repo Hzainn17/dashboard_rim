@@ -97,6 +97,18 @@ class HandleInertiaRequests extends Middleware
                 ->exists()
             : false;
 
+        $todayLatePermit = $user
+            ? LeaveRequest::query()
+                ->where('user_id', $user->id)
+                ->where('type', 'izin_terlambat')
+                ->whereDate('start_date', '<=', Carbon::today())
+                ->whereDate('end_date', '>=', Carbon::today())
+                ->whereIn('status', ['approved', 'pending'])
+                ->orderByRaw("CASE WHEN status = 'approved' THEN 0 ELSE 1 END")
+                ->latest('created_at')
+                ->first()
+            : null;
+
         $unclosedPastAtt = $user
             ? Attendance::query()
                 ->where('user_id', $user->id)
@@ -183,6 +195,13 @@ class HandleInertiaRequests extends Middleware
                     'end_date' => $approvedWfhToday->end_date->format('Y-m-d'),
                 ] : null,
                 'pendingWfhToday' => $pendingWfhToday,
+                'todayLatePermit' => $todayLatePermit ? [
+                    'id' => $todayLatePermit->id,
+                    'estimated_arrival_time' => $todayLatePermit->estimated_arrival_time,
+                    'late_compensation_mode' => $todayLatePermit->late_compensation_mode,
+                    'status' => $todayLatePermit->status,
+                    'reason' => $todayLatePermit->reason,
+                ] : null,
                 'secondsUntilCheckInOpen' => 0,
                 'workType' => $user?->employee?->work_type ?? 'kantor',
                 'isFreelancer' => $user ? $user->isFreelancer() : false,

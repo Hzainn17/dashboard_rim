@@ -62,6 +62,11 @@ export function AttendanceWidget() {
     const activeOvertime = auth?.activeOvertime ?? null;
     const hasLeaveToday = auth?.hasLeaveToday ?? false;
     const approvedWfhToday = auth?.approvedWfhToday ?? null;
+    const todayLatePermit = auth?.todayLatePermit ?? null;
+    const isApprovedAccumulateLate =
+        todayLatePermit?.status === 'approved' && todayLatePermit.late_compensation_mode === 'accumulate';
+    const isApprovedExcusedLate =
+        todayLatePermit?.status === 'approved' && todayLatePermit.late_compensation_mode === 'excused';
     const canUseWfh = !!approvedWfhToday || auth?.todayAttendance?.mode === 'wfh';
     const isLockedDay =
         ['ganti_hari', 'izin', 'cuti', 'sakit'].includes(auth?.todayAttendance?.status ?? '') ||
@@ -119,8 +124,33 @@ export function AttendanceWidget() {
     const isOfficeOutOfRadius =
         isWorking && mode === 'office' && gps.status === 'ready' && !gps.isWithinRadius;
     const isOfficeGpsMissing = isWorking && mode === 'office' && gps.status !== 'ready';
+    const normalClosingTime = checkedInAt
+        ? (() => {
+              const d = new Date(
+                  checkedInAt.getFullYear(),
+                  checkedInAt.getMonth(),
+                  checkedInAt.getDate(),
+                  8,
+                  0,
+                  0,
+                  0,
+              );
+              d.setMinutes(d.getMinutes() + targetWorkMinutes);
+              return d;
+          })()
+        : null;
+    const canAccumulateCheckoutNow =
+        isWorking &&
+        isApprovedAccumulateLate &&
+        !auth?.todayAttendance?.is_weekend &&
+        elapsed < TARGET_MS &&
+        !!normalClosingTime &&
+        Date.now() >= normalClosingTime.getTime();
     const isBeforeTargetCheckout =
-        isWorking && !auth?.todayAttendance?.is_weekend && elapsed < TARGET_MS;
+        isWorking &&
+        !auth?.todayAttendance?.is_weekend &&
+        elapsed < TARGET_MS &&
+        !canAccumulateCheckoutNow;
 
     const handleCheckOutClick = () => {
         if (isOfficeOutOfRadius || todayUnfinishedDailyTasks.length > 0) {
@@ -174,6 +204,40 @@ export function AttendanceWidget() {
                         >
                             Konfirmasi
                         </button>
+                    </div>
+                )}
+
+                {todayLatePermit && (
+                    <div
+                        className={cn(
+                            'flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs',
+                            todayLatePermit.status === 'approved'
+                                ? isApprovedExcusedLate
+                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                                    : 'border-primary/30 bg-accent/60 text-foreground'
+                                : 'border-amber-300 bg-amber-50 text-amber-950',
+                        )}
+                    >
+                        <span className="flex items-center gap-1.5 truncate">
+                            <Clock className="size-3.5 shrink-0" />
+                            {todayLatePermit.status === 'pending' ? (
+                                <>
+                                    Izin Terlambat{' '}
+                                    {todayLatePermit.estimated_arrival_time && (
+                                        <strong>(Est. {todayLatePermit.estimated_arrival_time})</strong>
+                                    )}{' '}
+                                    · Menunggu ACC
+                                </>
+                            ) : isApprovedExcusedLate ? (
+                                <>
+                                    <strong>Izin Terlambat ACC</strong> · Pulang Normal (dari 08:00)
+                                </>
+                            ) : (
+                                <>
+                                    <strong>Izin Terlambat ACC</strong> · Ganti / Akumulasi Bulanan
+                                </>
+                            )}
+                        </span>
                     </div>
                 )}
 
@@ -467,7 +531,11 @@ export function AttendanceWidget() {
                                     className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-primary/35 bg-card text-sm font-medium text-foreground transition-colors outline-none hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     <LogOut className="size-4 text-primary" aria-hidden="true" />
-                                    {isOfficeGpsMissing ? 'Aktifkan Izin GPS untuk Check-out' : 'Check-out'}
+                                    {isOfficeGpsMissing
+                                        ? 'Aktifkan Izin GPS untuk Check-out'
+                                        : canAccumulateCheckoutNow
+                                        ? 'Check-out (Masuk Akumulasi)'
+                                        : 'Check-out'}
                                 </button>
                             )}
                             <div className="flex items-center justify-between px-0.5 text-[11px] text-muted-foreground">
@@ -586,18 +654,33 @@ export function AttendanceWidget() {
                             </span>
                             <div>
                                 <h3 className="text-base font-semibold">
-                                    Durasi Kerja Belum Mencapai 9 Jam
+                                    {isApprovedAccumulateLate
+                                        ? 'Check-out dengan Izin Terlambat (Akumulasi)'
+                                        : `Durasi Kerja Belum Mencapai ${targetWorkHours} Jam`}
                                 </h3>
                                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                                     Anda baru bekerja selama{' '}
                                     <strong className="text-foreground">
                                         {formatDuration(elapsed, false)}
                                     </strong>{' '}
-                                    dari target {targetWorkHours} jam ({targetWorkMinutes} menit). Checkout sekarang akan mencatat kekurangan{' '}
-                                    <strong className="text-amber-700">
-                                        {shortageMinutes} menit
-                                    </strong>{' '}
-                                    dengan status <code className="font-mono">kurang_jam</code>.
+                                    dari target {targetWorkHours} jam ({targetWorkMinutes} menit).{' '}
+                                    {isApprovedAccumulateLate ? (
+                                        <>
+                                            Sisa{' '}
+                                            <strong className="text-amber-700">
+                                                {shortageMinutes} menit
+                                            </strong>{' '}
+                                            akan masuk ke <strong>Saldo Akumulasi Jam bulan ini</strong> (reset otomatis tiap awal bulan).
+                                        </>
+                                    ) : (
+                                        <>
+                                            Checkout sekarang akan mencatat kekurangan{' '}
+                                            <strong className="text-amber-700">
+                                                {shortageMinutes} menit
+                                            </strong>{' '}
+                                            dengan status <code className="font-mono">kurang_jam</code>.
+                                        </>
+                                    )}
                                 </p>
                             </div>
                         </div>
@@ -621,7 +704,9 @@ export function AttendanceWidget() {
                                 }}
                                 className="h-9 rounded-lg bg-amber-600 px-3.5 text-xs font-medium text-white hover:bg-amber-700"
                             >
-                                Tetap Check-out (Catat Kurang Jam)
+                                {isApprovedAccumulateLate
+                                    ? 'Check-out & Masuk Akumulasi'
+                                    : 'Tetap Check-out (Catat Kurang Jam)'}
                             </button>
                         </div>
                     </div>

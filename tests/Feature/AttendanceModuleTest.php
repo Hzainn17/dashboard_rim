@@ -1586,4 +1586,331 @@ class AttendanceModuleTest extends TestCase
                 ->where('monthlyRecap.0.overtime_amount', 75000)
             );
     }
+
+    public function test_employee_can_submit_izin_terlambat_without_locking_checkin_or_consuming_leave_quota(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-11-10 08:15:00'));
+        $office = OfficeSetting::current();
+        $employee = User::factory()->create();
+
+        // Missing estimated_arrival_time should fail validation
+        $this->actingAs($employee)
+            ->post(route('attendance.leave.store'), [
+                'type' => 'izin_terlambat',
+                'start_date' => '2026-11-10',
+                'reason' => 'Antar keluarga ke klinik pagi',
+            ])
+            ->assertSessionHasErrors('estimated_arrival_time');
+
+        // Valid submission succeeds
+        $this->actingAs($employee)
+            ->post(route('attendance.leave.store'), [
+                'type' => 'izin_terlambat',
+                'start_date' => '2026-11-10',
+                'estimated_arrival_time' => '09:30',
+                'reason' => 'Antar keluarga ke klinik pagi',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('leave_requests', [
+            'user_id' => $employee->id,
+            'type' => 'izin_terlambat',
+            'start_date' => '2026-11-10 00:00:00',
+            'end_date' => '2026-11-10 00:00:00',
+            'estimated_arrival_time' => '09:30',
+            'total_days' => 1,
+            'status' => 'pending',
+        ]);
+
+        // Duplicate late permit on the same date is rejected cleanly
+        $this->actingAs($employee)
+            ->post(route('attendance.leave.store'), [
+                'type' => 'izin_terlambat',
+                'start_date' => '2026-11-10',
+                'estimated_arrival_time' => '10:00',
+                'reason' => 'Pengajuan ganda',
+            ])
+            ->assertSessionHas('error');
+
+        // Shared props show todayLatePermit and do NOT lock check-in or reduce annual leave quota
+        $this->actingAs($employee)
+            ->get(route('attendance.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('auth.hasLeaveToday', false)
+                ->where('auth.todayLatePermit.estimated_arrival_time', '09:30')
+                ->where('auth.todayLatePermit.status', 'pending')
+                ->where('leaveQuota.used_days', 0)
+            );
+
+        // Employee can still check in normally when arriving late
+        Carbon::setTestNow(Carbon::parse('2026-11-10 09:30:00'));
+        $this->actingAs($employee)
+            ->post(route('attendance.check-in'), [
+                'mode' => 'office',
+                'latitude' => $office->latitude,
+                'longitude' => $office->longitude,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('attendances', [
+            'user_id' => $employee->id,
+            'mode' => 'office',
+            'status' => 'hadir',
+        ]);
+
+        Carbon::setTestNow();
+    }
+
+    public function test_super_admin_approving_izin_terlambat_as_accumulate_offsets_shortage_within_same_month_and_resets_next_month(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-11-10 08:30:00'));
+        $office = OfficeSetting::current();
+        $superAdmin = User::factory()->superAdmin()->create();
+        $employee = User::factory()->create();
+
+        $latePermit = LeaveRequest::query()->create([
+            'user_id' => $employee->id,
+            'type' => 'izin_terlambat',
+            'start_date' => '2026-11-10',
+            'end_date' => '2026-11-10',
+            'estimated_arrival_time' => '09:00',
+            'total_days' => 1,
+            'reason' => 'Ban motor bocor di jalan',
+            'status' => 'pending',
+        ]);
+
+        // Super Admin approves as accumulate (must NOT lock attendance)
+        $this->actingAs($superAdmin)
+            ->patch(route('attendance.approvals.leave', $latePermit), [
+                'action' => 'approve',
+                'late_compensation_mode' => 'accumulate',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('leave_requests', [
+            'id' => $latePermit->id,
+            'status' => 'approved',
+            'late_compensation_mode' => 'accumulate',
+        ]);
+        $this->assertSame(0, Attendance::query()->where('user_id', $employee->id)->count());
+
+        // Day 1 (Nov 10): arrives 09:00, leaves at normal 17:00 => 480m worked, 60m shortage
+        Carbon::setTestNow(Carbon::parse('2026-11-10 09:00:00'));
+        $this->actingAs($employee)->post(route('attendance.check-in'), [
+            'mode' => 'office',
+            'latitude' => $office->latitude,
+            'longitude' => $office->longitude,
+        ]);
+
+        Carbon::setTestNow(Carbon::parse('2026-11-10 17:00:00'));
+        $this->actingAs($employee)->post(route('attendance.check-out'), [
+            'latitude' => $office->latitude,
+            'longitude' => $office->longitude,
+        ]);
+
+        $this->assertDatabaseHas('attendances', [
+            'user_id' => $employee->id,
+            'actual_work_minutes' => 480,
+            'shortage_minutes' => 60,
+            'status' => 'kurang_jam',
+        ]);
+
+        // Day 2 & Day 3: works 08:00 -> 17:30 (+30m surplus each day = +60m total)
+        foreach (['2026-11-11', '2026-11-12'] as $dateStr) {
+            Attendance::query()->create([
+                'user_id' => $employee->id,
+                'date' => $dateStr,
+                'mode' => 'office',
+                'is_weekend' => false,
+                'check_in_at' => Carbon::parse("{$dateStr} 08:00:00"),
+                'check_out_at' => Carbon::parse("{$dateStr} 17:30:00"),
+                'target_work_minutes' => 540,
+                'actual_work_minutes' => 570,
+                'shortage_minutes' => 0,
+                'status' => 'hadir',
+            ]);
+        }
+
+        // Balance in November is fully paid off (raw 60, surplus 60, offset 60, net 0)
+        Carbon::setTestNow(Carbon::parse('2026-11-12 18:00:00'));
+        $this->actingAs($employee)
+            ->get(route('attendance.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('monthlyHourBalance.raw_shortage_minutes', 60)
+                ->where('monthlyHourBalance.surplus_minutes', 60)
+                ->where('monthlyHourBalance.offset_minutes', 60)
+                ->where('monthlyHourBalance.net_shortage_minutes', 0)
+                ->where('monthlyHourBalance.late_permit_count', 1)
+            );
+
+        // Next month (December) resets automatically to 0
+        Carbon::setTestNow(Carbon::parse('2026-12-01 09:00:00'));
+        $this->actingAs($employee)
+            ->get(route('attendance.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('monthlyHourBalance.raw_shortage_minutes', 0)
+                ->where('monthlyHourBalance.surplus_minutes', 0)
+                ->where('monthlyHourBalance.net_shortage_minutes', 0)
+                ->where('monthlyHourBalance.late_permit_count', 0)
+            );
+
+        Carbon::setTestNow();
+    }
+
+    public function test_super_admin_approving_izin_terlambat_as_excused_counts_hours_from_eight_am_and_recalculates_retroactively(): void
+    {
+        $office = OfficeSetting::current();
+        $superAdmin = User::factory()->superAdmin()->create();
+        $employeeA = User::factory()->create();
+        $employeeB = User::factory()->create();
+
+        // Case A: Approved as excused BEFORE checkout
+        Carbon::setTestNow(Carbon::parse('2026-11-16 09:30:00'));
+        $permitA = LeaveRequest::query()->create([
+            'user_id' => $employeeA->id,
+            'type' => 'izin_terlambat',
+            'start_date' => '2026-11-16',
+            'end_date' => '2026-11-16',
+            'estimated_arrival_time' => '09:30',
+            'total_days' => 1,
+            'reason' => 'Kontrol dokter gigi pagi',
+            'status' => 'pending',
+        ]);
+
+        $this->actingAs($superAdmin)
+            ->patch(route('attendance.approvals.leave', $permitA), [
+                'action' => 'approve',
+                'late_compensation_mode' => 'excused',
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($employeeA)->post(route('attendance.check-in'), [
+            'mode' => 'office',
+            'latitude' => $office->latitude,
+            'longitude' => $office->longitude,
+        ]);
+
+        Carbon::setTestNow(Carbon::parse('2026-11-16 17:00:00'));
+        $this->actingAs($employeeA)->post(route('attendance.check-out'), [
+            'latitude' => $office->latitude,
+            'longitude' => $office->longitude,
+        ]);
+
+        $this->assertDatabaseHas('attendances', [
+            'user_id' => $employeeA->id,
+            'actual_work_minutes' => 540,
+            'shortage_minutes' => 0,
+            'status' => 'hadir',
+        ]);
+
+        // Case B: Employee already checked out first (shortage recorded), then Super Admin approves as excused
+        $attB = Attendance::query()->create([
+            'user_id' => $employeeB->id,
+            'date' => '2026-11-16',
+            'mode' => 'office',
+            'is_weekend' => false,
+            'check_in_at' => Carbon::parse('2026-11-16 09:30:00'),
+            'check_out_at' => Carbon::parse('2026-11-16 17:00:00'),
+            'target_work_minutes' => 540,
+            'actual_work_minutes' => 450,
+            'shortage_minutes' => 90,
+            'status' => 'kurang_jam',
+        ]);
+
+        $permitB = LeaveRequest::query()->create([
+            'user_id' => $employeeB->id,
+            'type' => 'izin_terlambat',
+            'start_date' => '2026-11-16',
+            'end_date' => '2026-11-16',
+            'estimated_arrival_time' => '09:30',
+            'total_days' => 1,
+            'reason' => 'Urusan darurat keluarga',
+            'status' => 'pending',
+        ]);
+
+        $this->actingAs($superAdmin)
+            ->patch(route('attendance.approvals.leave', $permitB), [
+                'action' => 'approve',
+                'late_compensation_mode' => 'excused',
+            ])
+            ->assertRedirect();
+
+        $attB->refresh();
+        $this->assertSame(540, $attB->actual_work_minutes);
+        $this->assertSame(0, $attB->shortage_minutes);
+        $this->assertSame('hadir', $attB->status);
+
+        Carbon::setTestNow();
+    }
+
+    public function test_monitoring_displays_today_late_permits_and_accumulated_shortage_balance(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-11-18 09:00:00'));
+        $superAdmin = User::factory()->superAdmin()->create();
+        $staff = User::factory()->create(['name' => 'Alief Arsitek']);
+
+        LeaveRequest::query()->create([
+            'user_id' => $staff->id,
+            'type' => 'izin_terlambat',
+            'start_date' => '2026-11-18',
+            'end_date' => '2026-11-18',
+            'estimated_arrival_time' => '09:30',
+            'late_compensation_mode' => 'accumulate',
+            'total_days' => 1,
+            'reason' => 'Antar anak sekolah',
+            'status' => 'approved',
+        ]);
+
+        // 90m shortage on Nov 16, partially offset by 30m surplus on Nov 17 => net 60m
+        Attendance::query()->create([
+            'user_id' => $staff->id,
+            'date' => '2026-11-16',
+            'mode' => 'office',
+            'is_weekend' => false,
+            'check_in_at' => Carbon::parse('2026-11-16 09:30:00'),
+            'check_out_at' => Carbon::parse('2026-11-16 17:00:00'),
+            'target_work_minutes' => 540,
+            'actual_work_minutes' => 450,
+            'shortage_minutes' => 90,
+            'status' => 'kurang_jam',
+        ]);
+
+        Attendance::query()->create([
+            'user_id' => $staff->id,
+            'date' => '2026-11-17',
+            'mode' => 'office',
+            'is_weekend' => false,
+            'check_in_at' => Carbon::parse('2026-11-17 08:00:00'),
+            'check_out_at' => Carbon::parse('2026-11-17 17:30:00'),
+            'target_work_minutes' => 540,
+            'actual_work_minutes' => 570,
+            'shortage_minutes' => 0,
+            'status' => 'hadir',
+        ]);
+
+        $this->actingAs($superAdmin)
+            ->get(route('attendance.monitoring', ['month' => 11, 'year' => 2026]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Attendance/Monitoring')
+                ->has('todayLatePermits', 1)
+                ->where('todayLatePermits.0.user_name', 'Alief Arsitek')
+                ->where('todayLatePermits.0.estimated_arrival_time', '09:30')
+                ->where('todayLatePermits.0.late_compensation_mode', 'accumulate')
+                ->where('monthlyRecap.0.raw_shortage_minutes', 90)
+                ->where('monthlyRecap.0.surplus_minutes', 30)
+                ->where('monthlyRecap.0.offset_minutes', 30)
+                ->where('monthlyRecap.0.net_shortage_minutes', 60)
+                ->where('monthlyRecap.0.shortage_minutes', 60)
+                ->where('monthlyRecap.0.late_permit_count', 1)
+            );
+
+        Carbon::setTestNow();
+    }
 }

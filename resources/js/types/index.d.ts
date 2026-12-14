@@ -187,6 +187,13 @@ export type PageProps<
             end_date: string;
         } | null;
         pendingWfhToday?: boolean;
+        todayLatePermit?: {
+            id: number;
+            estimated_arrival_time?: string | null;
+            late_compensation_mode?: 'accumulate' | 'excused' | null;
+            status: 'pending' | 'approved';
+            reason: string;
+        } | null;
         secondsUntilCheckInOpen?: number;
         workType?: 'kantor' | 'lapangan';
         isFreelancer?: boolean;

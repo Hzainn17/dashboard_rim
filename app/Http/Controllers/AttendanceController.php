@@ -64,13 +64,38 @@ class AttendanceController extends Controller
             ->latest('start_at')
             ->first();
 
+        $excusedLookup = $this->excusedLatePermitLookup([$user->id]);
+
         $history = Attendance::query()
             ->with('siteVisitProject:id,name')
             ->where('user_id', $user->id)
             ->orderByDesc('date')
             ->take(180)
             ->get()
-            ->map(fn (Attendance $att) => $this->formatAttendance($att));
+            ->map(fn (Attendance $att) => $this->formatAttendance(
+                $att,
+                $excusedLookup["{$att->user_id}|{$att->date->format('Y-m-d')}"] ?? false,
+            ));
+
+        $currentMonthAttendances = Attendance::query()
+            ->where('user_id', $user->id)
+            ->whereMonth('date', $today->month)
+            ->whereYear('date', $today->year)
+            ->get();
+
+        $monthlyLatePermitCount = LeaveRequest::query()
+            ->where('user_id', $user->id)
+            ->where('type', 'izin_terlambat')
+            ->where('status', 'approved')
+            ->whereMonth('start_date', $today->month)
+            ->whereYear('start_date', $today->year)
+            ->count();
+
+        $monthlyHourBalance = [
+            ...Attendance::computeMonthlyHourBalance($currentMonthAttendances),
+            'late_permit_count' => $monthlyLatePermitCount,
+            'month_label' => $this->indonesianMonthName($today->month).' '.$today->year,
+        ];
 
         $leaveRequests = LeaveRequest::query()
             ->where('user_id', $user->id)
@@ -81,6 +106,8 @@ class AttendanceController extends Controller
                 'type' => $lr->type,
                 'start_date' => $lr->start_date->format('Y-m-d'),
                 'end_date' => $lr->end_date->format('Y-m-d'),
+                'estimated_arrival_time' => $lr->estimated_arrival_time,
+                'late_compensation_mode' => $lr->late_compensation_mode,
                 'total_days' => $lr->total_days,
                 'reason' => $lr->reason,
                 'status' => $lr->status,
@@ -123,8 +150,18 @@ class AttendanceController extends Controller
             ->values();
 
         return Inertia::render('Attendance/Index', [
-            'todayAttendance' => $todayAttendance ? $this->formatAttendance($todayAttendance) : null,
-            'unclosedPastAttendance' => $unclosedPastAttendance ? $this->formatAttendance($unclosedPastAttendance) : null,
+            'todayAttendance' => $todayAttendance
+                ? $this->formatAttendance(
+                    $todayAttendance,
+                    $excusedLookup["{$todayAttendance->user_id}|{$todayAttendance->date->format('Y-m-d')}"] ?? false,
+                )
+                : null,
+            'unclosedPastAttendance' => $unclosedPastAttendance
+                ? $this->formatAttendance(
+                    $unclosedPastAttendance,
+                    $excusedLookup["{$unclosedPastAttendance->user_id}|{$unclosedPastAttendance->date->format('Y-m-d')}"] ?? false,
+                )
+                : null,
             'activeOvertime' => $activeOvertime ? [
                 'id' => $activeOvertime->id,
                 'project_id' => $activeOvertime->project_id,
@@ -135,6 +172,7 @@ class AttendanceController extends Controller
                 'status' => $activeOvertime->status,
             ] : null,
             'history' => $history,
+            'monthlyHourBalance' => $monthlyHourBalance,
             'leaveRequests' => $leaveRequests,
             'leaveQuota' => [
                 'annual_quota' => $annualQuota,
@@ -397,7 +435,8 @@ class AttendanceController extends Controller
         }
 
         $checkOutAt = now();
-        $elapsedMinutes = $this->calculateWorkedMinutes($attendance->check_in_at, $checkOutAt);
+        $isExcusedLate = Attendance::hasExcusedLatePermit($user->id, $attendance->date);
+        $elapsedMinutes = $this->calculateWorkedMinutes($attendance->check_in_at, $checkOutAt, 1, $isExcusedLate);
         $actualMinutes = app()->isLocal() && $request->filled('simulated_minutes')
             ? max(1, $request->integer('simulated_minutes', $elapsedMinutes))
             : $elapsedMinutes;
@@ -595,20 +634,39 @@ class AttendanceController extends Controller
         $user = $request->user();
 
         $validated = $request->validate([
-            'type' => ['required', Rule::in(['izin', 'cuti', 'sakit', 'wfh'])],
+            'type' => ['required', Rule::in(['izin', 'cuti', 'sakit', 'wfh', 'izin_terlambat'])],
             'start_date' => ['required', 'date'],
-            'end_date' => ['required', 'date', 'after_or_equal:start_date'],
+            'end_date' => ['nullable', 'required_unless:type,izin_terlambat', 'date', 'after_or_equal:start_date'],
+            'estimated_arrival_time' => ['nullable', 'required_if:type,izin_terlambat', 'date_format:H:i'],
             'reason' => ['required', 'string', 'max:500'],
         ]);
 
-        $period = CarbonPeriod::create($validated['start_date'], $validated['end_date']);
-        $totalDays = 0;
-        foreach ($period as $date) {
-            if (! $user->isOffDay(Carbon::instance($date))) {
-                $totalDays++;
+        $isLatePermit = $validated['type'] === 'izin_terlambat';
+        $endDate = $isLatePermit ? $validated['start_date'] : (string) $validated['end_date'];
+
+        if ($isLatePermit) {
+            $alreadySubmitted = LeaveRequest::query()
+                ->where('user_id', $user->id)
+                ->where('type', 'izin_terlambat')
+                ->whereDate('start_date', $validated['start_date'])
+                ->whereIn('status', ['pending', 'approved'])
+                ->exists();
+
+            if ($alreadySubmitted) {
+                return redirect()->back()->with('error', 'Anda sudah memiliki pengajuan Izin Terlambat pada tanggal tersebut.');
             }
+
+            $totalDays = 1;
+        } else {
+            $period = CarbonPeriod::create($validated['start_date'], $endDate);
+            $totalDays = 0;
+            foreach ($period as $date) {
+                if (! $user->isOffDay(Carbon::instance($date))) {
+                    $totalDays++;
+                }
+            }
+            $totalDays = max(1, $totalDays);
         }
-        $totalDays = max(1, $totalDays);
 
         $lock = Cache::lock("leave-store:{$user->id}", 5);
         if (! $lock->get()) {
@@ -620,7 +678,9 @@ class AttendanceController extends Controller
                 'user_id' => $user->id,
                 'type' => $validated['type'],
                 'start_date' => $validated['start_date'],
-                'end_date' => $validated['end_date'],
+                'end_date' => $endDate,
+                'estimated_arrival_time' => $isLatePermit ? $validated['estimated_arrival_time'] : null,
+                'late_compensation_mode' => null,
                 'total_days' => $totalDays,
                 'reason' => $validated['reason'],
                 'status' => 'pending',
@@ -629,10 +689,17 @@ class AttendanceController extends Controller
             $lock->release();
         }
 
-        $typeLabel = $validated['type'] === 'wfh' ? 'Izin WFH' : $validated['type'];
+        $typeLabel = match ($validated['type']) {
+            'wfh' => 'Izin WFH',
+            'izin_terlambat' => 'Izin Terlambat',
+            default => $validated['type'],
+        };
+
         ActivityLog::record(
             action: 'leave.requested',
-            description: "{$user->name} mengajukan {$typeLabel} ({$totalDays} hari)",
+            description: $isLatePermit
+                ? "{$user->name} mengajukan Izin Terlambat tanggal {$validated['start_date']} (est. tiba {$validated['estimated_arrival_time']} WIB)"
+                : "{$user->name} mengajukan {$typeLabel} ({$totalDays} hari)",
             reference: $leave,
             user: $user,
         );
@@ -641,6 +708,13 @@ class AttendanceController extends Controller
             return redirect()->back()->with(
                 'success',
                 "Permohonan Izin WFH ({$totalDays} hari) berhasil dikirim ke Pusat Approval Super Admin. Mode Check-in WFH akan otomatis terbuka setelah disetujui.",
+            );
+        }
+
+        if ($isLatePermit) {
+            return redirect()->back()->with(
+                'success',
+                "Permohonan Izin Terlambat (estimasi tiba {$validated['estimated_arrival_time']} WIB) berhasil dikirim ke Super Admin. Anda tetap dapat Check-in seperti biasa saat tiba.",
             );
         }
 
@@ -728,8 +802,9 @@ class AttendanceController extends Controller
         }
 
         $defaultTargetMinutes = $user->dailyTargetWorkMinutes($attendance->date);
+        $isExcusedLate = Attendance::hasExcusedLatePermit($user->id, $attendance->date);
         $actualMinutes = $attendance->check_in_at
-            ? $this->calculateWorkedMinutes($attendance->check_in_at, $checkOutAt)
+            ? $this->calculateWorkedMinutes($attendance->check_in_at, $checkOutAt, 1, $isExcusedLate)
             : $defaultTargetMinutes;
 
         $targetMinutes = $attendance->target_work_minutes ?: $defaultTargetMinutes;
@@ -812,7 +887,8 @@ class AttendanceController extends Controller
         }
 
         $targetMinutes = $attendance->target_work_minutes ?: $user->dailyTargetWorkMinutes($attendance->date);
-        $elapsedFromCheckIn = $this->calculateWorkedMinutes($attendance->check_in_at, now(), 0);
+        $isExcusedLate = Attendance::hasExcusedLatePermit($user->id, $attendance->date);
+        $elapsedFromCheckIn = $this->calculateWorkedMinutes($attendance->check_in_at, now(), 0, $isExcusedLate);
 
         if ($elapsedFromCheckIn < $targetMinutes) {
             $targetHours = round($targetMinutes / 60, 1);
@@ -824,11 +900,12 @@ class AttendanceController extends Controller
         }
 
         // Cap regular work at target 9 hours if user has exceeded it
+        $effectiveStart = Attendance::effectiveWorkStart($attendance->check_in_at, $isExcusedLate);
         $regCheckOutAt = $elapsedFromCheckIn >= $targetMinutes
-            ? $attendance->check_in_at->copy()->addMinutes($targetMinutes)
+            ? $effectiveStart->copy()->addMinutes($targetMinutes)
             : now();
 
-        $actualMinutes = $this->calculateWorkedMinutes($attendance->check_in_at, $regCheckOutAt, 0);
+        $actualMinutes = $this->calculateWorkedMinutes($attendance->check_in_at, $regCheckOutAt, 0, $isExcusedLate);
         $shortageMinutes = max(0, $targetMinutes - $actualMinutes);
 
         $attendance->update([
@@ -904,6 +981,8 @@ class AttendanceController extends Controller
                 'type' => $lr->type,
                 'start_date' => $lr->start_date->format('Y-m-d'),
                 'end_date' => $lr->end_date->format('Y-m-d'),
+                'estimated_arrival_time' => $lr->estimated_arrival_time,
+                'late_compensation_mode' => $lr->late_compensation_mode,
                 'total_days' => $lr->total_days,
                 'reason' => $lr->reason,
                 'status' => $lr->status,
@@ -1027,20 +1106,27 @@ class AttendanceController extends Controller
     {
         $validated = $request->validate([
             'action' => ['required', Rule::in(['approve', 'reject'])],
+            'late_compensation_mode' => ['nullable', Rule::in(['accumulate', 'excused'])],
             'rejection_reason' => ['nullable', 'string', 'max:500'],
         ]);
 
         $newStatus = $validated['action'] === 'approve' ? 'approved' : 'rejected';
+        $isLatePermit = $leaveRequest->type === 'izin_terlambat';
+        $compensationMode = ($isLatePermit && $newStatus === 'approved')
+            ? ($validated['late_compensation_mode'] ?? 'accumulate')
+            : null;
 
         $leaveRequest->update([
             'status' => $newStatus,
+            'late_compensation_mode' => $compensationMode,
             'approved_by' => $request->user()->id,
             'approved_at' => now(),
             'rejection_reason' => $newStatus === 'rejected' ? ($validated['rejection_reason'] ?? 'Ditolak oleh Admin') : null,
         ]);
 
-        if ($newStatus === 'approved' && $leaveRequest->type !== 'wfh') {
-            $leaveUser = $leaveRequest->user?->load('employee');
+        $leaveUser = $leaveRequest->user?->load('employee');
+
+        if ($newStatus === 'approved' && in_array($leaveRequest->type, ['izin', 'cuti', 'sakit'], true)) {
             $period = CarbonPeriod::create($leaveRequest->start_date, $leaveRequest->end_date);
             foreach ($period as $date) {
                 $carbonDate = Carbon::instance($date);
@@ -1062,14 +1148,67 @@ class AttendanceController extends Controller
             }
         }
 
-        $typeLabel = $leaveRequest->type === 'wfh' ? 'Izin WFH' : $leaveRequest->type;
+        // If Super Admin approves a late permit as "excused" (Pulang Normal), retroactively
+        // recalculate that day's attendance if the employee already checked out.
+        if ($isLatePermit && $newStatus === 'approved' && $compensationMode === 'excused') {
+            $existingAtt = Attendance::query()
+                ->where('user_id', $leaveRequest->user_id)
+                ->whereDate('date', $leaveRequest->start_date)
+                ->whereNotNull('check_in_at')
+                ->whereNotNull('check_out_at')
+                ->where('is_weekend', false)
+                ->whereIn('status', ['hadir', 'kurang_jam', 'site_visit'])
+                ->first();
+
+            if ($existingAtt) {
+                $actualMinutes = $this->calculateWorkedMinutes(
+                    $existingAtt->check_in_at,
+                    $existingAtt->check_out_at,
+                    1,
+                    true,
+                );
+                $targetMinutes = $existingAtt->target_work_minutes
+                    ?: ($leaveUser?->dailyTargetWorkMinutes($existingAtt->date) ?? 540);
+                $shortageMinutes = max(0, $targetMinutes - $actualMinutes);
+                $status = $existingAtt->mode === 'site_visit'
+                    ? 'site_visit'
+                    : ($shortageMinutes > 0 ? 'kurang_jam' : 'hadir');
+
+                $existingAtt->update([
+                    'actual_work_minutes' => $actualMinutes,
+                    'shortage_minutes' => $shortageMinutes,
+                    'status' => $status,
+                ]);
+            }
+        }
+
+        $typeLabel = match ($leaveRequest->type) {
+            'wfh' => 'Izin WFH',
+            'izin_terlambat' => 'Izin Terlambat',
+            default => $leaveRequest->type,
+        };
         $actionLabel = $newStatus === 'approved' ? 'menyetujui' : 'menolak';
+        $modeSuffix = match ($compensationMode) {
+            'excused' => ' (Pulang Normal / Dimaafkan)',
+            'accumulate' => ' (Ganti / Akumulasi Bulanan)',
+            default => '',
+        };
+
         ActivityLog::record(
             action: 'leave.approval',
-            description: "Super Admin {$actionLabel} permohonan {$typeLabel} {$leaveRequest->user?->name}",
+            description: "Super Admin {$actionLabel} permohonan {$typeLabel}{$modeSuffix} {$leaveRequest->user?->name}",
             reference: $leaveRequest,
             user: $request->user(),
         );
+
+        if ($isLatePermit && $newStatus === 'approved') {
+            return redirect()->back()->with(
+                'success',
+                $compensationMode === 'excused'
+                    ? 'Izin Terlambat disetujui (Pulang Normal — jam kerja dihitung mulai 08:00 WIB).'
+                    : 'Izin Terlambat disetujui (Ganti / Akumulasi — kekurangan jam masuk saldo akumulasi bulan ini).',
+            );
+        }
 
         return redirect()->back()->with('success', "Permohonan {$typeLabel} berhasil diperbarui ({$newStatus}).");
     }
@@ -1129,7 +1268,8 @@ class AttendanceController extends Controller
             $effectiveCheckOut = $updates['check_out_at'] ?? $attendance->check_out_at;
 
             if ($effectiveCheckIn && $effectiveCheckOut) {
-                $actualMinutes = $this->calculateWorkedMinutes($effectiveCheckIn, $effectiveCheckOut);
+                $isExcusedLate = Attendance::hasExcusedLatePermit($attendance->user_id, $attendance->date);
+                $actualMinutes = $this->calculateWorkedMinutes($effectiveCheckIn, $effectiveCheckOut, 1, $isExcusedLate);
                 $attUser = $attendance->user?->load('employee');
                 $targetMinutes = $attendance->target_work_minutes ?: ($attUser?->dailyTargetWorkMinutes($attendance->date) ?? 540);
                 $shortageMinutes = $attendance->is_weekend ? 0 : max(0, $targetMinutes - $actualMinutes);
@@ -1214,17 +1354,46 @@ class AttendanceController extends Controller
             ->whereYear('start_at', $year)
             ->get();
 
+        $monthLatePermits = LeaveRequest::query()
+            ->whereIn('user_id', $userIds)
+            ->where('type', 'izin_terlambat')
+            ->whereIn('status', ['pending', 'approved'])
+            ->whereMonth('start_date', $month)
+            ->whereYear('start_date', $year)
+            ->get();
+
+        $todayLatePermitsCollection = LeaveRequest::query()
+            ->with('user.employee')
+            ->whereIn('user_id', $userIds)
+            ->where('type', 'izin_terlambat')
+            ->whereDate('start_date', $today)
+            ->whereIn('status', ['pending', 'approved'])
+            ->orderBy('created_at')
+            ->get();
+
+        $excusedLookup = [];
+        foreach ($monthLatePermits as $lp) {
+            if ($lp->status === 'approved' && $lp->late_compensation_mode === 'excused') {
+                $excusedLookup["{$lp->user_id}|{$lp->start_date->format('Y-m-d')}"] = true;
+            }
+        }
+
         $officeSetting = OfficeSetting::current();
         $defaultOvertimeRate = (float) ($officeSetting->overtime_rate_per_hour ?: 25000);
 
-        $monthlyRecap = $users->map(function (User $u) use ($monthAttendances, $monthOvertimes, $defaultOvertimeRate): array {
+        $monthlyRecap = $users->map(function (User $u) use ($monthAttendances, $monthOvertimes, $monthLatePermits, $todayLatePermitsCollection, $defaultOvertimeRate): array {
             $userAtts = $monthAttendances->where('user_id', $u->id);
             $userOts = $monthOvertimes->where('user_id', $u->id);
+            $balance = Attendance::computeMonthlyHourBalance($userAtts);
+            $latePermitCount = $monthLatePermits
+                ->where('user_id', $u->id)
+                ->where('status', 'approved')
+                ->count();
+            $todayLate = $todayLatePermitsCollection->firstWhere('user_id', $u->id);
 
             $presentDays = $userAtts->whereIn('status', ['hadir', 'kurang_jam', 'site_visit'])->count();
             $siteVisitDays = $userAtts->where('mode', 'site_visit')->count();
             $kurangJamDays = $userAtts->where('status', 'kurang_jam')->count();
-            $shortageMinutes = (int) $userAtts->sum('shortage_minutes');
             $leaveDays = $userAtts->whereIn('status', ['izin', 'cuti', 'sakit'])->count();
             $gantiHariDays = $userAtts->where('status', 'ganti_hari')->count();
             $alphaDays = $userAtts->where('status', 'alpha')->count();
@@ -1243,7 +1412,19 @@ class AttendanceController extends Controller
                 'present_days' => $presentDays,
                 'site_visit_days' => $siteVisitDays,
                 'kurang_jam_days' => $kurangJamDays,
-                'shortage_minutes' => $shortageMinutes,
+                'shortage_minutes' => $balance['net_shortage_minutes'],
+                'raw_shortage_minutes' => $balance['raw_shortage_minutes'],
+                'surplus_minutes' => $balance['surplus_minutes'],
+                'offset_minutes' => $balance['offset_minutes'],
+                'net_shortage_minutes' => $balance['net_shortage_minutes'],
+                'late_permit_count' => $latePermitCount,
+                'today_late_permit' => $todayLate ? [
+                    'id' => $todayLate->id,
+                    'estimated_arrival_time' => $todayLate->estimated_arrival_time,
+                    'late_compensation_mode' => $todayLate->late_compensation_mode,
+                    'status' => $todayLate->status,
+                    'reason' => $todayLate->reason,
+                ] : null,
                 'leave_days' => $leaveDays,
                 'ganti_hari_days' => $gantiHariDays,
                 'alpha_days' => $alphaDays,
@@ -1255,11 +1436,25 @@ class AttendanceController extends Controller
         });
 
         $recentLogs = $monthAttendances->map(fn (Attendance $att) => [
-            ...$this->formatAttendance($att),
+            ...$this->formatAttendance(
+                $att,
+                $excusedLookup["{$att->user_id}|{$att->date->format('Y-m-d')}"] ?? false,
+            ),
             'user_name' => $att->user?->name ?? 'Karyawan',
             'employee_code' => $att->user?->employee?->employee_code ?? 'RIM-000',
             'site_visit_project_name' => $att->siteVisitProject?->name,
         ]);
+
+        $todayLatePermits = $todayLatePermitsCollection->map(fn (LeaveRequest $lp): array => [
+            'id' => $lp->id,
+            'user_id' => $lp->user_id,
+            'user_name' => $lp->user?->name ?? 'Karyawan',
+            'employee_code' => $lp->user?->employee?->employee_code ?? 'RIM-000',
+            'estimated_arrival_time' => $lp->estimated_arrival_time,
+            'late_compensation_mode' => $lp->late_compensation_mode,
+            'status' => $lp->status,
+            'reason' => $lp->reason,
+        ])->values();
 
         $overtimeLogs = Overtime::query()
             ->with(['user.employee', 'project:id,name'])
@@ -1297,6 +1492,7 @@ class AttendanceController extends Controller
                 'not_yet_present' => $notYetPresent,
                 'total_team' => $users->count(),
             ],
+            'todayLatePermits' => $todayLatePermits,
             'monthlyRecap' => $monthlyRecap->values(),
             'recentLogs' => $recentLogs->values(),
             'overtimeLogs' => $overtimeLogs->values(),
@@ -1400,8 +1596,9 @@ class AttendanceController extends Controller
         $targetUser = User::query()->with('employee')->find((int) $validated['user_id']);
         $defaultTargetMinutes = $targetUser?->dailyTargetWorkMinutes(Carbon::parse($dateStr)) ?? 540;
 
+        $isExcusedLate = Attendance::hasExcusedLatePermit((int) $validated['user_id'], Carbon::parse($dateStr));
         $actualMinutes = ($checkInAt && $checkOutAt)
-            ? $this->calculateWorkedMinutes($checkInAt, $checkOutAt, 0)
+            ? $this->calculateWorkedMinutes($checkInAt, $checkOutAt, 0, $isExcusedLate)
             : (in_array($validated['status'], ['hadir', 'site_visit'], true) ? $defaultTargetMinutes : 0);
 
         $targetMinutes = in_array($validated['status'], ['izin', 'sakit', 'cuti', 'ganti_hari'], true) ? 0 : $defaultTargetMinutes;
@@ -1492,7 +1689,9 @@ class AttendanceController extends Controller
                 'Hari Hadir',
                 'Site Visit',
                 'Kurang Jam (Hari)',
-                'Total Kurang Menit',
+                'Kurang Jam Kotor (Menit)',
+                'Ganti / Surplus Jam (Menit)',
+                'Sisa Kurang Jam Bersih (Menit)',
                 'Izin/Cuti/Sakit',
                 'Ganti Hari',
                 'Alpha',
@@ -1502,6 +1701,7 @@ class AttendanceController extends Controller
             foreach ($users as $u) {
                 $userAtts = $monthAttendances->where('user_id', $u->id);
                 $userOts = $monthOvertimes->where('user_id', $u->id);
+                $balance = Attendance::computeMonthlyHourBalance($userAtts);
 
                 fputcsv($handle, [
                     $this->escapeCsvCell($u->employee?->employee_code ?? sprintf('RIM-%03d', $u->id)),
@@ -1511,7 +1711,9 @@ class AttendanceController extends Controller
                     $userAtts->whereIn('status', ['hadir', 'kurang_jam', 'site_visit'])->count(),
                     $userAtts->where('mode', 'site_visit')->count(),
                     $userAtts->where('status', 'kurang_jam')->count(),
-                    (int) $userAtts->sum('shortage_minutes'),
+                    $balance['raw_shortage_minutes'],
+                    $balance['offset_minutes'],
+                    $balance['net_shortage_minutes'],
                     $userAtts->whereIn('status', ['izin', 'cuti', 'sakit'])->count(),
                     $userAtts->where('status', 'ganti_hari')->count(),
                     $userAtts->where('status', 'alpha')->count(),
@@ -1636,16 +1838,66 @@ class AttendanceController extends Controller
     }
 
     /**
+     * Preload approved excused late permits as a "userId|Y-m-d" => true lookup map.
+     *
+     * @param  array<int, int>  $userIds
+     * @return array<string, bool>
+     */
+    private function excusedLatePermitLookup(array $userIds): array
+    {
+        if ($userIds === []) {
+            return [];
+        }
+
+        $lookup = [];
+        $permits = LeaveRequest::query()
+            ->whereIn('user_id', $userIds)
+            ->where('type', 'izin_terlambat')
+            ->where('status', 'approved')
+            ->where('late_compensation_mode', 'excused')
+            ->get(['user_id', 'start_date']);
+
+        foreach ($permits as $permit) {
+            $lookup["{$permit->user_id}|{$permit->start_date->format('Y-m-d')}"] = true;
+        }
+
+        return $lookup;
+    }
+
+    /**
+     * Return Indonesian month name for a 1-12 month number.
+     */
+    private function indonesianMonthName(int $month): string
+    {
+        $names = [
+            1 => 'Januari',
+            2 => 'Februari',
+            3 => 'Maret',
+            4 => 'April',
+            5 => 'Mei',
+            6 => 'Juni',
+            7 => 'Juli',
+            8 => 'Agustus',
+            9 => 'September',
+            10 => 'Oktober',
+            11 => 'November',
+            12 => 'Desember',
+        ];
+
+        return $names[$month] ?? 'Bulan Ini';
+    }
+
+    /**
      * Format an Attendance model into a clean frontend array.
      *
      * @return array<string, mixed>
      */
-    private function formatAttendance(Attendance $att): array
+    private function formatAttendance(Attendance $att, ?bool $isExcusedLatePermit = null): array
     {
         $cooldownMinutes = OfficeSetting::current()->overtime_cooldown_minutes ?? 60;
         $elapsedSeconds = 0;
         $cooldownRemainingSeconds = $cooldownMinutes * 60;
-        $effectiveCheckInAt = $att->effectiveCheckInAt();
+        $effectiveCheckInAt = $att->effectiveCheckInAt($isExcusedLatePermit);
         if ($att->check_in_at && $effectiveCheckInAt) {
             if ($att->check_out_at) {
                 $elapsedSeconds = $att->actual_work_minutes !== null
@@ -1789,9 +2041,9 @@ class AttendanceController extends Controller
      * their minute ensures an exact HH:MM target checkout (e.g. 08:15:37 -> 17:15:00)
      * counts as a full 540 minutes instead of 539 minutes due to check-in seconds.
      */
-    private function calculateWorkedMinutes(Carbon $checkInAt, Carbon $checkOutAt, int $minimum = 1): int
+    private function calculateWorkedMinutes(Carbon $checkInAt, Carbon $checkOutAt, int $minimum = 1, bool $isExcusedLatePermit = false): int
     {
-        $effectiveStart = Attendance::effectiveWorkStart($checkInAt)->startOfMinute();
+        $effectiveStart = Attendance::effectiveWorkStart($checkInAt, $isExcusedLatePermit)->startOfMinute();
         $effectiveEnd = $checkOutAt->copy()->startOfMinute();
 
         if ($effectiveEnd->lte($effectiveStart)) {

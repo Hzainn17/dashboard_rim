@@ -48,7 +48,8 @@ class RecalculateAttendanceShortages extends Command
             ->get();
 
         foreach ($records as $attendance) {
-            $effectiveStart = Attendance::effectiveWorkStart($attendance->check_in_at)->startOfMinute();
+            $isExcusedLate = Attendance::hasExcusedLatePermit($attendance->user_id, $attendance->date);
+            $effectiveStart = Attendance::effectiveWorkStart($attendance->check_in_at, $isExcusedLate)->startOfMinute();
             $effectiveEnd = $attendance->check_out_at->copy()->startOfMinute();
             $recalculatedMinutes = $effectiveEnd->lte($effectiveStart)
                 ? 0

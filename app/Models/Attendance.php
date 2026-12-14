@@ -58,21 +58,98 @@ class Attendance extends Model
      *
      * Employees may check in before 08:00 WIB so they don't forget to clock in,
      * while target work hours (9h office -> 17:00, 8h field -> 16:00, 6h Saturday field -> 14:00)
-     * always begin counting at 08:00 WIB.
+     * always begin counting at 08:00 WIB. When an approved "excused" late permit exists
+     * for that day, work hours are also counted starting from 08:00 WIB.
      */
-    public static function effectiveWorkStart(Carbon $checkInAt): Carbon
+    public static function effectiveWorkStart(Carbon $checkInAt, bool $isExcusedLatePermit = false): Carbon
     {
         $officialStart = $checkInAt->copy()->setTime(8, 0, 0);
 
-        return $checkInAt->lt($officialStart) ? $officialStart : $checkInAt->copy();
+        if ($isExcusedLatePermit || $checkInAt->lt($officialStart)) {
+            return $officialStart;
+        }
+
+        return $checkInAt->copy();
+    }
+
+    /**
+     * Determine whether the user has an approved "excused" late arrival permit on a given date.
+     */
+    public static function hasExcusedLatePermit(int $userId, Carbon $date): bool
+    {
+        return LeaveRequest::query()
+            ->where('user_id', $userId)
+            ->where('type', 'izin_terlambat')
+            ->where('status', 'approved')
+            ->where('late_compensation_mode', 'excused')
+            ->whereDate('start_date', '<=', $date)
+            ->whereDate('end_date', '>=', $date)
+            ->exists();
     }
 
     /**
      * Return this attendance record's effective counted work start timestamp.
      */
-    public function effectiveCheckInAt(): ?Carbon
+    public function effectiveCheckInAt(?bool $isExcusedLatePermit = null): ?Carbon
     {
-        return $this->check_in_at ? self::effectiveWorkStart($this->check_in_at) : null;
+        if (! $this->check_in_at) {
+            return null;
+        }
+
+        $excused = $isExcusedLatePermit ?? self::hasExcusedLatePermit(
+            $this->user_id,
+            $this->date ?? $this->check_in_at,
+        );
+
+        return self::effectiveWorkStart($this->check_in_at, $excused);
+    }
+
+    /**
+     * Compute monthly accumulated work-hour balance (resets automatically every month).
+     * Extra regular work minutes beyond daily target offset monthly shortage minutes
+     * without interfering with separately tracked paid overtime sessions.
+     *
+     * @param  iterable<int, self>  $attendances
+     * @return array{
+     *     raw_shortage_minutes: int,
+     *     surplus_minutes: int,
+     *     offset_minutes: int,
+     *     net_shortage_minutes: int,
+     *     net_surplus_minutes: int
+     * }
+     */
+    public static function computeMonthlyHourBalance(iterable $attendances): array
+    {
+        $rawShortage = 0;
+        $surplus = 0;
+
+        foreach ($attendances as $att) {
+            if ($att->is_weekend) {
+                continue;
+            }
+            if (! in_array($att->status, ['hadir', 'kurang_jam', 'site_visit'], true)) {
+                continue;
+            }
+
+            $rawShortage += max(0, (int) ($att->shortage_minutes ?? 0));
+
+            if ($att->check_out_at && $att->actual_work_minutes !== null && $att->target_work_minutes > 0) {
+                $extra = (int) $att->actual_work_minutes - (int) $att->target_work_minutes;
+                if ($extra > 0) {
+                    $surplus += $extra;
+                }
+            }
+        }
+
+        $offset = min($rawShortage, $surplus);
+
+        return [
+            'raw_shortage_minutes' => $rawShortage,
+            'surplus_minutes' => $surplus,
+            'offset_minutes' => $offset,
+            'net_shortage_minutes' => max(0, $rawShortage - $surplus),
+            'net_surplus_minutes' => max(0, $surplus - $rawShortage),
+        ];
     }
 
     /**

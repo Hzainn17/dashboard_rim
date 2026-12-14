@@ -9,7 +9,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
-    'user_id', 'type', 'start_date', 'end_date', 'total_days', 'reason',
+    'user_id', 'type', 'start_date', 'end_date', 'estimated_arrival_time',
+    'late_compensation_mode', 'total_days', 'reason',
     'attachment_url', 'status', 'approved_by', 'approved_at', 'rejection_reason',
 ])]
 class LeaveRequest extends Model
