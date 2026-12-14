@@ -188,14 +188,6 @@ class AttendanceController extends Controller
             );
         }
 
-        $earliestCheckIn = $today->copy()->setTime(8, 0, 0);
-        if (now()->lt($earliestCheckIn)) {
-            return redirect()->back()->with(
-                'error',
-                'Check-in baru dibuka tepat pukul 08:00 WIB (jam sekarang: '.now()->format('H:i').' WIB).',
-            );
-        }
-
         $validated = $request->validate([
             'mode' => ['required', Rule::in(['office', 'site_visit', 'wfh'])],
             'distance_meters' => ['nullable', 'integer', 'min:0'],
@@ -326,11 +318,18 @@ class AttendanceController extends Controller
             user: $user,
         );
 
+        $effectiveStart = Attendance::effectiveWorkStart($attendance->check_in_at);
+        $isEarlyCheckIn = $attendance->check_in_at->lt($effectiveStart);
+        $targetOutFormatted = $effectiveStart->copy()->addMinutes($attendance->target_work_minutes)->format('H:i');
+        $earlyNote = $isEarlyCheckIn
+            ? " Jam kerja tetap dihitung mulai pukul 08:00 WIB (target pulang {$targetOutFormatted} WIB)."
+            : '';
+
         return redirect()->back()->with(
             'success',
-            $isAutoApprovedFieldVisit
+            ($isAutoApprovedFieldVisit
                 ? 'Berhasil check-in Site Visit lapangan pada '.now()->format('H:i').' WIB (terverifikasi otomatis).'
-                : "Berhasil check-in mode {$modeLabel} pada ".now()->format('H:i').' WIB.',
+                : "Berhasil check-in mode {$modeLabel} pada ".now()->format('H:i').' WIB.').$earlyNote,
         );
     }
 
@@ -1646,16 +1645,17 @@ class AttendanceController extends Controller
         $cooldownMinutes = OfficeSetting::current()->overtime_cooldown_minutes ?? 60;
         $elapsedSeconds = 0;
         $cooldownRemainingSeconds = $cooldownMinutes * 60;
-        if ($att->check_in_at) {
+        $effectiveCheckInAt = $att->effectiveCheckInAt();
+        if ($att->check_in_at && $effectiveCheckInAt) {
             if ($att->check_out_at) {
                 $elapsedSeconds = $att->actual_work_minutes !== null
                     ? $att->actual_work_minutes * 60
-                    : max(0, (int) $att->check_in_at->diffInSeconds($att->check_out_at));
+                    : max(0, (int) $effectiveCheckInAt->diffInSeconds($att->check_out_at, false));
 
                 $secondsSinceCheckout = max(0, (int) $att->check_out_at->diffInSeconds(now()));
                 $cooldownRemainingSeconds = max(0, ($cooldownMinutes * 60) - $secondsSinceCheckout);
             } else {
-                $elapsedSeconds = max(0, (int) $att->check_in_at->diffInSeconds(now()));
+                $elapsedSeconds = max(0, (int) $effectiveCheckInAt->diffInSeconds(now(), false));
             }
         }
 
@@ -1669,6 +1669,7 @@ class AttendanceController extends Controller
             'exchange_date' => $att->exchange_date?->format('Y-m-d'),
             'compensation_status' => $att->compensation_status,
             'check_in_at' => $att->check_in_at?->toIso8601String(),
+            'effective_check_in_at' => $effectiveCheckInAt?->toIso8601String(),
             'check_out_at' => $att->check_out_at?->toIso8601String(),
             'check_in_time' => $att->check_in_at?->format('H:i'),
             'check_out_time' => $att->check_out_at?->format('H:i'),
@@ -1783,15 +1784,21 @@ class AttendanceController extends Controller
     /**
      * Calculate worked minutes between check-in and check-out using minute precision (HH:MM).
      *
-     * Normalizing both timestamps to the start of their minute ensures that checking out or
-     * submitting an exact HH:MM target checkout time (e.g. check-in 08:15:37 -> checkout 17:15:00)
+     * Early check-ins before 08:00 WIB are clamped to 08:00 WIB so required work hours
+     * always count starting from 08:00 WIB. Normalizing both timestamps to the start of
+     * their minute ensures an exact HH:MM target checkout (e.g. 08:15:37 -> 17:15:00)
      * counts as a full 540 minutes instead of 539 minutes due to check-in seconds.
      */
     private function calculateWorkedMinutes(Carbon $checkInAt, Carbon $checkOutAt, int $minimum = 1): int
     {
-        $minutes = (int) $checkInAt->copy()->startOfMinute()->diffInMinutes(
-            $checkOutAt->copy()->startOfMinute(),
-        );
+        $effectiveStart = Attendance::effectiveWorkStart($checkInAt)->startOfMinute();
+        $effectiveEnd = $checkOutAt->copy()->startOfMinute();
+
+        if ($effectiveEnd->lte($effectiveStart)) {
+            return 0;
+        }
+
+        $minutes = (int) $effectiveStart->diffInMinutes($effectiveEnd);
 
         return max($minimum, $minutes);
     }

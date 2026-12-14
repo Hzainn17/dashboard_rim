@@ -9,6 +9,7 @@ type AttendanceState = {
     mode: AttendanceMode;
     setMode: (mode: AttendanceMode) => void;
     checkedInAt: Date | null;
+    effectiveCheckedInAt: Date | null;
     checkedOutAt: Date | null;
     elapsedMs: number;
     cooldownRemainingSeconds: number;
@@ -32,6 +33,11 @@ type AttendanceState = {
     now: Date | null;
 };
 
+function clampWorkStartToEightAm(d: Date): Date {
+    const eightAm = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 8, 0, 0, 0);
+    return d.getTime() < eightAm.getTime() ? eightAm : d;
+}
+
 const AttendanceContext = createContext<AttendanceState | null>(null);
 
 export function AttendanceProvider({ children }: { children: React.ReactNode }) {
@@ -52,6 +58,13 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
     const [mode, setMode] = useState<AttendanceMode>(resolveInitialMode);
     const [checkedInAt, setCheckedInAt] = useState<Date | null>(
         serverAtt?.check_in_at ? new Date(serverAtt.check_in_at) : null,
+    );
+    const [effectiveCheckedInAt, setEffectiveCheckedInAt] = useState<Date | null>(
+        serverAtt?.effective_check_in_at
+            ? new Date(serverAtt.effective_check_in_at)
+            : serverAtt?.check_in_at
+              ? clampWorkStartToEightAm(new Date(serverAtt.check_in_at))
+              : null,
     );
     const [checkedOutAt, setCheckedOutAt] = useState<Date | null>(
         serverAtt?.check_out_at ? new Date(serverAtt.check_out_at) : null,
@@ -79,6 +92,13 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
                       : 'office',
             );
             setCheckedInAt(serverAtt.check_in_at ? new Date(serverAtt.check_in_at) : null);
+            setEffectiveCheckedInAt(
+                serverAtt.effective_check_in_at
+                    ? new Date(serverAtt.effective_check_in_at)
+                    : serverAtt.check_in_at
+                      ? clampWorkStartToEightAm(new Date(serverAtt.check_in_at))
+                      : null,
+            );
             setCheckedOutAt(serverAtt.check_out_at ? new Date(serverAtt.check_out_at) : null);
             setElapsedSeconds(serverAtt.elapsed_seconds ?? 0);
             setCooldownRemainingSeconds(serverAtt.cooldown_remaining_seconds ?? 3600);
@@ -89,6 +109,7 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
     }, [
         serverAtt?.id,
         serverAtt?.check_in_at,
+        serverAtt?.effective_check_in_at,
         serverAtt?.check_out_at,
         serverAtt?.elapsed_seconds,
         serverAtt?.cooldown_remaining_seconds,
@@ -106,8 +127,9 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
 
     useEffect(() => {
         const id = window.setInterval(() => {
-            setNow(new Date());
-            if (isWorking) {
+            const current = new Date();
+            setNow(current);
+            if (isWorking && (!effectiveCheckedInAt || current.getTime() >= effectiveCheckedInAt.getTime())) {
                 setElapsedSeconds((prev) => prev + 1);
             }
             if (hasCheckedOut) {
@@ -116,7 +138,7 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
             setSecondsUntilCheckInOpen((prev) => (prev > 0 ? prev - 1 : 0));
         }, 1000);
         return () => window.clearInterval(id);
-    }, [isWorking, hasCheckedOut]);
+    }, [isWorking, hasCheckedOut, effectiveCheckedInAt]);
 
     const checkIn = useCallback(
         (coords?: {
@@ -153,7 +175,9 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
                     preserveScroll: true,
                     preserveState: true,
                     onSuccess: () => {
-                        setCheckedInAt(new Date());
+                        const tappedAt = new Date();
+                        setCheckedInAt(tappedAt);
+                        setEffectiveCheckedInAt(clampWorkStartToEightAm(tappedAt));
                         setCheckedOutAt(null);
                         setElapsedSeconds(0);
                         setCooldownRemainingSeconds(3600);
@@ -208,6 +232,7 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
             mode,
             setMode,
             checkedInAt,
+            effectiveCheckedInAt,
             checkedOutAt,
             elapsedMs,
             cooldownRemainingSeconds,
@@ -222,6 +247,7 @@ export function AttendanceProvider({ children }: { children: React.ReactNode }) 
         [
             mode,
             checkedInAt,
+            effectiveCheckedInAt,
             checkedOutAt,
             elapsedMs,
             cooldownRemainingSeconds,

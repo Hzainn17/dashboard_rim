@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 #[Fillable([
     'user_id', 'date', 'mode', 'is_weekend', 'compensation_type', 'exchange_date',
@@ -50,6 +51,28 @@ class Attendance extends Model
             'actual_work_minutes' => 'integer',
             'shortage_minutes' => 'integer',
         ];
+    }
+
+    /**
+     * Effective start of counted work hours.
+     *
+     * Employees may check in before 08:00 WIB so they don't forget to clock in,
+     * while target work hours (9h office -> 17:00, 8h field -> 16:00, 6h Saturday field -> 14:00)
+     * always begin counting at 08:00 WIB.
+     */
+    public static function effectiveWorkStart(Carbon $checkInAt): Carbon
+    {
+        $officialStart = $checkInAt->copy()->setTime(8, 0, 0);
+
+        return $checkInAt->lt($officialStart) ? $officialStart : $checkInAt->copy();
+    }
+
+    /**
+     * Return this attendance record's effective counted work start timestamp.
+     */
+    public function effectiveCheckInAt(): ?Carbon
+    {
+        return $this->check_in_at ? self::effectiveWorkStart($this->check_in_at) : null;
     }
 
     /**

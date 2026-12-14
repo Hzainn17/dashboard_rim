@@ -48,12 +48,11 @@ class RecalculateAttendanceShortages extends Command
             ->get();
 
         foreach ($records as $attendance) {
-            $recalculatedMinutes = max(
-                1,
-                (int) $attendance->check_in_at->copy()->startOfMinute()->diffInMinutes(
-                    $attendance->check_out_at->copy()->startOfMinute(),
-                ),
-            );
+            $effectiveStart = Attendance::effectiveWorkStart($attendance->check_in_at)->startOfMinute();
+            $effectiveEnd = $attendance->check_out_at->copy()->startOfMinute();
+            $recalculatedMinutes = $effectiveEnd->lte($effectiveStart)
+                ? 0
+                : max(1, (int) $effectiveStart->diffInMinutes($effectiveEnd));
 
             $targetMinutes = $attendance->target_work_minutes ?: ($attendance->user?->dailyTargetWorkMinutes($attendance->date) ?? 540);
             $newShortage = max(0, $targetMinutes - $recalculatedMinutes);

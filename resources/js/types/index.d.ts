@@ -151,6 +151,7 @@ export type PageProps<
             is_weekend?: boolean;
             status: string;
             check_in_at?: string | null;
+            effective_check_in_at?: string | null;
             check_out_at?: string | null;
             elapsed_seconds?: number;
             cooldown_remaining_seconds?: number;

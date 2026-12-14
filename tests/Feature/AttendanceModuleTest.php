@@ -1167,25 +1167,13 @@ class AttendanceModuleTest extends TestCase
             'latitude' => -6.1753924,
             'longitude' => 106.8271528,
             'radius_meters' => 100,
+            'standard_work_hours' => 9,
         ]);
 
         $employee = User::factory()->create();
 
-        // 1. At 07:59:59 WIB -> blocked!
-        Carbon::setTestNow(Carbon::parse('2026-11-25 07:59:59'));
-
-        $this->actingAs($employee)
-            ->post('/attendance/check-in', [
-                'mode' => 'office',
-                'latitude' => -6.1754500,
-                'longitude' => 106.8271528,
-            ])
-            ->assertSessionHas('error');
-
-        $this->assertDatabaseCount('attendances', 0);
-
-        // 2. At 08:00:00 WIB sharp -> allowed!
-        Carbon::setTestNow(Carbon::parse('2026-11-25 08:00:00'));
+        // 1. At 07:35:00 WIB -> allowed! Recorded check-in stays 07:35, but work starts counting at 08:00 WIB
+        Carbon::setTestNow(Carbon::parse('2026-11-25 07:35:00'));
 
         $this->actingAs($employee)
             ->post('/attendance/check-in', [
@@ -1195,7 +1183,57 @@ class AttendanceModuleTest extends TestCase
             ])
             ->assertSessionHas('success');
 
-        $this->assertDatabaseCount('attendances', 1);
+        $att = Attendance::query()->where('user_id', $employee->id)->firstOrFail();
+        $this->assertSame('07:35', $att->check_in_at->format('H:i'));
+        $this->assertSame('08:00', $att->effectiveCheckInAt()->format('H:i'));
+
+        // At 07:45 WIB (still before 08:00), elapsed_seconds must remain 0
+        Carbon::setTestNow(Carbon::parse('2026-11-25 07:45:00'));
+        $this->actingAs($employee)
+            ->get('/attendance')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('todayAttendance.elapsed_seconds', 0)
+                ->where('auth.secondsUntilCheckInOpen', 0)
+            );
+
+        // 2. Checking out at 16:35 WIB (9h from 07:35, but only 8h35m from 08:00) -> 25m shortage!
+        Carbon::setTestNow(Carbon::parse('2026-11-25 16:35:00'));
+        $this->actingAs($employee)
+            ->post('/attendance/check-out', [
+                'latitude' => -6.1754500,
+                'longitude' => 106.8271528,
+            ])
+            ->assertSessionHas('success');
+
+        $att->refresh();
+        $this->assertSame(515, $att->actual_work_minutes);
+        $this->assertSame(25, $att->shortage_minutes);
+        $this->assertSame('kurang_jam', $att->status);
+
+        // 3. Another employee checks in at 07:35 and checks out at 17:00 WIB -> full 9h (540m), 0 shortage!
+        $employee2 = User::factory()->create();
+        Carbon::setTestNow(Carbon::parse('2026-11-25 07:35:00'));
+        $this->actingAs($employee2)
+            ->post('/attendance/check-in', [
+                'mode' => 'office',
+                'latitude' => -6.1754500,
+                'longitude' => 106.8271528,
+            ])
+            ->assertSessionHas('success');
+
+        Carbon::setTestNow(Carbon::parse('2026-11-25 17:00:00'));
+        $this->actingAs($employee2)
+            ->post('/attendance/check-out', [
+                'latitude' => -6.1754500,
+                'longitude' => 106.8271528,
+            ])
+            ->assertSessionHas('success');
+
+        $att2 = Attendance::query()->where('user_id', $employee2->id)->firstOrFail();
+        $this->assertSame(540, $att2->actual_work_minutes);
+        $this->assertSame(0, $att2->shortage_minutes);
+        $this->assertSame('hadir', $att2->status);
 
         Carbon::setTestNow();
     }

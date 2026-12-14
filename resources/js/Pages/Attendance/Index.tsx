@@ -42,6 +42,7 @@ type AttendanceItem = {
     exchange_date?: string | null;
     compensation_status: 'none' | 'pending' | 'approved' | 'rejected';
     check_in_at?: string | null;
+    effective_check_in_at?: string | null;
     check_out_at?: string | null;
     check_in_time?: string | null;
     check_out_time?: string | null;
@@ -300,7 +301,6 @@ export default function AttendanceIndex({
         todayAttendance?.cooldown_remaining_seconds ?? 3600,
     );
     const [overtimeSeconds, setOvertimeSeconds] = useState<number>(activeOvertime?.elapsed_seconds ?? 0);
-    const [secondsUntilOpen, setSecondsUntilOpen] = useState<number>(auth?.secondsUntilCheckInOpen ?? 0);
 
     // Sync workSeconds & cooldownSeconds when server props change (e.g. after Check-in / Check-out)
     useEffect(() => {
@@ -309,24 +309,44 @@ export default function AttendanceIndex({
     }, [
         todayAttendance?.id,
         todayAttendance?.check_in_at,
+        todayAttendance?.effective_check_in_at,
         todayAttendance?.check_out_at,
         todayAttendance?.elapsed_seconds,
         todayAttendance?.cooldown_remaining_seconds,
     ]);
 
     useEffect(() => {
-        setSecondsUntilOpen(auth?.secondsUntilCheckInOpen ?? 0);
-    }, [auth?.secondsUntilCheckInOpen]);
-
-    useEffect(() => {
         setOvertimeSeconds(activeOvertime?.elapsed_seconds ?? 0);
     }, [activeOvertime?.id, activeOvertime?.start_at, activeOvertime?.elapsed_seconds]);
 
-    // Tick every second while working, in post-checkout cooldown, before 08:00 WIB, or while overtime is active
+    const checkInDate = todayAttendance?.check_in_at ? new Date(todayAttendance.check_in_at) : null;
+    const effectiveCheckInDate = todayAttendance?.effective_check_in_at
+        ? new Date(todayAttendance.effective_check_in_at)
+        : checkInDate
+          ? (() => {
+                const eightAm = new Date(
+                    checkInDate.getFullYear(),
+                    checkInDate.getMonth(),
+                    checkInDate.getDate(),
+                    8,
+                    0,
+                    0,
+                    0,
+                );
+                return checkInDate.getTime() < eightAm.getTime() ? eightAm : checkInDate;
+            })()
+          : null;
+    const isEarlyCheckIn = Boolean(
+        checkInDate &&
+            effectiveCheckInDate &&
+            checkInDate.getTime() < effectiveCheckInDate.getTime(),
+    );
+
+    // Tick every second while working (starting at 08:00 WIB for early check-ins), in cooldown, or while overtime is active
     useEffect(() => {
-        if (!isWorking && !hasCheckedOut && !activeOvertime && secondsUntilOpen <= 0) return;
+        if (!isWorking && !hasCheckedOut && !activeOvertime) return;
         const id = window.setInterval(() => {
-            if (isWorking) {
+            if (isWorking && (!effectiveCheckInDate || Date.now() >= effectiveCheckInDate.getTime())) {
                 setWorkSeconds((prev) => prev + 1);
             }
             if (hasCheckedOut) {
@@ -335,10 +355,9 @@ export default function AttendanceIndex({
             if (activeOvertime) {
                 setOvertimeSeconds((prev) => prev + 1);
             }
-            setSecondsUntilOpen((prev) => (prev > 0 ? prev - 1 : 0));
         }, 1000);
         return () => window.clearInterval(id);
-    }, [isWorking, hasCheckedOut, activeOvertime, secondsUntilOpen > 0]);
+    }, [isWorking, hasCheckedOut, activeOvertime, effectiveCheckInDate]);
 
     const isSiteVisitToday = todayAttendance?.mode === 'site_visit';
     const isWfhToday = todayAttendance?.mode === 'wfh';
@@ -350,20 +369,20 @@ export default function AttendanceIndex({
         cooldownSeconds === 0 &&
         !isOfficeGpsBlockedForOvertime;
 
-    const checkInDate = todayAttendance?.check_in_at ? new Date(todayAttendance.check_in_at) : null;
-
     const elapsedMinutes =
         todayAttendance?.actual_work_minutes ??
-        (checkInDate
+        (effectiveCheckInDate
             ? Math.max(
                   0,
-                  Math.floor((checkInDate.getTime() + workSeconds * 1000) / 60000) -
-                      Math.floor(checkInDate.getTime() / 60000),
+                  Math.floor((effectiveCheckInDate.getTime() + workSeconds * 1000) / 60000) -
+                      Math.floor(effectiveCheckInDate.getTime() / 60000),
               )
             : Math.floor(workSeconds / 60));
     const targetMinutes = todayAttendance?.target_work_minutes ?? officeSetting.standard_work_hours * 60;
     const progressPercent = Math.min(100, Math.round((workSeconds / (targetMinutes * 60)) * 100));
-    const targetEndDate = checkInDate ? new Date(checkInDate.getTime() + targetMinutes * 60000) : null;
+    const targetEndDate = effectiveCheckInDate
+        ? new Date(effectiveCheckInDate.getTime() + targetMinutes * 60000)
+        : null;
 
     // Overtime form
     const overtimeForm = useForm({
@@ -417,15 +436,12 @@ export default function AttendanceIndex({
         task_description: '',
     });
 
-    const isBeforeEightAm = secondsUntilOpen > 0;
-
     const canCheckInSiteVisit =
-        !isBeforeEightAm &&
-        (mode === 'wfh'
+        mode === 'wfh'
             ? canUseWfh
             : mode === 'office'
               ? gps.status === 'ready' && gps.isWithinRadius
-              : !!siteProjectId && !!photoFile);
+              : !!siteProjectId && !!photoFile;
 
     const handleCheckIn = () => {
         if (!canCheckInSiteVisit) {
@@ -1342,6 +1358,11 @@ export default function AttendanceIndex({
                                                     <p className="font-mono font-medium">
                                                         {todayAttendance?.check_in_time ?? '—'}
                                                     </p>
+                                                    {isEarlyCheckIn && (
+                                                        <p className="text-[10px] font-medium text-primary">
+                                                            Dihitung mulai 08:00
+                                                        </p>
+                                                    )}
                                                 </div>
                                                 <div>
                                                     <span className="text-muted-foreground">
@@ -1396,23 +1417,21 @@ export default function AttendanceIndex({
                                                     className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
                                                 >
                                                     <LogIn className="size-4" />
-                                                    {isBeforeEightAm
-                                                        ? `Check-in Dibuka Pukul 08:00 WIB (${formatSecondsLive(secondsUntilOpen)} lagi)`
-                                                        : mode === 'wfh'
-                                                          ? 'Check-in WFH Sekarang'
-                                                          : mode === 'office'
-                                                            ? gps.status === 'loading'
-                                                                ? 'Mendeteksi Lokasi GPS…'
-                                                                : gps.status !== 'ready'
-                                                                ? 'Wajib Izinkan Akses Lokasi (GPS) Browser'
-                                                                : !gps.isWithinRadius
-                                                                ? `Di Luar Radius Kantor (${gps.distanceMeters}m)`
-                                                                : 'Check-in Kantor Sekarang'
-                                                            : !siteProjectId
-                                                            ? 'Pilih Proyek Terlebih Dahulu'
-                                                            : !photoFile
-                                                            ? 'Wajib Ambil / Lampirkan Foto Lokasi'
-                                                            : 'Kirim Check-in Site Visit'}
+                                                    {mode === 'wfh'
+                                                        ? 'Check-in WFH Sekarang'
+                                                        : mode === 'office'
+                                                          ? gps.status === 'loading'
+                                                              ? 'Mendeteksi Lokasi GPS…'
+                                                              : gps.status !== 'ready'
+                                                              ? 'Wajib Izinkan Akses Lokasi (GPS) Browser'
+                                                              : !gps.isWithinRadius
+                                                              ? `Di Luar Radius Kantor (${gps.distanceMeters}m)`
+                                                              : 'Check-in Kantor Sekarang'
+                                                          : !siteProjectId
+                                                          ? 'Pilih Proyek Terlebih Dahulu'
+                                                          : !photoFile
+                                                          ? 'Wajib Ambil / Lampirkan Foto Lokasi'
+                                                          : 'Kirim Check-in Site Visit'}
                                                 </button>
                                             ) : isBeforeTargetCheckout ? (
                                                 <div className="flex w-full flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/25 bg-accent/45 px-4 py-2.5 text-sm">

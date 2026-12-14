@@ -115,16 +115,17 @@ class HandleInertiaRequests extends Middleware
             : 60;
         $elapsedSeconds = 0;
         $cooldownRemainingSeconds = $cooldownMinutes * 60;
-        if ($todayAtt?->check_in_at) {
+        $effectiveCheckInAt = $todayAtt?->effectiveCheckInAt();
+        if ($todayAtt?->check_in_at && $effectiveCheckInAt) {
             if ($todayAtt->check_out_at) {
                 $elapsedSeconds = $todayAtt->actual_work_minutes !== null
                     ? $todayAtt->actual_work_minutes * 60
-                    : max(0, (int) $todayAtt->check_in_at->diffInSeconds($todayAtt->check_out_at));
+                    : max(0, (int) $effectiveCheckInAt->diffInSeconds($todayAtt->check_out_at, false));
 
                 $secondsSinceCheckout = max(0, (int) $todayAtt->check_out_at->diffInSeconds(now()));
                 $cooldownRemainingSeconds = max(0, ($cooldownMinutes * 60) - $secondsSinceCheckout);
             } else {
-                $elapsedSeconds = max(0, (int) $todayAtt->check_in_at->diffInSeconds(now()));
+                $elapsedSeconds = max(0, (int) $effectiveCheckInAt->diffInSeconds(now(), false));
             }
         }
 
@@ -146,6 +147,7 @@ class HandleInertiaRequests extends Middleware
                     'is_weekend' => (bool) $todayAtt->is_weekend,
                     'status' => $todayAtt->status,
                     'check_in_at' => $todayAtt->check_in_at?->toIso8601String(),
+                    'effective_check_in_at' => $effectiveCheckInAt?->toIso8601String(),
                     'check_out_at' => $todayAtt->check_out_at?->toIso8601String(),
                     'elapsed_seconds' => $elapsedSeconds,
                     'cooldown_remaining_seconds' => $cooldownRemainingSeconds,
@@ -181,7 +183,7 @@ class HandleInertiaRequests extends Middleware
                     'end_date' => $approvedWfhToday->end_date->format('Y-m-d'),
                 ] : null,
                 'pendingWfhToday' => $pendingWfhToday,
-                'secondsUntilCheckInOpen' => max(0, (int) now()->diffInSeconds(Carbon::today()->setTime(8, 0, 0), false)),
+                'secondsUntilCheckInOpen' => 0,
                 'workType' => $user?->employee?->work_type ?? 'kantor',
                 'isFreelancer' => $user ? $user->isFreelancer() : false,
                 'canManagePlanningDocuments' => $user ? $user->canManagePlanningDocuments() : false,
@@ -193,7 +195,7 @@ class HandleInertiaRequests extends Middleware
                     'date_formatted' => $unclosedPastAtt->date->format('d M Y'),
                     'check_in_time' => $unclosedPastAtt->check_in_at?->format('H:i'),
                     'target_time' => $unclosedPastAtt->check_in_at
-                        ? $unclosedPastAtt->check_in_at->copy()->addMinutes($unclosedPastAtt->target_work_minutes ?: ($user?->dailyTargetWorkMinutes($unclosedPastAtt->date) ?? 540))->format('H:i')
+                        ? Attendance::effectiveWorkStart($unclosedPastAtt->check_in_at)->addMinutes($unclosedPastAtt->target_work_minutes ?: ($user?->dailyTargetWorkMinutes($unclosedPastAtt->date) ?? 540))->format('H:i')
                         : ($user?->isFieldWorker()
                             ? ($unclosedPastAtt->date->isSaturday() ? '14:00' : '16:00')
                             : '17:00'),
