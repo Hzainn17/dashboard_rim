@@ -1619,7 +1619,7 @@ export default function AttendanceIndex({
                                                     type="button"
                                                     disabled={!canCheckInSiteVisit}
                                                     onClick={handleCheckIn}
-                                                    className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                                                    className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 px-4 text-sm font-semibold text-white shadow-sm shadow-emerald-600/25 transition-all hover:from-emerald-700 hover:to-emerald-600 disabled:cursor-not-allowed disabled:opacity-50"
                                                 >
                                                     <LogIn className="size-4" />
                                                     {mode === 'wfh'

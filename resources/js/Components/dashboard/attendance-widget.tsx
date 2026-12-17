@@ -660,7 +660,7 @@ export function AttendanceWidget() {
                                 })
                             }
                             disabled={!siteReady}
-                            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#162328] to-[#46797B] text-xs font-semibold text-white shadow-md shadow-[#162328]/20 transition-all outline-none hover:opacity-95 focus-visible:ring-2 focus-visible:ring-[#46797B]/40 disabled:cursor-not-allowed disabled:opacity-50"
+                            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 text-xs font-semibold text-white shadow-md shadow-emerald-600/25 transition-all outline-none hover:from-emerald-700 hover:to-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-500/40 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             <LogIn strokeWidth={1.65} className="h-4 w-4" aria-hidden="true" />
                             {mode === 'wfh'

@@ -445,7 +445,7 @@ export default function PayrollIndex({
                                         <button
                                             type="button"
                                             onClick={handleFinalize}
-                                            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#162328] px-4 text-xs font-semibold text-white transition hover:bg-[#1E3B42]"
+                                            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#46797B] px-4 text-xs font-semibold text-white shadow-sm shadow-[#46797B]/20 transition hover:bg-[#3A6668]"
                                         >
                                             <Lock className="size-3.5" />
                                             <span>Finalisasi Payroll</span>

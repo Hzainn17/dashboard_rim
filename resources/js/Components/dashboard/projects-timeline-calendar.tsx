@@ -965,49 +965,62 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                             </div>
                         )}
 
-                        {/* Minimal 5-Item Legend + Holiday Strip */}
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[10.5px] text-muted-foreground">
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="inline-flex h-4 items-center rounded bg-rose-600 px-1 text-[8.5px] font-bold text-white">
+                        {/* Structured Legend + Holiday Strip (2-tier clean layout so items never collide or wrap awkwardly) */}
+                        <div className="flex flex-col gap-2.5 rounded-xl border border-slate-200/70 bg-[#F8FAFB] px-3.5 py-2.5">
+                            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] text-slate-600">
+                                <span className="text-[10px] font-semibold tracking-[0.08em] text-slate-400 uppercase">
+                                    Keterangan
+                                </span>
+                                <span className="inline-flex items-center gap-1.5 font-medium">
+                                    <span className="inline-flex h-[18px] min-w-[22px] items-center justify-center rounded bg-rose-600 px-1 text-[9px] font-bold tracking-tight text-white">
                                         DL
                                     </span>
                                     Deadline Desain
                                 </span>
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="inline-flex h-4 items-center rounded bg-amber-500 px-1 text-[8.5px] font-bold text-white">
+                                <span className="inline-flex items-center gap-1.5 font-medium">
+                                    <span className="inline-flex h-[18px] min-w-[22px] items-center justify-center rounded bg-amber-500 px-1 text-[9px] font-bold tracking-tight text-white">
                                         RP
                                     </span>
                                     Batas Respon
                                 </span>
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="h-2.5 w-5 rounded-full bg-[#46797b]/30" /> Pengerjaan
+                                <span className="inline-flex items-center gap-1.5 font-medium">
+                                    <span className="h-2.5 w-5 rounded-full bg-[#46797b]/30" />
+                                    Pengerjaan
                                 </span>
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="h-2.5 w-5 rounded-full bg-sky-400/30" /> Respon Klien
+                                <span className="inline-flex items-center gap-1.5 font-medium">
+                                    <span className="h-2.5 w-5 rounded-full bg-sky-400/35" />
+                                    Respon Klien
                                 </span>
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="h-3 w-3 rounded-xs border border-emerald-500 bg-emerald-50" /> Hari Ini
+                                <span className="inline-flex items-center gap-1.5 font-medium">
+                                    <span className="h-3.5 w-3.5 rounded border border-emerald-500 bg-emerald-50" />
+                                    Hari Ini
                                 </span>
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="h-3 w-3 rounded-xs border border-rose-300 bg-rose-50" /> Libur Nasional
+                                <span className="inline-flex items-center gap-1.5 font-medium">
+                                    <span className="h-3.5 w-3.5 rounded border border-rose-300 bg-rose-50" />
+                                    Libur Nasional
                                 </span>
                             </div>
 
                             {visibleHolidays.length > 0 && (
-                                <div className="flex flex-wrap items-center gap-1 text-[10.5px]">
+                                <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2 text-[11px]">
+                                    <span className="mr-1 text-[10px] font-semibold tracking-[0.08em] text-rose-600/80 uppercase">
+                                        Libur &amp; Cuti
+                                    </span>
                                     {visibleHolidays.map((h) => (
                                         <span
                                             key={h.date}
+                                            title={`${formatShortDate(h.date)} — ${h.name}`}
                                             className={cn(
-                                                'inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium',
+                                                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-0.5 text-[10.5px] font-medium',
                                                 h.kind === 'cuti_bersama'
-                                                    ? 'bg-amber-50 text-amber-900 ring-1 ring-amber-200'
-                                                    : 'bg-rose-50 text-rose-800 ring-1 ring-rose-200',
+                                                    ? 'bg-amber-50 text-amber-900 ring-1 ring-amber-200/90'
+                                                    : 'bg-rose-50 text-rose-800 ring-1 ring-rose-200/90',
                                             )}
                                         >
-                                            <strong className="font-mono">{formatShortDate(h.date)}</strong>
-                                            <span className="max-w-[160px] truncate">{h.name}</span>
+                                            <strong className="shrink-0 font-mono text-[10px]">
+                                                {formatShortDate(h.date)}
+                                            </strong>
+                                            <span className="max-w-[260px] truncate">{h.name}</span>
                                         </span>
                                     ))}
                                 </div>

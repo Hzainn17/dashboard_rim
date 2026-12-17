@@ -177,7 +177,7 @@ export function StudioAgenda() {
 
             <Link
                 href={route('calendar.index')}
-                className="mt-4 flex h-10 w-full items-center justify-center rounded-full bg-[#162328] text-xs font-semibold text-white transition hover:bg-[#1F343C]"
+                className="mt-4 flex h-10 w-full items-center justify-center rounded-full bg-[#46797B] text-xs font-semibold text-white shadow-sm shadow-[#46797B]/20 transition hover:bg-[#3A6668]"
             >
                 Lihat Semua Agenda
             </Link>

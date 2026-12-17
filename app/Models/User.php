@@ -183,15 +183,30 @@ class User extends Authenticatable
             return $this->portrait_url;
         }
 
-        $firstToken = Str::slug(Str::before(trim((string) $this->name), ' '));
-        if ($firstToken !== '') {
-            $candidate = "/images/team/{$firstToken}-cutout.png";
+        $nameTokens = preg_split('/\s+/u', trim((string) $this->name)) ?: [];
+        foreach ($nameTokens as $rawToken) {
+            $token = Str::slug($rawToken);
+            if (strlen($token) < 3) {
+                continue;
+            }
+            $candidate = "/images/team/{$token}-cutout.png";
             if (File::exists(public_path(ltrim($candidate, '/')))) {
                 return $candidate;
             }
         }
 
-        if ($this->isSuperAdmin() && File::exists(public_path('images/team/founder-real-cutout.png'))) {
+        $position = strtolower((string) ($this->employee?->position ?? ''));
+        if (
+            (str_contains($position, 'co-founder') || str_contains($position, 'cofounder') || str_contains($position, 'co founder'))
+            && File::exists(public_path('images/team/cofounder-real-cutout.png'))
+        ) {
+            return '/images/team/cofounder-real-cutout.png';
+        }
+
+        if (
+            ($this->isSuperAdmin() || str_contains($position, 'founder'))
+            && File::exists(public_path('images/team/founder-real-cutout.png'))
+        ) {
             return '/images/team/founder-real-cutout.png';
         }
 

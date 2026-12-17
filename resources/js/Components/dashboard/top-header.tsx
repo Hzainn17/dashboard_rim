@@ -117,17 +117,17 @@ export function TopHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
                         type="button"
                         onClick={() => router.visit(route('attendance.index'))}
                         className={cn(
-                            'inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-4 text-xs font-semibold transition-all outline-none focus-visible:ring-2 focus-visible:ring-[#46797B]/40',
+                            'inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-4 text-xs font-semibold transition-all outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40',
                             hasCheckedOut
                                 ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
                                 : isWorking
-                                ? 'border border-[#46797B]/30 bg-[#EAF2F3] text-[#24494B] hover:bg-[#DCEAEB]'
-                                : 'bg-gradient-to-r from-[#162328] to-[#46797B] text-white shadow-md shadow-[#162328]/20 ring-2 ring-[#46797B]/25 hover:opacity-95',
+                                ? 'border border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100'
+                                : 'bg-gradient-to-r from-emerald-600 to-emerald-500 text-white shadow-md shadow-emerald-600/25 ring-2 ring-emerald-500/20 hover:from-emerald-700 hover:to-emerald-600',
                         )}
                     >
                         {!isWorking && !hasCheckedOut && (
                             <span className="relative flex h-2 w-2">
-                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#9CD5D7] opacity-80" />
+                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-200 opacity-85" />
                                 <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
                             </span>
                         )}
