@@ -3,7 +3,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     ArrowUpRight,
+    Check,
     CheckCircle2,
+    Copy,
     Download,
     Edit3,
     FilePlus2,
@@ -82,6 +84,7 @@ interface CombinedSummaryAddendum {
     total_billable: number;
     paid_total: number;
     status: string;
+    payment_stages?: PaymentStageItem[];
 }
 
 interface CombinedSummary {
@@ -90,6 +93,7 @@ interface CombinedSummary {
     root_title: string;
     parent_total: number;
     parent_paid: number;
+    parent_stages?: PaymentStageItem[];
     addendums_count: number;
     addendums_total: number;
     addendums_paid: number;
@@ -210,11 +214,130 @@ export default function PlanningDocumentsIndex({
     const [formModalOpen, setFormModalOpen] = useState(false);
     const [editingQuote, setEditingQuote] = useState<QuoteRecord | null>(null);
     const [paymentModalQuoteId, setPaymentModalQuoteId] = useState<number | null>(null);
+    const [paymentModalTab, setPaymentModalTab] = useState<'single' | 'combined'>('single');
+    const [combinedInvoiceSelections, setCombinedInvoiceSelections] = useState<string[]>([]);
+    const [copiedWaInvoice, setCopiedWaInvoice] = useState(false);
 
     const paymentModalQuote = useMemo(
         () => quotes.find((q) => q.id === paymentModalQuoteId) ?? null,
         [quotes, paymentModalQuoteId],
     );
+
+    const getNextUnpaidCombinedSelections = (summary?: CombinedSummary | null): string[] => {
+        if (!summary) return [];
+        const picked: string[] = [];
+        const nextParent = (summary.parent_stages ?? []).find((st) => !st.is_paid);
+        if (nextParent) {
+            picked.push(`${summary.root_quote_id}:${nextParent.key}`);
+        }
+        summary.addendums.forEach((add) => {
+            const nextAdd = (add.payment_stages ?? []).find((st) => !st.is_paid);
+            if (nextAdd) {
+                picked.push(`${add.id}:${nextAdd.key}`);
+            }
+        });
+        return picked;
+    };
+
+    const getAllUnpaidCombinedSelections = (summary?: CombinedSummary | null): string[] => {
+        if (!summary) return [];
+        const picked: string[] = [];
+        (summary.parent_stages ?? [])
+            .filter((st) => !st.is_paid)
+            .forEach((st) => picked.push(`${summary.root_quote_id}:${st.key}`));
+        summary.addendums.forEach((add) => {
+            (add.payment_stages ?? [])
+                .filter((st) => !st.is_paid)
+                .forEach((st) => picked.push(`${add.id}:${st.key}`));
+        });
+        return picked;
+    };
+
+    const toggleCombinedSelection = (pairKey: string) => {
+        setCombinedInvoiceSelections((prev) =>
+            prev.includes(pairKey) ? prev.filter((k) => k !== pairKey) : [...prev, pairKey],
+        );
+    };
+
+    const combinedSelectedDetails = useMemo(() => {
+        const summary = paymentModalQuote?.combined_summary;
+        if (!summary) {
+            return { lines: [] as Array<{ pairKey: string; docLabel: string; docRef: string; stageLabel: string; amount: number }>, total: 0 };
+        }
+        const lines: Array<{ pairKey: string; docLabel: string; docRef: string; stageLabel: string; amount: number }> = [];
+        (summary.parent_stages ?? []).forEach((st) => {
+            const pairKey = `${summary.root_quote_id}:${st.key}`;
+            if (combinedInvoiceSelections.includes(pairKey)) {
+                lines.push({
+                    pairKey,
+                    docLabel: 'Kontrak Utama',
+                    docRef: summary.root_ref_no,
+                    stageLabel: st.label,
+                    amount: st.amount,
+                });
+            }
+        });
+        summary.addendums.forEach((add, idx) => {
+            (add.payment_stages ?? []).forEach((st) => {
+                const pairKey = `${add.id}:${st.key}`;
+                if (combinedInvoiceSelections.includes(pairKey)) {
+                    lines.push({
+                        pairKey,
+                        docLabel: `Adendum ${idx + 1}`,
+                        docRef: add.ref_no,
+                        stageLabel: st.label,
+                        amount: st.amount,
+                    });
+                }
+            });
+        });
+        const total = lines.reduce((sum, l) => sum + l.amount, 0);
+        return { lines, total };
+    }, [paymentModalQuote, combinedInvoiceSelections]);
+
+    const combinedInvoiceDownloadUrl = useMemo(() => {
+        if (!paymentModalQuote || combinedInvoiceSelections.length === 0) return '#';
+        const base = route('planning-documents.pdf.combined-invoice', paymentModalQuote.id);
+        const qs = combinedInvoiceSelections
+            .map((sel) => `selections[]=${encodeURIComponent(sel)}`)
+            .join('&');
+        return `${base}?${qs}`;
+    }, [paymentModalQuote, combinedInvoiceSelections]);
+
+    const handleCopyCombinedWaBilling = async () => {
+        if (!paymentModalQuote || !paymentModalQuote.combined_summary || combinedSelectedDetails.lines.length === 0) {
+            return;
+        }
+        const summary = paymentModalQuote.combined_summary;
+        const linesText = combinedSelectedDetails.lines
+            .map((l, i) => `${i + 1}. ${l.docLabel} (${l.docRef}) — ${l.stageLabel}: ${formatRp(l.amount)}`)
+            .join('\n');
+        const msg = [
+            `Halo Bapak/Ibu *${paymentModalQuote.client_name}*,`,
+            `Berikut rincian *Invoice Gabungan* (Kontrak Utama + Adendum) untuk proyek *${summary.root_title}*:`,
+            '',
+            linesText,
+            '',
+            `*Total Tagihan Gabungan: ${formatRp(combinedSelectedDetails.total)}*`,
+            `_(Total Kontrak Gabungan: ${formatRp(summary.combined_total)} · Sudah Masuk: ${formatRp(summary.combined_paid)})_`,
+            '',
+            'Pembayaran dapat ditransfer melalui:',
+            '• *Bank BNI*: 1852963974 (a.n CV RIM PROJECTS)',
+            '• *Bank BRI*: 0749 0105 1617 533 (a.n Rahman Hakim)',
+            '• *Bank Mandiri*: 1310016471387 (a.n Rahman Hakim)',
+            '• *Bank BCA*: 7751201790 (a.n Annisa Intan Kencana)',
+            '',
+            'Terlampir file *Invoice Gabungan PDF* resminya. Terima kasih banyak atas kepercayaannya.',
+        ].join('\n');
+
+        try {
+            await navigator.clipboard.writeText(msg);
+            setCopiedWaInvoice(true);
+            window.setTimeout(() => setCopiedWaInvoice(false), 2500);
+        } catch {
+            // Fallback ignored if clipboard blocked
+        }
+    };
 
     const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -437,8 +560,11 @@ export default function PlanningDocumentsIndex({
         setFormModalOpen(true);
     };
 
-    const openPaymentModal = (q: QuoteRecord) => {
+    const openPaymentModal = (q: QuoteRecord, initialTab: 'single' | 'combined' = 'single') => {
         setPaymentModalQuoteId(q.id);
+        setPaymentModalTab(q.combined_summary ? initialTab : 'single');
+        setCombinedInvoiceSelections(getNextUnpaidCombinedSelections(q.combined_summary));
+        setCopiedWaInvoice(false);
         paymentForm.setData({
             survey_paid_at: q.survey_paid_at ?? '',
             dp_paid_at: q.dp_paid_at ?? '',
@@ -946,10 +1072,10 @@ export default function PlanningDocumentsIndex({
                                                                 q.id,
                                                             )}
                                                             className="inline-flex h-7 items-center gap-1 rounded-md border border-teal-300 bg-teal-50 px-2 text-[11px] font-semibold text-teal-900 hover:bg-teal-100"
-                                                            title="Download 1 PDF Rekap Gabungan (Kontrak Induk + Adendum)"
+                                                            title="Download 1 PDF Rekap Surat Penawaran Gabungan (Kontrak Utama + Adendum)"
                                                         >
                                                             <Layers className="size-3 text-teal-700" />
-                                                            PDF Gabungan
+                                                            SP Gabungan
                                                         </a>
                                                     )}
                                                     <button
@@ -1227,6 +1353,298 @@ export default function PlanningDocumentsIndex({
                             </button>
                         </div>
 
+                        {paymentModalQuote.combined_summary && (
+                            <div className="flex items-center gap-2 border-b bg-muted/25 px-5 py-2.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setPaymentModalTab('single')}
+                                    className={cn(
+                                        'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition',
+                                        paymentModalTab === 'single'
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                                    )}
+                                >
+                                    <Wallet className="size-3.5" />
+                                    {paymentModalQuote.document_kind === 'addendum'
+                                        ? 'Pembayaran Adendum Ini'
+                                        : 'Pembayaran Kontrak Ini'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setPaymentModalTab('combined')}
+                                    className={cn(
+                                        'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition',
+                                        paymentModalTab === 'combined'
+                                            ? 'bg-[#46797B] text-white shadow-sm'
+                                            : 'bg-teal-50 text-teal-800 ring-1 ring-teal-200 hover:bg-teal-100',
+                                    )}
+                                >
+                                    <Layers className="size-3.5" />
+                                    Invoice Gabungan (Induk + {paymentModalQuote.combined_summary.addendums_count} Adendum)
+                                </button>
+                            </div>
+                        )}
+
+                        {paymentModalTab === 'combined' && paymentModalQuote.combined_summary ? (
+                            <div className="flex flex-1 flex-col overflow-hidden">
+                                <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+                                    {/* Ringkasan Gabungan */}
+                                    <div className="grid grid-cols-3 gap-2.5 rounded-xl border border-teal-200/80 bg-teal-50/60 p-3">
+                                        <div>
+                                            <p className="text-[10px] font-semibold uppercase tracking-wider text-teal-800/80">
+                                                Total Gabungan
+                                            </p>
+                                            <p className="mt-0.5 font-mono text-xs font-bold text-teal-950">
+                                                {formatRp(paymentModalQuote.combined_summary.combined_total)}
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700">
+                                                Sudah Masuk
+                                            </p>
+                                            <p className="mt-0.5 font-mono text-xs font-bold text-emerald-800">
+                                                {formatRp(paymentModalQuote.combined_summary.combined_paid)}
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-800">
+                                                Sisa Gabungan
+                                            </p>
+                                            <p className="mt-0.5 font-mono text-xs font-bold text-amber-900">
+                                                {formatRp(paymentModalQuote.combined_summary.combined_remaining)}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    {/* Quick Selector */}
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <p className="text-xs font-medium text-muted-foreground">
+                                            Centang tahap yang ingin digabung ke dalam <strong>1 Invoice PDF</strong>:
+                                        </p>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setCombinedInvoiceSelections(
+                                                        getNextUnpaidCombinedSelections(
+                                                            paymentModalQuote.combined_summary,
+                                                        ),
+                                                    )
+                                                }
+                                                className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[10.5px] font-semibold text-teal-800 hover:bg-teal-100"
+                                            >
+                                                Tahap Berikutnya
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setCombinedInvoiceSelections(
+                                                        getAllUnpaidCombinedSelections(
+                                                            paymentModalQuote.combined_summary,
+                                                        ),
+                                                    )
+                                                }
+                                                className="rounded-full border bg-background px-2.5 py-1 text-[10.5px] font-semibold text-foreground hover:bg-muted"
+                                            >
+                                                Semua Belum Bayar
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setCombinedInvoiceSelections([])}
+                                                className="rounded-full border bg-background px-2.5 py-1 text-[10.5px] font-medium text-muted-foreground hover:bg-muted"
+                                            >
+                                                Reset
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* Kontrak Utama */}
+                                    <div className="rounded-xl border bg-background p-3.5">
+                                        <div className="mb-2 flex items-center justify-between gap-2">
+                                            <div>
+                                                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                                                    KONTRAK UTAMA
+                                                </span>
+                                                <span className="ml-2 font-mono text-[11px] font-semibold text-primary">
+                                                    {paymentModalQuote.combined_summary.root_ref_no}
+                                                </span>
+                                                <p className="mt-0.5 text-xs font-semibold text-foreground">
+                                                    {paymentModalQuote.combined_summary.root_title}
+                                                </p>
+                                            </div>
+                                            <span className="font-mono text-xs font-bold text-foreground">
+                                                {formatRp(paymentModalQuote.combined_summary.parent_total)}
+                                            </span>
+                                        </div>
+                                        <div className="space-y-1.5">
+                                            {(paymentModalQuote.combined_summary.parent_stages ?? []).map((st) => {
+                                                const pairKey = `${paymentModalQuote.combined_summary!.root_quote_id}:${st.key}`;
+                                                const checked = combinedInvoiceSelections.includes(pairKey);
+                                                return (
+                                                    <label
+                                                        key={pairKey}
+                                                        className={cn(
+                                                            'flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs transition',
+                                                            checked
+                                                                ? 'border-[#46797B] bg-[#EAF2F3]/70'
+                                                                : st.is_paid
+                                                                  ? 'border-emerald-200/70 bg-emerald-50/40 opacity-75 hover:opacity-100'
+                                                                  : 'border-border hover:bg-muted/40',
+                                                        )}
+                                                    >
+                                                        <span className="flex items-center gap-2.5">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={checked}
+                                                                onChange={() => toggleCombinedSelection(pairKey)}
+                                                                className="size-4 rounded border-slate-300 text-[#46797B] focus:ring-[#46797B]"
+                                                            />
+                                                            <span className="font-medium text-foreground">
+                                                                {st.label}
+                                                            </span>
+                                                            {st.is_paid && (
+                                                                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-800">
+                                                                    <CheckCircle2 className="size-2.5" />
+                                                                    PAID
+                                                                </span>
+                                                            )}
+                                                        </span>
+                                                        <span className="font-mono font-bold text-foreground">
+                                                            {formatRp(st.amount)}
+                                                        </span>
+                                                    </label>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    {/* Adendum Aktif */}
+                                    {paymentModalQuote.combined_summary.addendums.map((add, idx) => (
+                                        <div key={add.id} className="rounded-xl border border-purple-200/70 bg-purple-50/20 p-3.5">
+                                            <div className="mb-2 flex items-center justify-between gap-2">
+                                                <div>
+                                                    <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-800">
+                                                        ADENDUM {idx + 1}
+                                                    </span>
+                                                    <span className="ml-2 font-mono text-[11px] font-semibold text-purple-800">
+                                                        {add.ref_no}
+                                                    </span>
+                                                    <p className="mt-0.5 text-xs font-semibold text-foreground">
+                                                        {add.project_title}
+                                                    </p>
+                                                </div>
+                                                <span className="font-mono text-xs font-bold text-foreground">
+                                                    {formatRp(add.total_billable)}
+                                                </span>
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                {(add.payment_stages ?? []).map((st) => {
+                                                    const pairKey = `${add.id}:${st.key}`;
+                                                    const checked = combinedInvoiceSelections.includes(pairKey);
+                                                    return (
+                                                        <label
+                                                            key={pairKey}
+                                                            className={cn(
+                                                                'flex cursor-pointer items-center justify-between gap-3 rounded-lg border bg-white px-3 py-2 text-xs transition',
+                                                                checked
+                                                                    ? 'border-[#46797B] bg-[#EAF2F3]/70'
+                                                                    : st.is_paid
+                                                                      ? 'border-emerald-200/70 bg-emerald-50/40 opacity-75 hover:opacity-100'
+                                                                      : 'border-border hover:bg-muted/40',
+                                                            )}
+                                                        >
+                                                            <span className="flex items-center gap-2.5">
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={checked}
+                                                                    onChange={() => toggleCombinedSelection(pairKey)}
+                                                                    className="size-4 rounded border-slate-300 text-[#46797B] focus:ring-[#46797B]"
+                                                                />
+                                                                <span className="font-medium text-foreground">
+                                                                    {st.label}
+                                                                </span>
+                                                                {st.is_paid && (
+                                                                    <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-800">
+                                                                        <CheckCircle2 className="size-2.5" />
+                                                                        PAID
+                                                                    </span>
+                                                                )}
+                                                            </span>
+                                                            <span className="font-mono font-bold text-foreground">
+                                                                {formatRp(st.amount)}
+                                                            </span>
+                                                        </label>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                {/* Footer Total & Actions */}
+                                <div className="space-y-2.5 border-t bg-muted/20 px-5 py-3.5">
+                                    <div className="flex items-center justify-between gap-3">
+                                        <div>
+                                            <p className="text-[11px] font-medium text-muted-foreground">
+                                                Total Tagihan pada Invoice Gabungan ({combinedSelectedDetails.lines.length} tahap dipilih)
+                                            </p>
+                                            <p className="text-[10.5px] text-muted-foreground">
+                                                Setelah klien transfer, catat tanggal bayar di masing-masing dokumen agar Kwitansi &amp; status lunas sinkron.
+                                            </p>
+                                        </div>
+                                        <p className="shrink-0 font-mono text-base font-bold text-[#24494B]">
+                                            {formatRp(combinedSelectedDetails.total)}
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center justify-end gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setPaymentModalQuoteId(null)}
+                                            className="rounded-lg border bg-background px-3.5 py-2 text-xs font-medium text-muted-foreground hover:bg-muted"
+                                        >
+                                            Tutup
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={combinedSelectedDetails.lines.length === 0}
+                                            onClick={handleCopyCombinedWaBilling}
+                                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                        >
+                                            {copiedWaInvoice ? (
+                                                <>
+                                                    <Check className="size-3.5" />
+                                                    Pesan WA Tersalin
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Copy className="size-3.5" />
+                                                    Salin Pesan WA Tagihan
+                                                </>
+                                            )}
+                                        </button>
+                                        <a
+                                            href={combinedInvoiceDownloadUrl}
+                                            aria-disabled={combinedSelectedDetails.lines.length === 0}
+                                            onClick={(e) => {
+                                                if (combinedSelectedDetails.lines.length === 0) {
+                                                    e.preventDefault();
+                                                }
+                                            }}
+                                            className={cn(
+                                                'inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white transition',
+                                                combinedSelectedDetails.lines.length > 0
+                                                    ? 'bg-[#46797B] shadow-sm hover:bg-[#386365]'
+                                                    : 'pointer-events-none bg-slate-300',
+                                            )}
+                                        >
+                                            <Download className="size-3.5" />
+                                            Download Invoice Gabungan PDF
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : (
                         <form
                             onSubmit={handleSavePayments}
                             className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
@@ -1332,6 +1750,7 @@ export default function PlanningDocumentsIndex({
                                 </div>
                             </div>
                         </form>
+                        )}
                     </div>
                 </div>
             )}

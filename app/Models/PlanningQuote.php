@@ -268,13 +268,14 @@ class PlanningQuote extends Model
      *     root_title: string,
      *     parent_total: int,
      *     parent_paid: int,
+     *     parent_stages: list<array{key: string, suffix: string, label: string, percent: float, amount: int, paid_at: string|null, paid_at_formatted: string|null, is_paid: bool}>,
      *     addendums_count: int,
      *     addendums_total: int,
      *     addendums_paid: int,
      *     combined_total: int,
      *     combined_paid: int,
      *     combined_remaining: int,
-     *     addendums: list<array{id: int, ref_no: string, project_title: string, quote_date_formatted: string, total_billable: int, paid_total: int, status: string}>
+     *     addendums: list<array{id: int, ref_no: string, project_title: string, quote_date_formatted: string, total_billable: int, paid_total: int, status: string, payment_stages: list<array{key: string, suffix: string, label: string, percent: float, amount: int, paid_at: string|null, paid_at_formatted: string|null, is_paid: bool}>}>
      * }|null
      */
     public function combinedSummary(): ?array
@@ -303,6 +304,7 @@ class PlanningQuote extends Model
             'root_title' => $root->project_title,
             'parent_total' => $parentTotal,
             'parent_paid' => $parentPaid,
+            'parent_stages' => $root->paymentStages(),
             'addendums_count' => $activeAddendums->count(),
             'addendums_total' => $addendumsTotal,
             'addendums_paid' => $addendumsPaid,
@@ -317,6 +319,7 @@ class PlanningQuote extends Model
                 'total_billable' => $add->totalBillable(),
                 'paid_total' => $add->paidTotal(),
                 'status' => $add->status,
+                'payment_stages' => $add->paymentStages(),
             ])->all(),
         ];
     }

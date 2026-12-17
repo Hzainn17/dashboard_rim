@@ -303,10 +303,13 @@ class PlanningDocumentTest extends TestCase
 
         $mainQuote = PlanningQuote::query()->where('client_name', 'Pak Hendra')->firstOrFail();
 
-        // Standalone quote has no combined summary and returns 404 on combined PDF
+        // Standalone quote has no combined summary and returns 404 on combined PDF & combined invoice
         $this->assertNull($mainQuote->combinedSummary());
         $this->actingAs($admin)
             ->get(route('planning-documents.pdf.combined', $mainQuote))
+            ->assertNotFound();
+        $this->actingAs($admin)
+            ->get(route('planning-documents.pdf.combined-invoice', $mainQuote))
             ->assertNotFound();
 
         // Record DP paid (6,000,000) on Main Quote
@@ -408,5 +411,30 @@ class PlanningDocumentTest extends TestCase
         $combinedFromAddendum = $this->actingAs($admin)->get(route('planning-documents.pdf.combined', $activeAddendum));
         $combinedFromAddendum->assertOk();
         $this->assertStringStartsWith('%PDF-', $combinedFromAddendum->getContent());
+
+        // Verify combinedSummary includes stages for combined invoice modal
+        $this->assertNotEmpty($mainSummary['parent_stages']);
+        $this->assertNotEmpty($mainSummary['addendums'][0]['payment_stages']);
+
+        // Verify Combined Invoice PDF with explicit selected stages (Main T1 + Addendum DP)
+        $combinedInvoiceSelected = $this->actingAs($admin)->get(route('planning-documents.pdf.combined-invoice', [
+            'quote' => $mainQuote,
+            'selections' => ["{$mainQuote->id}:t1", "{$activeAddendum->id}:dp"],
+        ]));
+        $combinedInvoiceSelected->assertOk();
+        $this->assertStringStartsWith('%PDF-', $combinedInvoiceSelected->getContent());
+
+        // Verify Combined Invoice PDF works from Addendum URL and defaults to all unpaid stages when omitted
+        $combinedInvoiceDefault = $this->actingAs($admin)->get(route('planning-documents.pdf.combined-invoice', $activeAddendum));
+        $combinedInvoiceDefault->assertOk();
+        $this->assertStringStartsWith('%PDF-', $combinedInvoiceDefault->getContent());
+
+        // Verify Combined Invoice rejects cancelled addendum or unrelated quote selections (IDOR protection)
+        $this->actingAs($admin)
+            ->get(route('planning-documents.pdf.combined-invoice', [
+                'quote' => $mainQuote,
+                'selections' => ["{$cancelledAddendum->id}:dp"],
+            ]))
+            ->assertStatus(422);
     }
 }

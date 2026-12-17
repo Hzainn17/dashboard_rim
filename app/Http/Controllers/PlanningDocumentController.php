@@ -545,6 +545,146 @@ class PlanningDocumentController extends Controller
     }
 
     /**
+     * Download combined Invoice PDF (selected stages across Main Quote + active Addendums in 1 unified invoice).
+     */
+    public function pdfCombinedInvoice(Request $request, PlanningQuote $quote): HttpResponse
+    {
+        $this->authorizeAccess($request);
+
+        $rootQuote = $quote->rootQuote();
+        $rootQuote->load(['items', 'project', 'addendums.items']);
+
+        $activeAddendums = $rootQuote->addendums
+            ->filter(fn (PlanningQuote $add): bool => $add->status !== 'cancelled')
+            ->values();
+
+        if ($activeAddendums->isEmpty()) {
+            abort(404, 'Dokumen ini belum memiliki penawaran adendum untuk dibuatkan invoice gabungan.');
+        }
+
+        $docEntries = collect([[
+            'quote' => $rootQuote,
+            'doc_label' => 'Kontrak Utama',
+            'doc_ref' => $rootQuote->documentNumber('SP'),
+            'stages' => $rootQuote->paymentStages(),
+        ]]);
+
+        foreach ($activeAddendums as $idx => $add) {
+            $docEntries->push([
+                'quote' => $add,
+                'doc_label' => 'Adendum '.($idx + 1),
+                'doc_ref' => $add->documentNumber('SP'),
+                'stages' => $add->paymentStages(),
+            ]);
+        }
+
+        $rawSelections = $request->query('selections');
+        $requestedKeys = [];
+        if (is_array($rawSelections)) {
+            $requestedKeys = array_values(array_filter(array_map('strval', $rawSelections)));
+        } elseif (is_string($rawSelections) && trim($rawSelections) !== '') {
+            $requestedKeys = array_values(array_filter(array_map('trim', explode(',', $rawSelections))));
+        }
+
+        $selectedLines = collect();
+        $paidEntries = collect();
+
+        foreach ($docEntries as $entry) {
+            /** @var PlanningQuote $doc */
+            $doc = $entry['quote'];
+            foreach ($entry['stages'] as $st) {
+                if ($st['is_paid']) {
+                    $paidEntries->push([
+                        'source' => "{$entry['doc_label']} ({$entry['doc_ref']})",
+                        'label' => $st['label'],
+                        'paid_at' => $st['paid_at_formatted'],
+                        'amount' => $st['amount'],
+                    ]);
+                }
+
+                $pairKey = "{$doc->id}:{$st['key']}";
+                $include = empty($requestedKeys)
+                    ? ! $st['is_paid']
+                    : in_array($pairKey, $requestedKeys, true);
+
+                if ($include) {
+                    $selectedLines->push([
+                        'pair_key' => $pairKey,
+                        'doc_label' => $entry['doc_label'],
+                        'doc_ref' => $entry['doc_ref'],
+                        'project_title' => $doc->project_title,
+                        'stage_key' => $st['key'],
+                        'stage_label' => $st['label'],
+                        'suffix' => $st['suffix'],
+                        'amount' => (int) $st['amount'],
+                        'is_paid' => (bool) $st['is_paid'],
+                        'paid_at_formatted' => $st['paid_at_formatted'],
+                    ]);
+                }
+            }
+        }
+
+        if ($selectedLines->isEmpty()) {
+            if (! empty($requestedKeys)) {
+                abort(422, 'Tahap pembayaran yang dipilih tidak valid untuk kontrak ini.');
+            }
+
+            // Fallback when all stages are already paid and no explicit selection was passed
+            foreach ($docEntries as $entry) {
+                /** @var PlanningQuote $doc */
+                $doc = $entry['quote'];
+                foreach ($entry['stages'] as $st) {
+                    $selectedLines->push([
+                        'pair_key' => "{$doc->id}:{$st['key']}",
+                        'doc_label' => $entry['doc_label'],
+                        'doc_ref' => $entry['doc_ref'],
+                        'project_title' => $doc->project_title,
+                        'stage_key' => $st['key'],
+                        'stage_label' => $st['label'],
+                        'suffix' => $st['suffix'],
+                        'amount' => (int) $st['amount'],
+                        'is_paid' => (bool) $st['is_paid'],
+                        'paid_at_formatted' => $st['paid_at_formatted'],
+                    ]);
+                }
+            }
+        }
+
+        $dueTotal = (int) $selectedLines->sum('amount');
+        $combinedSummary = $rootQuote->combinedSummary();
+        $office = OfficeSetting::current();
+        $logoDataUri = $this->resolveLogoDataUri($office);
+        $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
+        $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
+        $invoiceDate = Carbon::today();
+        $refNo = $rootQuote->documentNumber('INV', 'GAB', $invoiceDate);
+        $slug = Str::slug($rootQuote->client_name.'-'.$rootQuote->project_title) ?: 'invoice-gabungan';
+
+        $stageSummaryLabel = $selectedLines->count() <= 2
+            ? $selectedLines->map(fn (array $l): string => "{$l['stage_label']} ({$l['doc_label']})")->implode(' + ')
+            : "Tagihan Gabungan ({$selectedLines->count()} Tahap)";
+
+        return Pdf::loadView('planning-documents.combined-invoice-pdf', [
+            'rootQuote' => $rootQuote,
+            'addendums' => $activeAddendums,
+            'combinedSummary' => $combinedSummary,
+            'selectedLines' => $selectedLines->values()->all(),
+            'paidEntries' => $paidEntries->values()->all(),
+            'dueTotal' => $dueTotal,
+            'terbilangDue' => PlanningQuote::terbilang($dueTotal),
+            'stageSummaryLabel' => $stageSummaryLabel,
+            'invoiceDate' => $invoiceDate,
+            'office' => $office,
+            'logoDataUri' => $logoDataUri,
+            'stampDataUri' => $stampDataUri,
+            'signatureDataUri' => $signatureDataUri,
+            'refNo' => $refNo,
+        ])
+            ->setPaper('a4', 'portrait')
+            ->download("Invoice-Gabungan-{$slug}.pdf");
+    }
+
+    /**
      * Download official Invoice PDF for a specific stage (survey, dp, t1, t2, t3, t4).
      */
     public function pdfInvoice(Request $request, PlanningQuote $quote, string $stage): HttpResponse
