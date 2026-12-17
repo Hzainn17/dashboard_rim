@@ -57,7 +57,7 @@ class CalendarController extends Controller
                     'id' => $u->id,
                     'name' => $u->name,
                     'position' => $u->employee?->position ?? 'Arsitek',
-                    'photo_url' => $u->photo_url,
+                    'photo_url' => $u->photo_url ?: $u->resolvedPortraitUrl(),
                 ])->values()->all(),
             ]);
 
@@ -89,7 +89,7 @@ class CalendarController extends Controller
                     'id' => $u->id,
                     'name' => $u->name,
                     'position' => $u->employee?->position ?? 'Arsitek',
-                    'photo_url' => $u->photo_url,
+                    'photo_url' => $u->photo_url ?: $u->resolvedPortraitUrl(),
                 ])->values()->all(),
             ]);
 
@@ -122,7 +122,7 @@ class CalendarController extends Controller
                     'id' => $att->user_id,
                     'name' => $att->user?->name ?? 'Arsitek',
                     'position' => $att->user?->employee?->position ?? 'Arsitek',
-                    'photo_url' => $att->user?->photo_url,
+                    'photo_url' => $att->user?->photo_url ?: $att->user?->resolvedPortraitUrl(),
                 ]],
             ]);
 
@@ -150,7 +150,7 @@ class CalendarController extends Controller
                     'id' => $u->id,
                     'name' => $u->name,
                     'position' => $u->employee?->position ?? 'Arsitek',
-                    'photo_url' => $u->photo_url,
+                    'photo_url' => $u->photo_url ?: $u->resolvedPortraitUrl(),
                 ])->values()->all();
 
                 if ($stage->update_design_date && $stage->update_design_date->between($rangeStart->copy()->startOfDay(), $rangeEnd->copy()->endOfDay())) {
@@ -269,7 +269,7 @@ class CalendarController extends Controller
                 'name' => $u->name,
                 'employee_code' => $u->employee?->employee_code ?? sprintf('RIM-%03d', $u->id),
                 'position' => $u->employee?->position ?? 'Arsitek',
-                'photo_url' => $u->photo_url,
+                'photo_url' => $u->photo_url ?: $u->resolvedPortraitUrl(),
             ]);
 
         return Inertia::render('Calendar/Index', [

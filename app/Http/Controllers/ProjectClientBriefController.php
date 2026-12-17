@@ -40,37 +40,233 @@ class ProjectClientBriefController extends Controller
             'fields.*.options' => ['nullable', 'array', 'max:30'],
             'fields.*.options.*' => ['string', 'max:100'],
             'fields.*.help' => ['nullable', 'string', 'max:300'],
-            'fields.*.reference_images' => ['nullable', 'array', 'max:6'],
+            'fields.*.reference_images' => ['nullable', 'array', 'max:12'],
             'fields.*.reference_images.*.url' => ['required_with:fields.*.reference_images', 'string', 'max:500'],
             'fields.*.reference_images.*.name' => ['nullable', 'string', 'max:180'],
+            'fields.*.option_images' => ['nullable', 'array', 'max:30'],
+            'fields.*.option_images.*' => ['nullable', 'string', 'max:500'],
+            'apply_references_globally' => ['nullable', 'boolean'],
         ]);
 
-        $fields = collect($validated['fields'])->map(fn (array $field): array => array_filter([
-            'key' => $field['key'],
-            'section' => $field['section'],
-            'label' => $field['label'],
-            'type' => $field['type'],
-            'required' => (bool) ($field['required'] ?? false),
-            'options' => in_array($field['type'], ['select', 'multiselect'], true)
-                ? array_values(array_filter($field['options'] ?? []))
-                : null,
-            'help' => $field['help'] ?? null,
-            'reference_images' => ! empty($field['reference_images'])
+        $stageKey = $this->resolveStageKey($request);
+        $brief = ProjectClientBrief::forProject($project, $stageKey);
+        $applyGlobally = $request->boolean('apply_references_globally');
+
+        $fields = collect($validated['fields'])->map(function (array $field) use ($brief, $applyGlobally): array {
+            $refImages = ! empty($field['reference_images'])
                 ? collect($field['reference_images'])
                     ->filter(fn (array $img): bool => ! empty($img['url']))
-                    ->map(fn (array $img): array => [
-                        'url' => (string) $img['url'],
-                        'name' => (string) ($img['name'] ?? 'Referensi'),
-                    ])
+                    ->map(function (array $img) use ($brief, $applyGlobally): array {
+                        $url = (string) $img['url'];
+                        if ($applyGlobally) {
+                            $url = $this->promoteReferenceImageToGlobal($url, $brief);
+                        }
+
+                        return [
+                            'url' => $url,
+                            'name' => (string) ($img['name'] ?? 'Referensi'),
+                        ];
+                    })
                     ->values()
                     ->all()
-                : null,
-        ], fn ($value) => $value !== null))->values()->all();
+                : null;
 
-        $stageKey = $this->resolveStageKey($request);
-        ProjectClientBrief::forProject($project, $stageKey)->update(['fields' => $fields]);
+            $optionImages = null;
+            if (! empty($field['option_images']) && is_array($field['option_images'])) {
+                $mappedOptions = [];
+                foreach ($field['option_images'] as $optLabel => $optUrl) {
+                    $cleanLabel = trim((string) $optLabel);
+                    $cleanUrl = trim((string) $optUrl);
+                    if ($cleanLabel !== '' && $cleanUrl !== '') {
+                        $mappedOptions[$cleanLabel] = $applyGlobally
+                            ? $this->promoteReferenceImageToGlobal($cleanUrl, $brief)
+                            : $cleanUrl;
+                    }
+                }
+                if (! empty($mappedOptions)) {
+                    $optionImages = $mappedOptions;
+                }
+            }
+
+            return array_filter([
+                'key' => $field['key'],
+                'section' => $field['section'],
+                'label' => $field['label'],
+                'type' => $field['type'],
+                'required' => (bool) ($field['required'] ?? false),
+                'options' => in_array($field['type'], ['select', 'multiselect'], true)
+                    ? array_values(array_filter($field['options'] ?? []))
+                    : null,
+                'help' => $field['help'] ?? null,
+                'reference_images' => $refImages,
+                'option_images' => $optionImages,
+            ], fn ($value) => $value !== null);
+        })->values()->all();
+
+        $brief->update(['fields' => $fields]);
+
+        if ($applyGlobally) {
+            $syncedCount = $this->syncGlobalReferencesForStage($stageKey, $fields, $brief->id);
+
+            return redirect()->back()->with(
+                'success',
+                $syncedCount > 0
+                    ? "Pertanyaan & gambar referensi disimpan dan otomatis diterapkan ke {$syncedCount} proyek lain serta seluruh proyek baru."
+                    : 'Pertanyaan & gambar referensi disimpan sebagai default global untuk seluruh proyek baru.',
+            );
+        }
 
         return redirect()->back()->with('success', 'Pertanyaan formulir berhasil disimpan.');
+    }
+
+    /**
+     * Copy a private project brief reference image into public/uploads/brief-references
+     * so every project's public client brief can load it seamlessly.
+     */
+    private function promoteReferenceImageToGlobal(string $url, ProjectClientBrief $brief): string
+    {
+        if (str_starts_with($url, '/uploads/brief-references/')) {
+            return $url;
+        }
+
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        if (! str_contains($path, '/files/') && ! str_contains($path, '/file/')) {
+            return $url;
+        }
+
+        $filename = basename($path);
+        if ($filename === '' || ! preg_match('/^[a-zA-Z0-9._-]+$/', $filename)) {
+            return $url;
+        }
+
+        $sourceDir = realpath(storage_path("app/private/client-briefs/{$brief->id}"));
+        if (! $sourceDir) {
+            return $url;
+        }
+
+        $sourcePath = realpath($sourceDir.DIRECTORY_SEPARATOR.$filename);
+        if (! $sourcePath || ! str_starts_with($sourcePath, $sourceDir.DIRECTORY_SEPARATOR) || ! is_file($sourcePath)) {
+            return $url;
+        }
+
+        $globalDir = public_path('uploads/brief-references');
+        File::ensureDirectoryExists($globalDir);
+
+        $destPath = $globalDir.DIRECTORY_SEPARATOR.$filename;
+        if (! is_file($destPath)) {
+            File::copy($sourcePath, $destPath);
+        }
+
+        return "/uploads/brief-references/{$filename}";
+    }
+
+    /**
+     * Persist stage-level default reference images in OfficeSetting and sync across existing project briefs.
+     *
+     * @param  array<int, array<string, mixed>>  $fields
+     */
+    private function syncGlobalReferencesForStage(string $stageKey, array $fields, int $sourceBriefId): int
+    {
+        $setting = OfficeSetting::current();
+        $allDefaults = is_array($setting->brief_default_references) ? $setting->brief_default_references : [];
+        $stageDefaults = is_array($allDefaults[$stageKey] ?? null) ? $allDefaults[$stageKey] : [];
+        $optionMapKey = "{$stageKey}:option_images";
+        $stageOptionDefaults = is_array($allDefaults[$optionMapKey] ?? null) ? $allDefaults[$optionMapKey] : [];
+
+        $touchedKeys = [];
+        foreach ($fields as $field) {
+            $key = (string) ($field['key'] ?? '');
+            if ($key === '') {
+                continue;
+            }
+            $touchedKeys[] = $key;
+            if (! empty($field['reference_images']) && is_array($field['reference_images'])) {
+                $stageDefaults[$key] = array_values($field['reference_images']);
+            } else {
+                unset($stageDefaults[$key]);
+            }
+
+            if (! empty($field['option_images']) && is_array($field['option_images'])) {
+                $stageOptionDefaults[$key] = $field['option_images'];
+            } else {
+                unset($stageOptionDefaults[$key]);
+            }
+        }
+
+        $allDefaults[$stageKey] = $stageDefaults;
+        $allDefaults[$optionMapKey] = $stageOptionDefaults;
+        $setting->update(['brief_default_references' => $allDefaults]);
+
+        $syncedBriefs = 0;
+        ProjectClientBrief::query()
+            ->where('stage_key', $stageKey)
+            ->where('id', '!=', $sourceBriefId)
+            ->orderBy('id')
+            ->chunkById(100, function ($briefs) use ($touchedKeys, $stageDefaults, $stageOptionDefaults, &$syncedBriefs): void {
+                foreach ($briefs as $otherBrief) {
+                    $otherFields = $otherBrief->fields;
+                    if (! is_array($otherFields)) {
+                        continue;
+                    }
+
+                    $changed = false;
+                    $updatedFields = collect($otherFields)->map(function (array $field) use ($touchedKeys, $stageDefaults, $stageOptionDefaults, &$changed): array {
+                        $key = (string) ($field['key'] ?? '');
+                        if ($key === '' || ! in_array($key, $touchedKeys, true)) {
+                            return $field;
+                        }
+
+                        if (! empty($stageDefaults[$key])) {
+                            if (($field['reference_images'] ?? null) !== $stageDefaults[$key]) {
+                                $field['reference_images'] = $stageDefaults[$key];
+                                $changed = true;
+                            }
+                        } elseif (! empty($field['reference_images']) && is_array($field['reference_images'])) {
+                            $remaining = array_values(array_filter(
+                                $field['reference_images'],
+                                fn (array $img): bool => ! str_starts_with((string) ($img['url'] ?? ''), '/uploads/brief-references/'),
+                            ));
+                            if (count($remaining) !== count($field['reference_images'])) {
+                                if (empty($remaining)) {
+                                    unset($field['reference_images']);
+                                } else {
+                                    $field['reference_images'] = $remaining;
+                                }
+                                $changed = true;
+                            }
+                        }
+
+                        if (! empty($stageOptionDefaults[$key])) {
+                            if (($field['option_images'] ?? null) !== $stageOptionDefaults[$key]) {
+                                $field['option_images'] = $stageOptionDefaults[$key];
+                                $changed = true;
+                            }
+                        } elseif (! empty($field['option_images']) && is_array($field['option_images'])) {
+                            $remainingOpts = array_filter(
+                                $field['option_images'],
+                                fn (string $u): bool => ! str_starts_with($u, '/uploads/brief-references/'),
+                            );
+                            if (count($remainingOpts) !== count($field['option_images'])) {
+                                if (empty($remainingOpts)) {
+                                    unset($field['option_images']);
+                                } else {
+                                    $field['option_images'] = $remainingOpts;
+                                }
+                                $changed = true;
+                            }
+                        }
+
+                        return $field;
+                    })->values()->all();
+
+                    if ($changed) {
+                        $otherBrief->update(['fields' => $updatedFields]);
+                        $syncedBriefs++;
+                    }
+                }
+            });
+
+        return $syncedBriefs;
     }
 
     /**
@@ -184,8 +380,12 @@ class ProjectClientBriefController extends Controller
         $stageKey = $this->resolveStageKey($request);
 
         $project->update(['building_type' => $templateType]);
+        $templateFields = ProjectClientBrief::applyGlobalReferencesToFields(
+            ClientBriefTemplate::forBuildingTypeAndStage($templateType, $stageKey),
+            $stageKey,
+        );
         ProjectClientBrief::forProject($project, $stageKey)->update([
-            'fields' => ClientBriefTemplate::forBuildingTypeAndStage($templateType, $stageKey),
+            'fields' => $templateFields,
         ]);
 
         $label = Project::BUILDING_TYPES[$templateType] ?? $templateType;
@@ -415,11 +615,15 @@ class ProjectClientBriefController extends Controller
 
             switch ($field['type']) {
                 case 'files':
-                    $hasExisting = ! empty($request->input("existing.{$key}")) || ! empty($previous[$key]);
+                    $hasExisting = ! empty($request->input("existing.{$key}"))
+                        || ! empty($request->input("selected_refs.{$key}"))
+                        || ! empty($previous[$key]);
                     $rules["files.{$key}"] = [($required && ! $hasExisting) ? 'required' : 'nullable', 'array', 'max:10'];
                     $rules["files.{$key}.*"] = ['file', 'mimes:jpg,jpeg,png,webp,heic,pdf', 'max:10240'];
                     $rules["existing.{$key}"] = ['nullable', 'array'];
                     $rules["existing.{$key}.*"] = ['string', 'max:500'];
+                    $rules["selected_refs.{$key}"] = ['nullable', 'array', 'max:12'];
+                    $rules["selected_refs.{$key}.*"] = ['string', 'max:500'];
                     break;
                 case 'maps':
                     $rules["{$base}.url"] = [$required ? 'required_without:'.$base.'.lat' : 'nullable', 'nullable', 'url:http,https', 'max:1000'];
@@ -454,15 +658,58 @@ class ProjectClientBriefController extends Controller
             $key = $field['key'];
 
             if ($field['type'] === 'files') {
-                $previousUrls = collect($previous[$key] ?? [])->pluck('url')->all();
-                $kept = collect($previous[$key] ?? [])
-                    ->filter(fn (array $file) => in_array($file['url'], (array) $request->input("existing.{$key}", []), true))
+                $allowedRefs = collect($field['reference_images'] ?? [])
+                    ->filter(fn ($r) => is_array($r) && ! empty($r['url']))
+                    ->keyBy('url');
+
+                $selectedRefUrls = collect((array) $request->input("selected_refs.{$key}", []))
+                    ->map(fn ($u) => (string) $u)
+                    ->unique()
+                    ->values();
+
+                $selectedStudioRefs = $selectedRefUrls
+                    ->filter(fn (string $url) => $allowedRefs->has($url))
+                    ->map(function (string $url) use ($allowedRefs): array {
+                        $ref = $allowedRefs->get($url);
+
+                        return [
+                            'url' => (string) $ref['url'],
+                            'name' => (string) ($ref['name'] ?? 'Referensi Studio'),
+                            'source' => 'studio_ref',
+                        ];
+                    })
+                    ->values();
+
+                $previousClientFiles = collect($previous[$key] ?? [])
+                    ->filter(function (array $file) use ($allowedRefs): bool {
+                        $url = (string) ($file['url'] ?? '');
+
+                        return ($file['source'] ?? null) !== 'studio_ref' && ! $allowedRefs->has($url);
+                    })
+                    ->values();
+
+                $existingRequestedUrls = (array) $request->input("existing.{$key}", []);
+                $keptClientFiles = $previousClientFiles
+                    ->filter(fn (array $file) => in_array($file['url'], $existingRequestedUrls, true))
+                    ->map(fn (array $file): array => [
+                        'url' => (string) $file['url'],
+                        'name' => (string) ($file['name'] ?? 'Lampiran'),
+                        'source' => 'client_upload',
+                    ])
                     ->values();
 
                 $realUploadDir = realpath($uploadDir);
-                foreach (array_diff($previousUrls, $kept->pluck('url')->all()) as $removedUrl) {
-                    $removedName = basename((string) parse_url((string) $removedUrl, PHP_URL_PATH));
-                    if ($realUploadDir && $removedName !== '') {
+                $removedClientUrls = array_diff(
+                    $previousClientFiles->pluck('url')->all(),
+                    $keptClientFiles->pluck('url')->all(),
+                );
+                foreach ($removedClientUrls as $removedUrl) {
+                    $removedUrlStr = (string) $removedUrl;
+                    if (str_starts_with($removedUrlStr, '/uploads/brief-references/')) {
+                        continue;
+                    }
+                    $removedName = basename((string) parse_url($removedUrlStr, PHP_URL_PATH));
+                    if ($realUploadDir && $removedName !== '' && ! str_starts_with($removedName, 'ref-')) {
                         $candidate = realpath($realUploadDir.DIRECTORY_SEPARATOR.$removedName);
                         if ($candidate && str_starts_with($candidate, $realUploadDir.DIRECTORY_SEPARATOR) && is_file($candidate)) {
                             File::delete($candidate);
@@ -475,13 +722,14 @@ class ProjectClientBriefController extends Controller
                 foreach ($uploads as $upload) {
                     File::ensureDirectoryExists($uploadDir);
                     $filename = $this->storeOptimizedBriefUpload($upload, $uploadDir);
-                    $kept->push([
+                    $keptClientFiles->push([
                         'url' => route('brief.file', ['token' => $brief->token, 'filename' => $filename], false),
                         'name' => $upload->getClientOriginalName(),
+                        'source' => 'client_upload',
                     ]);
                 }
 
-                $responses[$key] = $kept->values()->all();
+                $responses[$key] = $selectedStudioRefs->concat($keptClientFiles)->values()->all();
 
                 continue;
             }

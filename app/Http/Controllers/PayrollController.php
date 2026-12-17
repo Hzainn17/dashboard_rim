@@ -49,7 +49,7 @@ class PayrollController extends Controller
                 'employee_name' => $item->user?->name ?? 'Karyawan',
                 'employee_code' => $item->user?->employee?->employee_code ?? sprintf('RIM-%03d', $item->user_id),
                 'position' => $item->user?->employee?->position ?? 'Arsitek',
-                'photo_url' => $item->user?->photo_url,
+                'photo_url' => $item->user?->photo_url ?: $item->user?->resolvedPortraitUrl(),
                 'base_salary' => (float) $item->base_salary,
                 'fixed_allowance' => (float) $item->fixed_allowance,
                 'overtime_hours' => (float) $item->overtime_hours,

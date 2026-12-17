@@ -109,28 +109,32 @@ export function StudioCalendar() {
     }
 
     return (
-        <section id="kalender-studio" aria-labelledby="calendar-title" className="scroll-mt-24 rounded-xl border bg-card">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
+        <section
+            id="kalender-studio"
+            aria-labelledby="calendar-title"
+            className="scroll-mt-24 rounded-[22px] border border-slate-200/70 bg-white shadow-sm"
+        >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
                 <div>
-                    <h2 id="calendar-title" className="text-sm font-semibold">
+                    <h2 id="calendar-title" className="text-sm font-semibold text-[#151A1C]">
                         Kalender Studio
                     </h2>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="mt-0.5 text-xs text-slate-400">
                         {monthEvents.length} kegiatan bulan ini · {deadlineCount} deadline
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                     <Link
                         href={route('calendar.index')}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-xs font-medium text-primary transition-colors hover:bg-muted"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200/80 bg-[#F6F8F9] px-3.5 text-xs font-semibold text-[#46797B] transition-colors hover:bg-[#EAF2F3]"
                     >
                         <span>Kelola Kalender</span>
-                        <ExternalLink className="size-3" aria-hidden="true" />
+                        <ExternalLink strokeWidth={1.65} className="h-3 w-3" aria-hidden="true" />
                     </Link>
                     <button
                         type="button"
                         onClick={goToday}
-                        className="h-8 rounded-md border px-3 text-xs font-medium transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
+                        className="h-8 rounded-full border border-slate-200/80 bg-white px-3.5 text-xs font-medium text-slate-700 transition-colors outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-[#46797B]/30"
                     >
                         Hari ini
                     </button>
@@ -138,20 +142,20 @@ export function StudioCalendar() {
                         type="button"
                         onClick={() => shiftMonth(-1)}
                         aria-label="Bulan sebelumnya"
-                        className="flex size-8 items-center justify-center rounded-md border transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
+                        className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 transition-colors outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-[#46797B]/30"
                     >
-                        <ChevronLeft className="size-4" aria-hidden="true" />
+                        <ChevronLeft strokeWidth={1.65} className="h-4 w-4" aria-hidden="true" />
                     </button>
-                    <p className="w-32 text-center text-sm font-medium capitalize" aria-live="polite">
+                    <p className="w-32 text-center text-xs font-semibold capitalize text-[#151A1C]" aria-live="polite">
                         {monthLabel}
                     </p>
                     <button
                         type="button"
                         onClick={() => shiftMonth(1)}
                         aria-label="Bulan berikutnya"
-                        className="flex size-8 items-center justify-center rounded-md border transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50"
+                        className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 transition-colors outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-[#46797B]/30"
                     >
-                        <ChevronRight className="size-4" aria-hidden="true" />
+                        <ChevronRight strokeWidth={1.65} className="h-4 w-4" aria-hidden="true" />
                     </button>
                 </div>
             </div>
@@ -189,15 +193,15 @@ export function StudioCalendar() {
                                     aria-label={`${day} ${monthLabel}${events.length ? `, ${events.length} kegiatan` : ''}`}
                                     onClick={() => setSelected(key)}
                                     className={cn(
-                                        'flex min-h-14 flex-col items-start gap-1 rounded-lg border border-transparent p-1.5 text-left transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 sm:min-h-16 sm:p-2',
-                                        isSelected && 'border-primary/40 bg-accent hover:bg-accent',
+                                        'flex min-h-14 flex-col items-start gap-1 rounded-2xl border border-transparent p-1.5 text-left transition-colors outline-none hover:bg-[#F6F8F9] focus-visible:ring-2 focus-visible:ring-[#46797B]/30 sm:min-h-16 sm:p-2',
+                                        isSelected && 'border-[#46797B]/35 bg-[#EAF2F3] hover:bg-[#EAF2F3]',
                                     )}
                                 >
                                     <span
                                         className={cn(
-                                            'flex size-6 items-center justify-center rounded-full font-mono text-xs tabular-nums',
+                                            'flex h-7 w-7 items-center justify-center rounded-full font-mono text-xs tabular-nums',
                                             (isSunday || isHoliday) && 'text-destructive',
-                                            isToday && 'bg-primary font-semibold text-primary-foreground',
+                                            isToday && 'bg-[#46797B] font-semibold text-white shadow-sm',
                                         )}
                                     >
                                         {day}

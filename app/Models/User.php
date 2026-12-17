@@ -15,8 +15,10 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 
-#[Fillable(['name', 'email', 'password', 'role', 'phone', 'is_active', 'photo_url', 'notifications_read_at'])]
+#[Fillable(['name', 'email', 'password', 'role', 'phone', 'is_active', 'photo_url', 'portrait_url', 'notifications_read_at'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -169,6 +171,87 @@ class User extends Authenticatable
     public function ownedProjects(): HasMany
     {
         return $this->hasMany(Project::class, 'owner_id');
+    }
+
+    /**
+     * Resolve the studio cutout/portrait URL for dashboard cards.
+     * Falls back to matching bundled team cutout assets in public/images/team/ or photo_url.
+     */
+    public function resolvedPortraitUrl(): ?string
+    {
+        if (is_string($this->portrait_url) && $this->portrait_url !== '') {
+            return $this->portrait_url;
+        }
+
+        $firstToken = Str::slug(Str::before(trim((string) $this->name), ' '));
+        if ($firstToken !== '') {
+            $candidate = "/images/team/{$firstToken}-cutout.png";
+            if (File::exists(public_path(ltrim($candidate, '/')))) {
+                return $candidate;
+            }
+        }
+
+        if ($this->isSuperAdmin() && File::exists(public_path('images/team/founder-real-cutout.png'))) {
+            return '/images/team/founder-real-cutout.png';
+        }
+
+        return $this->photo_url ?: null;
+    }
+
+    /**
+     * Determine whether the resolved portrait URL is a studio cutout PNG meant for transparent framing.
+     */
+    public function hasStudioCutoutPortrait(): bool
+    {
+        $url = $this->resolvedPortraitUrl();
+        if (! $url) {
+            return false;
+        }
+
+        $lower = strtolower($url);
+
+        return str_starts_with($lower, '/images/team/')
+            || str_starts_with($lower, '/uploads/portraits/')
+            || str_ends_with($lower, '-cutout.png');
+    }
+
+    /**
+     * List bundled studio cutout portraits from public/images/team/ for Super Admin assignment.
+     *
+     * @return array<int, array{url: string, filename: string, label: string}>
+     */
+    public static function availableTeamPortraits(): array
+    {
+        $dir = public_path('images/team');
+        if (! File::isDirectory($dir)) {
+            return [];
+        }
+
+        $items = [];
+        foreach (File::files($dir) as $file) {
+            $ext = strtolower($file->getExtension());
+            if (! in_array($ext, ['png', 'webp', 'jpg', 'jpeg'], true)) {
+                continue;
+            }
+
+            $filename = $file->getFilename();
+            $rawName = pathinfo($filename, PATHINFO_FILENAME);
+            $cleanLabel = Str::of($rawName)
+                ->replace(['-real-cutout', '-cutout', '_', '-'], [' ', ' ', ' ', ' '])
+                ->squish()
+                ->title()
+                ->toString();
+
+            $items[] = [
+                'url' => "/images/team/{$filename}",
+                'filename' => $filename,
+                'label' => $cleanLabel !== '' ? $cleanLabel : $filename,
+            ];
+        }
+
+        usort($items, fn (array $a, array $b): int => strcmp($a['label'], $b['label']));
+
+        return $items;
     }
 
     /**

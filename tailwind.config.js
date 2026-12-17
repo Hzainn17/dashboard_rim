@@ -13,8 +13,8 @@ export default {
     theme: {
         extend: {
             fontFamily: {
-                sans: ['Geist', ...defaultTheme.fontFamily.sans],
-                mono: ['Geist Mono', ...defaultTheme.fontFamily.mono],
+                sans: ['"Plus Jakarta Sans"', ...defaultTheme.fontFamily.sans],
+                mono: ['"JetBrains Mono"', ...defaultTheme.fontFamily.mono],
             },
             colors: {
                 background: 'rgb(var(--background-rgb) / <alpha-value>)',
@@ -77,6 +77,13 @@ export default {
             },
             ringWidth: {
                 3: '3px',
+            },
+            boxShadow: {
+                '2xs': '0 1px 2px 0 rgb(15 23 42 / 0.04)',
+                xs: '0 1px 3px 0 rgb(15 23 42 / 0.05)',
+            },
+            spacing: {
+                4.5: '1.125rem',
             },
             backdropBlur: {
                 xs: '2px',

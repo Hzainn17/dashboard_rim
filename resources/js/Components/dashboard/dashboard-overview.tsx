@@ -1,14 +1,21 @@
 import { Link, usePage } from '@inertiajs/react';
-import { AlertTriangle, ArrowUpRight, CheckCircle2, HardHat, MapPin } from 'lucide-react';
-import { type Role } from '@/lib/studio-data';
+import { AlertTriangle, ArrowUpRight, CheckCircle2, MapPin, Zap } from 'lucide-react';
+import { isSuperAdminRole, type Role } from '@/lib/studio-data';
 import { PageProps } from '@/types';
 import { ActivityFeed, StudioAgenda } from './agenda-activity';
 import { useAttendance } from './attendance-context';
 import { AttendanceWidget } from './attendance-widget';
+import {
+    PersonalPulseBentoCard,
+    StudioPulseBentoCard,
+    UserPortraitCard,
+} from './bento-widgets';
 import { DailyFocusWidget } from './daily-focus-widget';
+import { EmployeeStatusWidget } from './employee-status-widget';
 import { ProjectGallery } from './project-gallery';
-import { QuickMetrics } from './quick-metrics';
-import { StudioCalendar, type UnifiedCalendarEvent } from './studio-calendar';
+import { type UnifiedCalendarEvent } from './studio-calendar';
+import { StudioProductivityChart } from './studio-productivity-chart';
+import { TeamFocusSummaryWidget } from './team-focus-summary-widget';
 
 function greeting(date: Date | null) {
     if (!date) return 'Halo';
@@ -26,6 +33,7 @@ export function DashboardOverview({ role }: { role: Role }) {
         PageProps & { upcomingFieldSchedules?: UnifiedCalendarEvent[] }
     >().props;
     const { now } = useAttendance();
+    const isSuperAdmin = isSuperAdminRole(auth?.user?.role);
     const displayName = auth?.user?.name || 'Tim Studio';
     const dateLabel = now
         ? new Intl.DateTimeFormat('id-ID', {
@@ -38,81 +46,138 @@ export function DashboardOverview({ role }: { role: Role }) {
         : '\u00a0';
 
     return (
-        <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
-            <div className="flex flex-col gap-1">
-                <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase" suppressHydrationWarning>
+        <div className="mx-auto flex max-w-[1440px] flex-col gap-5">
+            {/* Greeting Row */}
+            <div className="flex flex-col gap-0.5">
+                <p
+                    className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase"
+                    suppressHydrationWarning
+                >
                     {dateLabel}
                 </p>
-                <h1 className="text-2xl font-semibold tracking-tight text-balance md:text-3xl">
+                <h1 className="text-[24px] leading-tight font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
                     {greeting(now)}, {displayName.split(' ')[0]}.{' '}
-                    <span className="text-muted-foreground">Ringkasan hari ini.</span>
+                    <span className="font-normal text-slate-400">Ringkasan hari ini.</span>
                 </h1>
             </div>
 
             {flash?.success && (
-                <div className="flex items-center gap-2.5 rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">
-                    <CheckCircle2 className="size-4 shrink-0" />
+                <div className="flex items-center gap-2.5 rounded-2xl border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">
+                    <CheckCircle2 strokeWidth={1.65} className="h-4 w-4 shrink-0" />
                     <span>{flash.success}</span>
                 </div>
             )}
             {flash?.error && (
-                <div className="flex items-center gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                    <AlertTriangle className="size-4 shrink-0" />
+                <div className="flex items-center gap-2.5 rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                    <AlertTriangle strokeWidth={1.65} className="h-4 w-4 shrink-0" />
                     <span>{flash.error}</span>
                 </div>
             )}
 
-            <QuickMetrics role={role} />
+            {/* Main Balanced 12-Col Grid (Previous Widget Layout + Studio Portrait Photo Card) */}
+            <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+                {/* Left 8 Columns:
+                    - Row 1: Studio Portrait Card (left) + Reference Split Dot-Matrix Card (right)
+                    - Super Admin: Progres Proyek Chart + (Presensi & Rangkuman Kerja Tim)
+                    - Admin Biasa & Karyawan: Fokus Kerja Wide + (Presensi & Status/Deadline) */}
+                <div className="flex flex-col gap-5 xl:col-span-8">
+                    <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-12">
+                        <div className="md:col-span-4">
+                            <UserPortraitCard />
+                        </div>
+                        <div className="md:col-span-8">
+                            {isSuperAdmin ? <StudioPulseBentoCard /> : <PersonalPulseBentoCard />}
+                        </div>
+                    </div>
 
+                    {isSuperAdmin ? (
+                        <>
+                            <StudioProductivityChart />
+                            <div
+                                className={
+                                    auth?.isFreelancer
+                                        ? 'grid grid-cols-1 gap-5'
+                                        : 'grid grid-cols-1 items-stretch gap-5 md:grid-cols-2'
+                                }
+                            >
+                                {!auth?.isFreelancer && <AttendanceWidget />}
+                                <TeamFocusSummaryWidget />
+                            </div>
+                        </>
+                    ) : (
+                        <>
+                            <DailyFocusWidget role={role} variant="wide" />
+                            <div
+                                className={
+                                    auth?.isFreelancer
+                                        ? 'grid grid-cols-1 gap-5'
+                                        : 'grid grid-cols-1 items-stretch gap-5 md:grid-cols-2'
+                                }
+                            >
+                                {!auth?.isFreelancer && <AttendanceWidget />}
+                                <EmployeeStatusWidget />
+                            </div>
+                        </>
+                    )}
+                </div>
+
+                {/* Right 4 Columns: Weekly Calendar Agenda on TOP + Aktivitas Tim below */}
+                <div className="flex flex-col gap-5 xl:col-span-4">
+                    <StudioAgenda />
+                    <ActivityFeed />
+                </div>
+            </div>
+
+            {/* Optional Field Schedule Alert Banner */}
             {upcomingFieldSchedules.length > 0 && (
-                <section className="rounded-xl border border-amber-200/90 bg-gradient-to-r from-amber-50/90 via-card to-orange-50/40 p-4 shadow-2xs">
+                <section className="rounded-[22px] border border-amber-200/80 bg-white p-5 shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                            <span className="flex size-7 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
-                                <HardHat className="size-4" />
+                        <div className="flex items-center gap-3">
+                            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+                                <Zap strokeWidth={1.65} className="h-4 w-4" />
                             </span>
                             <div>
-                                <h2 className="text-xs font-bold text-amber-950 sm:text-sm">
-                                    Pengingat Jadwal Lapangan &amp; Perbaikan Terdekat ({upcomingFieldSchedules.length})
+                                <h2 className="text-sm font-semibold text-[#151A1C]">
+                                    Jadwal Lapangan &amp; Perbaikan Terdekat ({upcomingFieldSchedules.length})
                                 </h2>
-                                <p className="text-[11px] text-amber-900/75">
+                                <p className="text-[11px] text-slate-400">
                                     Agenda perbaikan / kunjungan lapangan dalam 7 hari ke depan
                                 </p>
                             </div>
                         </div>
                         <Link
-                            href={route('projects.field')}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-amber-800 hover:underline"
+                            href={route('construction.index')}
+                            className="inline-flex items-center gap-1 rounded-full bg-[#EAF2F3] px-3 py-1.5 text-xs font-semibold text-[#2E5557] transition hover:bg-[#46797B] hover:text-white"
                         >
-                            Buka Kalender Lapangan
-                            <ArrowUpRight className="size-3.5" />
+                            Buka RIM Konstruksi
+                            <ArrowUpRight strokeWidth={1.65} className="h-3.5 w-3.5" />
                         </Link>
                     </div>
-                    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    <div className="mt-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                         {upcomingFieldSchedules.map((ev) => {
                             const itemCount = ev.checklist_items?.length ?? 0;
                             return (
                                 <Link
                                     key={ev.id}
                                     href={route('projects.field')}
-                                    className="flex flex-col gap-1 rounded-lg border border-amber-200/70 bg-white/90 px-3 py-2.5 text-xs transition hover:border-amber-400 hover:shadow-2xs"
+                                    className="flex flex-col gap-1 rounded-2xl border border-slate-100 bg-[#F6F8F9] px-3.5 py-3 text-xs transition hover:border-[#46797B]/40 hover:bg-white"
                                 >
                                     <div className="flex items-center justify-between gap-2">
-                                        <span className="font-mono text-[10px] font-bold text-amber-800">
+                                        <span className="font-mono text-[10.5px] font-semibold text-[#46797B]">
                                             {ev.date} · {ev.time}
                                         </span>
                                         {itemCount > 0 && (
-                                            <span className="rounded-full bg-amber-100 px-1.5 py-px text-[10px] font-semibold text-amber-900">
+                                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
                                                 {itemCount} item
                                             </span>
                                         )}
                                     </div>
-                                    <p className="truncate font-semibold text-foreground">
+                                    <p className="truncate font-semibold text-[#151A1C]">
                                         {ev.title}
                                     </p>
                                     {(ev.location || ev.project_name) && (
-                                        <p className="flex items-center gap-1 truncate text-[11px] text-muted-foreground">
-                                            <MapPin className="size-3 shrink-0 text-amber-700" />
+                                        <p className="flex items-center gap-1 truncate text-[11px] text-slate-400">
+                                            <MapPin strokeWidth={1.65} className="h-3 w-3 shrink-0 text-[#46797B]" />
                                             {ev.project_name || ev.location}
                                         </p>
                                     )}
@@ -123,24 +188,7 @@ export function DashboardOverview({ role }: { role: Role }) {
                 </section>
             )}
 
-            <DailyFocusWidget role={role} />
-
-            <div
-                className={
-                    auth?.isFreelancer
-                        ? 'grid grid-cols-1 gap-4 lg:grid-cols-2'
-                        : 'grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3'
-                }
-            >
-                {!auth?.isFreelancer && <AttendanceWidget />}
-                <StudioAgenda />
-                <div className={auth?.isFreelancer ? '' : 'lg:col-span-2 xl:col-span-1'}>
-                    <ActivityFeed />
-                </div>
-            </div>
-
-            <StudioCalendar />
-
+            {/* Full-Width Project Gallery */}
             <ProjectGallery role={role} />
         </div>
     );

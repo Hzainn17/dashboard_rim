@@ -839,9 +839,9 @@ export default function ProjectShow({
                                 href={project.drive_url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3 py-1.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-3.5 text-xs font-semibold text-[#151A1C] shadow-sm transition hover:bg-[#EAF2F3] hover:text-[#24494B]"
                             >
-                                <ExternalLink className="size-3.5 text-muted-foreground" />
+                                <ExternalLink className="size-3.5 text-[#46797B]" />
                                 <span>Buka Folder Drive</span>
                             </a>
                         )}
@@ -857,7 +857,7 @@ export default function ProjectShow({
                                             e.target.value as ProjectDetailData['status']
                                         )
                                     }
-                                    className="h-8 rounded-lg border bg-background px-2.5 text-xs font-semibold text-foreground shadow-xs focus:border-foreground focus:outline-none focus:ring-1 focus:ring-foreground disabled:opacity-50"
+                                    className="h-9 rounded-full border border-slate-200/80 bg-white px-3.5 text-xs font-semibold text-[#151A1C] shadow-sm focus:border-[#46797B] focus:outline-none disabled:opacity-50"
                                 >
                                     {statusOptions.map((opt) => (
                                         <option key={opt.value} value={opt.value}>
@@ -872,7 +872,7 @@ export default function ProjectShow({
                                         disabled={isUpdatingStatus}
                                         onClick={() => handleQuickStatusChange('final_review')}
                                         title="Pindahkan ke Menunggu Review Akhir Klien (sembunyikan dari kalender aktif)"
-                                        className="inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-800 shadow-xs transition hover:bg-violet-100 disabled:opacity-50"
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-violet-200/80 bg-violet-50 px-3.5 text-xs font-semibold text-violet-700 shadow-sm transition hover:bg-violet-100 disabled:opacity-50"
                                     >
                                         <Clock className="size-3.5" />
                                         <span>Review Akhir Klien</span>
@@ -885,7 +885,7 @@ export default function ProjectShow({
                                         disabled={isUpdatingStatus}
                                         onClick={() => handleQuickStatusChange('done')}
                                         title="Selesaikan proyek ini (100%)"
-                                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#46797b] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#3a6668] disabled:opacity-50"
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-110 disabled:opacity-50"
                                     >
                                         <CheckCircle2 className="size-3.5" />
                                         <span>Tandai Selesai</span>
@@ -895,9 +895,9 @@ export default function ProjectShow({
                                 <button
                                     type="button"
                                     onClick={() => setIsEditProjectModalOpen(true)}
-                                    className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3 py-1.5 text-xs font-semibold text-foreground shadow-xs hover:bg-muted"
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-3.5 text-xs font-semibold text-[#151A1C] shadow-sm transition hover:bg-[#EAF2F3] hover:text-[#24494B]"
                                 >
-                                    <Edit3 className="size-3.5 text-muted-foreground" />
+                                    <Edit3 className="size-3.5 text-slate-500" />
                                     <span>Edit Info</span>
                                 </button>
                             </>
@@ -907,7 +907,7 @@ export default function ProjectShow({
                             <button
                                 type="button"
                                 onClick={() => setIsDeleteConfirmOpen(true)}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100/70"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-rose-200/80 bg-rose-50/70 px-3.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
                             >
                                 <Trash2 className="size-3.5" />
                                 <span>Hapus</span>
@@ -931,7 +931,7 @@ export default function ProjectShow({
                 )}
 
                 {/* Project Header Banner & Summary */}
-                <div className="relative overflow-hidden rounded-2xl border bg-card p-5 sm:p-6 shadow-xs">
+                <div className="relative overflow-hidden rounded-[22px] border border-slate-200/70 bg-white p-5 shadow-sm sm:p-6">
                     <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
                         <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
@@ -1087,15 +1087,17 @@ export default function ProjectShow({
                                     >
                                         <div
                                             className={cn(
-                                                'size-5 shrink-0 rounded-full text-[10px] font-bold flex items-center justify-center overflow-hidden',
-                                                getAvatarTone(m.id, m.name)
+                                                'flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-full text-[10px] font-bold',
+                                                m.photo_url
+                                                    ? 'bg-gradient-to-br from-[#EFF5F5] via-[#D9E7E8] to-[#B7CFD1]'
+                                                    : getAvatarTone(m.id, m.name)
                                             )}
                                         >
                                             {m.photo_url ? (
                                                 <img
                                                     src={m.photo_url}
                                                     alt={m.name}
-                                                    className="h-full w-full object-cover"
+                                                    className="h-full w-full object-cover object-top"
                                                 />
                                             ) : (
                                                 m.name.charAt(0)
@@ -1115,7 +1117,7 @@ export default function ProjectShow({
                         <button
                             type="button"
                             onClick={() => openCreateTaskModal('todo')}
-                            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-lg bg-foreground px-4 text-xs font-semibold text-background shadow-xs transition-colors hover:bg-foreground/90 sm:self-center"
+                            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 self-start rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-110 sm:self-center"
                         >
                             <Plus className="size-3.5" />
                             <span>Tambah Tugas Baru</span>
@@ -1214,20 +1216,27 @@ export default function ProjectShow({
                 </div>
 
                 {/* Tabs Switcher */}
-                <div className="flex items-center gap-2 overflow-x-auto border-b">
+                <div className="inline-flex w-full items-center gap-1 overflow-x-auto rounded-full border border-slate-200/80 bg-white p-1.5 shadow-sm sm:w-fit">
                     <button
                         type="button"
                         onClick={() => setActiveTab('kanban')}
                         className={cn(
-                            'inline-flex shrink-0 items-center gap-2 border-b-2 py-3 px-4 text-xs font-semibold transition',
+                            'inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold transition',
                             activeTab === 'kanban'
-                                ? 'border-foreground text-foreground'
-                                : 'border-transparent text-muted-foreground hover:text-foreground'
+                                ? 'bg-[#162328] text-white shadow-sm'
+                                : 'text-slate-500 hover:text-[#151A1C]'
                         )}
                     >
-                        <FolderKanban className="size-4" />
+                        <FolderKanban className="size-3.5" />
                         <span>Kanban Board</span>
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-[10px]">
+                        <span
+                            className={cn(
+                                'rounded-full px-2 py-0.5 text-[10px]',
+                                activeTab === 'kanban'
+                                    ? 'bg-white/20 text-white'
+                                    : 'bg-slate-100 text-slate-600'
+                            )}
+                        >
                             {project.total_tasks}
                         </span>
                     </button>
@@ -1236,15 +1245,22 @@ export default function ProjectShow({
                         type="button"
                         onClick={() => setActiveTab('stages')}
                         className={cn(
-                            'inline-flex items-center gap-2 border-b-2 py-3 px-4 text-xs font-semibold transition',
+                            'inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold transition',
                             activeTab === 'stages'
-                                ? 'border-foreground text-foreground'
-                                : 'border-transparent text-muted-foreground hover:text-foreground'
+                                ? 'bg-[#162328] text-white shadow-sm'
+                                : 'text-slate-500 hover:text-[#151A1C]'
                         )}
                     >
-                        <Layers className="size-4" />
+                        <Layers className="size-3.5" />
                         <span>Tahapan Desain</span>
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-[10px]">
+                        <span
+                            className={cn(
+                                'rounded-full px-2 py-0.5 text-[10px]',
+                                activeTab === 'stages'
+                                    ? 'bg-white/20 text-white'
+                                    : 'bg-slate-100 text-slate-600'
+                            )}
+                        >
                             {project.stages.length}
                         </span>
                     </button>
@@ -1253,13 +1269,13 @@ export default function ProjectShow({
                         type="button"
                         onClick={() => setActiveTab('timeline')}
                         className={cn(
-                            'inline-flex items-center gap-2 border-b-2 py-3 px-4 text-xs font-semibold transition',
+                            'inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold transition',
                             activeTab === 'timeline'
-                                ? 'border-foreground text-foreground'
-                                : 'border-transparent text-muted-foreground hover:text-foreground'
+                                ? 'bg-[#162328] text-white shadow-sm'
+                                : 'text-slate-500 hover:text-[#151A1C]'
                         )}
                     >
-                        <CalendarDays className="size-4" />
+                        <CalendarDays className="size-3.5" />
                         <span>Kalender &amp; Timeline</span>
                     </button>
 
@@ -1267,15 +1283,22 @@ export default function ProjectShow({
                         type="button"
                         onClick={() => setActiveTab('updates')}
                         className={cn(
-                            'inline-flex shrink-0 items-center gap-2 border-b-2 py-3 px-4 text-xs font-semibold transition',
+                            'inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold transition',
                             activeTab === 'updates'
-                                ? 'border-foreground text-foreground'
-                                : 'border-transparent text-muted-foreground hover:text-foreground'
+                                ? 'bg-[#162328] text-white shadow-sm'
+                                : 'text-slate-500 hover:text-[#151A1C]'
                         )}
                     >
-                        <MessageSquare className="size-4" />
+                        <MessageSquare className="size-3.5" />
                         <span>Catatan & Feed Progres</span>
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-[10px]">
+                        <span
+                            className={cn(
+                                'rounded-full px-2 py-0.5 text-[10px]',
+                                activeTab === 'updates'
+                                    ? 'bg-white/20 text-white'
+                                    : 'bg-slate-100 text-slate-600'
+                            )}
+                        >
                             {updates.length}
                         </span>
                     </button>
@@ -1284,22 +1307,24 @@ export default function ProjectShow({
                         type="button"
                         onClick={() => setActiveTab('brief')}
                         className={cn(
-                            'inline-flex shrink-0 items-center gap-2 border-b-2 py-3 px-4 text-xs font-semibold transition',
+                            'inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold transition',
                             activeTab === 'brief'
-                                ? 'border-foreground text-foreground'
-                                : 'border-transparent text-muted-foreground hover:text-foreground'
+                                ? 'bg-[#162328] text-white shadow-sm'
+                                : 'text-slate-500 hover:text-[#151A1C]'
                         )}
                     >
-                        <FileText className="size-4" />
+                        <FileText className="size-3.5" />
                         <span>Data Eksisting Klien</span>
                         <span
                             className={cn(
                                 'rounded-full px-2 py-0.5 text-[10px]',
-                                clientBrief.status === 'submitted'
+                                activeTab === 'brief'
+                                    ? 'bg-white/20 text-white'
+                                    : clientBrief.status === 'submitted'
                                     ? 'bg-emerald-100 text-emerald-800'
                                     : clientBrief.status === 'sent'
                                     ? 'bg-amber-100 text-amber-800'
-                                    : 'bg-muted text-muted-foreground'
+                                    : 'bg-slate-100 text-slate-600'
                             )}
                         >
                             {clientBrief.status === 'submitted'

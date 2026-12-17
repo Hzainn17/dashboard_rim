@@ -200,7 +200,7 @@ class ProjectController extends Controller
                     'members' => $p->members->map(fn (User $u) => [
                         'id' => $u->id,
                         'name' => $u->name,
-                        'photo_url' => $u->photo_url,
+                        'photo_url' => $u->photo_url ?: $u->resolvedPortraitUrl(),
                         'role_in_project' => $u->pivot->role_in_project ?? 'Anggota',
                         'position' => $u->employee?->position ?? 'Arsitek',
                     ])->values(),
@@ -218,7 +218,7 @@ class ProjectController extends Controller
                 'employee_code' => $u->employee?->employee_code ?? sprintf('RIM-%03d', $u->id),
                 'position' => $u->employee?->position ?? 'Arsitek',
                 'department' => $u->employee?->department ?? 'Perencanaan',
-                'photo_url' => $u->photo_url,
+                'photo_url' => $u->photo_url ?: $u->resolvedPortraitUrl(),
             ]);
 
         $categories = collect(ProjectPackageService::packages())->pluck('id')->all();
@@ -525,7 +525,7 @@ class ProjectController extends Controller
                 'employee_code' => $u->employee?->employee_code ?? sprintf('RIM-%03d', $u->id),
                 'position' => $u->employee?->position ?? 'Arsitek',
                 'department' => $u->employee?->department ?? 'Perencanaan',
-                'photo_url' => $u->photo_url,
+                'photo_url' => $u->photo_url ?: $u->resolvedPortraitUrl(),
             ]);
 
         return Inertia::render('Projects/Show', [
@@ -562,7 +562,7 @@ class ProjectController extends Controller
                 'members' => $project->members->map(fn (User $u) => [
                     'id' => $u->id,
                     'name' => $u->name,
-                    'photo_url' => $u->photo_url,
+                    'photo_url' => $u->photo_url ?: $u->resolvedPortraitUrl(),
                     'role_in_project' => $u->pivot->role_in_project ?? 'Tim Desain',
                     'position' => $u->employee?->position ?? 'Arsitek',
                     'employee_code' => $u->employee?->employee_code ?? sprintf('RIM-%03d', $u->id),
@@ -592,7 +592,7 @@ class ProjectController extends Controller
                     'id' => $u->user?->id,
                     'name' => $u->user?->name ?? 'Tim RIM',
                     'position' => $u->user?->employee?->position ?? 'Arsitek',
-                    'photo_url' => $u->user?->photo_url,
+                    'photo_url' => $u->user?->photo_url ?: $u->user?->resolvedPortraitUrl(),
                 ],
             ])->values(),
             'teamMembers' => $teamMembers,
@@ -1282,7 +1282,7 @@ class ProjectController extends Controller
             'assignee' => $t->assignee ? [
                 'id' => $t->assignee->id,
                 'name' => $t->assignee->name,
-                'photo_url' => $t->assignee->photo_url,
+                'photo_url' => $t->assignee->photo_url ?: $t->assignee->resolvedPortraitUrl(),
                 'position' => $t->assignee->employee?->position ?? 'Arsitek',
             ] : null,
             'daily_tasks_count' => $t->relationLoaded('dailyTasks') ? $t->dailyTasks->count() : 0,

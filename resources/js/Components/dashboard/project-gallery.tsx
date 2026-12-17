@@ -94,8 +94,10 @@ export function ProjectGallery({ role }: { role: Role }) {
                                 aria-selected={filter === f}
                                 onClick={() => setFilter(f)}
                                 className={cn(
-                                    'shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-                                    filter === f ? 'border-foreground bg-foreground text-background' : 'bg-card text-muted-foreground hover:text-foreground',
+                                    'shrink-0 rounded-full border px-3.5 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#46797B]/30',
+                                    filter === f
+                                        ? 'border-[#162328] bg-[#162328] text-white'
+                                        : 'border-slate-200/80 bg-white text-slate-500 hover:text-[#151A1C]',
                                 )}
                             >
                                 {f}
@@ -154,7 +156,7 @@ export function ProjectCard({ project }: { project: UnifiedProjectCardData }) {
             : '#';
 
     return (
-        <article className="group relative flex flex-col overflow-hidden rounded-xl border bg-card transition-shadow hover:shadow-[0_8px_30px_-12px_rgb(0_0_0/0.18)]">
+        <article className="group relative flex flex-col overflow-hidden rounded-[22px] border border-slate-200/70 bg-white shadow-sm transition-shadow hover:shadow-md">
             <div className="relative aspect-[16/10] overflow-hidden bg-muted">
                 <img
                     src={project.cover_image_url || '/project-covers/rumah-tropis.png'}

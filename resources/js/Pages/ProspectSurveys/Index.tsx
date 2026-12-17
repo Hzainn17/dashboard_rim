@@ -174,23 +174,23 @@ export default function ProspectSurveysIndex({ surveys, summary, filters, flash 
             <Head title="Survey Prospek (Pra-Deal)" />
 
             <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
-                {/* Header */}
+                {/* Editorial Header */}
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div>
-                        <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                        <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#46797B]">
                             Pra-Deal &amp; Survey Awal Klien
                         </p>
-                        <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-foreground">
+                        <h1 className="mt-0.5 text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
                             Survey Prospek Klien
                         </h1>
-                        <p className="mt-1 text-xs text-muted-foreground">
+                        <p className="mt-1 text-xs text-slate-500">
                             Buat &amp; kirim Form Survey tanpa perlu bikin Proyek atau Surat Penawaran dulu. Setelah survey &amp; deal, konversi 1 klik ke Penawaran, Proyek Perencanaan, atau Proyek Lapangan.
                         </p>
                     </div>
                     <button
                         type="button"
                         onClick={() => setModalOpen(true)}
-                        className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-xs transition hover:bg-primary/90"
+                        className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-110"
                     >
                         <Plus className="size-4" />
                         Buat Form Survey Prospek
@@ -198,70 +198,78 @@ export default function ProspectSurveysIndex({ surveys, summary, filters, flash 
                 </div>
 
                 {flash?.success && (
-                    <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
-                        <CheckCircle2 className="size-4 shrink-0" />
+                    <div className="flex items-center gap-2 rounded-[18px] border border-emerald-200/80 bg-emerald-50/90 px-4 py-3 text-xs font-medium text-emerald-800 shadow-sm">
+                        <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
                         <span>{flash.success}</span>
                     </div>
                 )}
 
                 {/* 4 KPI Summary Cards */}
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                    <div className="rounded-xl border bg-card p-4">
-                        <div className="flex items-center justify-between text-xs text-muted-foreground">
-                            <span>Total Prospek Survey</span>
-                            <ClipboardList className="size-4 text-primary" />
+                <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+                    <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                        <div className="flex items-start justify-between gap-2">
+                            <span className="text-[12px] font-medium text-slate-500">Total Prospek Survey</span>
+                            <span className="flex size-8 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                <ClipboardList className="size-4" />
+                            </span>
                         </div>
-                        <p className="mt-2 font-mono text-2xl font-bold text-foreground">
+                        <p className="mt-2 font-mono text-[26px] font-semibold tracking-tight text-[#151A1C]">
                             {summary.total}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-[11px] text-slate-400">
                             {summary.active_survey} sedang tahap survey · {summary.follow_up} follow up
                         </p>
                     </div>
 
-                    <div className="rounded-xl border bg-card p-4">
-                        <div className="flex items-center justify-between text-xs text-muted-foreground">
-                            <span>Form Sudah Diisi</span>
-                            <FileCheck2 className="size-4 text-emerald-600" />
+                    <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                        <div className="flex items-start justify-between gap-2">
+                            <span className="text-[12px] font-medium text-slate-500">Form Sudah Diisi</span>
+                            <span className="flex size-8 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                                <FileCheck2 className="size-4" />
+                            </span>
                         </div>
-                        <p className="mt-2 font-mono text-2xl font-bold text-emerald-700">
+                        <p className="mt-2 font-mono text-[26px] font-semibold tracking-tight text-emerald-700">
                             {summary.submitted_forms}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-[11px] text-slate-400">
                             Data &amp; foto survey siap dianalisis
                         </p>
                     </div>
 
-                    <div className="rounded-xl border bg-card p-4">
-                        <div className="flex items-center justify-between text-xs text-muted-foreground">
-                            <span>Deal / Jadi Proyek</span>
-                            <FolderPlus className="size-4 text-teal-700" />
+                    <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                        <div className="flex items-start justify-between gap-2">
+                            <span className="text-[12px] font-medium text-slate-500">Deal / Jadi Proyek</span>
+                            <span className="flex size-8 items-center justify-center rounded-full bg-[#EAF2F3] text-[#24494B]">
+                                <FolderPlus className="size-4" />
+                            </span>
                         </div>
-                        <p className="mt-2 font-mono text-2xl font-bold text-teal-700">
+                        <p className="mt-2 font-mono text-[26px] font-semibold tracking-tight text-[#24494B]">
                             {summary.converted}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-[11px] text-slate-400">
                             Terkonversi ke Perencanaan / Lapangan
                         </p>
                     </div>
 
-                    <div className="rounded-xl border bg-card p-4">
-                        <div className="flex items-center justify-between text-xs text-muted-foreground">
-                            <span>Follow Up / Penawaran</span>
-                            <FileText className="size-4 text-amber-600" />
+                    <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                        <div className="flex items-start justify-between gap-2">
+                            <span className="text-[12px] font-medium text-slate-500">Follow Up / Penawaran</span>
+                            <span className="flex size-8 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                                <FileText className="size-4" />
+                            </span>
                         </div>
-                        <p className="mt-2 font-mono text-2xl font-bold text-amber-700">
+                        <p className="mt-2 font-mono text-[26px] font-semibold tracking-tight text-amber-700">
                             {summary.follow_up}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-[11px] text-slate-400">
                             Menunggu keputusan calon klien
                         </p>
                     </div>
                 </div>
 
                 {/* Filter & Search Bar */}
-                <div className="flex flex-col gap-3 rounded-xl border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex flex-wrap gap-1">
+                <div className="flex flex-col gap-3 rounded-[20px] border border-slate-200/70 bg-white p-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+                    <div className="inline-flex flex-wrap gap-1 rounded-full border border-slate-200/80 bg-[#F6F8F9] p-1">
                         {[
                             { id: 'all', label: 'Semua' },
                             { id: 'survey', label: 'Tahap Survey' },
@@ -277,10 +285,10 @@ export default function ProspectSurveysIndex({ surveys, summary, filters, flash 
                                     applyFilters({ status: tab.id });
                                 }}
                                 className={cn(
-                                    'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+                                    'rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all',
                                     statusFilter === tab.id
-                                        ? 'bg-primary text-primary-foreground'
-                                        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                                        ? 'bg-[#162328] text-white shadow-sm'
+                                        : 'text-slate-500 hover:text-[#151A1C]',
                                 )}
                             >
                                 {tab.label}
@@ -295,23 +303,23 @@ export default function ProspectSurveysIndex({ surveys, summary, filters, flash 
                         }}
                         className="relative w-full sm:w-72"
                     >
-                        <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                        <Search className="pointer-events-none absolute top-1/2 left-3.5 size-3.5 -translate-y-1/2 text-slate-400" />
                         <input
                             type="text"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             placeholder="Cari nama klien, proyek, lokasi..."
-                            className="h-9 w-full rounded-lg border bg-background pr-3 pl-9 text-xs outline-none focus:border-primary"
+                            className="h-9 w-full rounded-full border border-slate-200/80 bg-[#F8FAFB] pr-4 pl-9 text-xs text-[#151A1C] outline-none transition focus:border-[#46797B] focus:bg-white"
                         />
                     </form>
                 </div>
 
                 {/* Table */}
-                <div className="overflow-hidden rounded-xl border bg-card">
+                <div className="overflow-hidden rounded-[22px] border border-slate-200/70 bg-white shadow-sm">
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
                             <thead>
-                                <tr className="border-b bg-muted/40 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                <tr className="border-b border-slate-100 bg-[#F6F8F9] text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">
                                     <th className="px-4 py-3">Calon Klien &amp; Rencana</th>
                                     <th className="px-4 py-3">Template &amp; Jadwal</th>
                                     <th className="px-4 py-3">Status Form</th>
@@ -436,7 +444,7 @@ export default function ProspectSurveysIndex({ surveys, summary, filters, flash 
                                                         </button>
                                                         <Link
                                                             href={route('prospect-surveys.show', s.id)}
-                                                            className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 text-[11px] font-semibold text-primary-foreground hover:bg-primary/90"
+                                                            className="inline-flex h-7 items-center gap-1 rounded-full bg-[#46797B] px-3 text-[11px] font-semibold text-white transition hover:bg-[#3A6567]"
                                                         >
                                                             Buka &amp; Konversi
                                                         </Link>

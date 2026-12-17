@@ -1,18 +1,17 @@
 import {
-    Banknote,
-    CalendarDays,
+    Calendar,
+    CheckSquare,
     ClipboardCheck,
-    ClipboardList,
-    FileSpreadsheet,
-    FolderKanban,
-    HardHat,
-    LayoutDashboard,
-    ListTodo,
-    MapPinCheck,
+    FileText,
+    Folder,
+    LayoutGrid,
+    MapPin,
+    Receipt,
     Settings,
     Star,
     User,
     Users,
+    Wallet,
     type LucideIcon,
 } from 'lucide-react';
 
@@ -42,18 +41,17 @@ export const superAdminNavGroups: NavGroup[] = [
     {
         title: 'Utama',
         items: [
-            { id: 'dashboard', label: 'Ringkasan', icon: LayoutDashboard },
-            { id: 'daily-tasks', label: 'Kerja Tim', icon: ListTodo },
-            { id: 'kalender', label: 'Kalender Studio', icon: CalendarDays },
+            { id: 'dashboard', label: 'Ringkasan', icon: LayoutGrid },
+            { id: 'daily-tasks', label: 'Kerja Tim', icon: CheckSquare },
+            { id: 'kalender', label: 'Kalender Studio', icon: Calendar },
         ],
     },
     {
         title: 'Proyek & Klien',
         items: [
-            { id: 'prospect-surveys', label: 'Survey Prospek', icon: ClipboardList },
-            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
-            { id: 'projects', label: 'Proyek Perencanaan', icon: FolderKanban },
-            { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
+            { id: 'prospect-surveys', label: 'Survey Prospek', icon: FileText },
+            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: Receipt },
+            { id: 'projects', label: 'Proyek Perencanaan', icon: Folder },
             { id: 'evaluations', label: 'Evaluasi Klien', icon: Star },
         ],
     },
@@ -71,7 +69,7 @@ export const superAdminNavGroups: NavGroup[] = [
                 ],
             },
             { id: 'karyawan', label: 'Data Karyawan', icon: Users },
-            { id: 'payroll', label: 'Payroll Gaji', icon: Banknote },
+            { id: 'payroll', label: 'Payroll Gaji', icon: Wallet },
         ],
     },
     {
@@ -86,24 +84,23 @@ export const regularAdminNavGroups: NavGroup[] = [
     {
         title: 'Utama',
         items: [
-            { id: 'dashboard', label: 'Ringkasan', icon: LayoutDashboard },
-            { id: 'daily-tasks', label: 'Kerja Tim', icon: ListTodo },
-            { id: 'kalender', label: 'Kalender Tim', icon: CalendarDays },
+            { id: 'dashboard', label: 'Ringkasan', icon: LayoutGrid },
+            { id: 'daily-tasks', label: 'Kerja Tim', icon: CheckSquare },
+            { id: 'kalender', label: 'Kalender Tim', icon: Calendar },
         ],
     },
     {
         title: 'Proyek & Klien',
         items: [
-            { id: 'prospect-surveys', label: 'Survey Prospek', icon: ClipboardList },
-            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
-            { id: 'projects', label: 'Proyek Perencanaan', icon: FolderKanban },
-            { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
+            { id: 'prospect-surveys', label: 'Survey Prospek', icon: FileText },
+            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: Receipt },
+            { id: 'projects', label: 'Proyek Perencanaan', icon: Folder },
         ],
     },
     {
         title: 'Pribadi',
         items: [
-            { id: 'presensi-harian', label: 'Presensi Harian', icon: MapPinCheck },
+            { id: 'presensi-harian', label: 'Presensi Harian', icon: MapPin },
             { id: 'profil', label: 'Profil Saya', icon: User },
         ],
     },
@@ -113,24 +110,23 @@ export const karyawanNavGroups: NavGroup[] = [
     {
         title: 'Utama',
         items: [
-            { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-            { id: 'daily-tasks', label: 'Kerja Tim', icon: ListTodo },
-            { id: 'kalender', label: 'Kalender Tim', icon: CalendarDays },
+            { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
+            { id: 'daily-tasks', label: 'Kerja Tim', icon: CheckSquare },
+            { id: 'kalender', label: 'Kalender Tim', icon: Calendar },
         ],
     },
     {
         title: 'Proyek',
         items: [
-            { id: 'prospect-surveys', label: 'Survey Prospek', icon: ClipboardList },
-            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: FileSpreadsheet },
-            { id: 'projects', label: 'Proyek Perencanaan', icon: FolderKanban },
-            { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
+            { id: 'prospect-surveys', label: 'Survey Prospek', icon: FileText },
+            { id: 'planning-documents', label: 'Penawaran & Invoice', icon: Receipt },
+            { id: 'projects', label: 'Proyek Perencanaan', icon: Folder },
         ],
     },
     {
         title: 'Pribadi',
         items: [
-            { id: 'presensi-harian', label: 'Presensi Harian', icon: MapPinCheck },
+            { id: 'presensi-harian', label: 'Presensi Harian', icon: MapPin },
             { id: 'profil', label: 'Profil Saya', icon: User },
         ],
     },

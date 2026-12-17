@@ -204,28 +204,27 @@ export default function EvaluationsIndex({
         <AppShell initialRole="admin" initialActive="evaluations">
             <Head title="Evaluasi Kepuasan Klien" />
 
-            <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
-                {/* Header */}
+            <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
+                {/* Editorial Header */}
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div>
-                        <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                        <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
                             Khusus Owner / Super Admin · Proyek Perencanaan
                         </p>
-                        <h1 className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">
+                        <h1 className="mt-0.5 text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
                             Evaluasi Kepuasan Klien
                         </h1>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                            Kumpulkan penilaian jujur dari klien pasca-proyek sebagai bahan evaluasi
-                            kualitas desain, komunikasi tim, dan ketepatan jadwal.
+                        <p className="mt-1 text-xs text-slate-500">
+                            Kumpulkan penilaian jujur dari klien pasca-proyek sebagai bahan evaluasi kualitas desain, komunikasi tim, dan ketepatan jadwal.
                         </p>
                     </div>
 
                     {summary.submitted_count > 0 && (
                         <a
                             href={route('evaluations.export')}
-                            className="inline-flex h-9 items-center gap-1.5 self-start rounded-lg border bg-card px-3.5 text-xs font-semibold text-foreground shadow-2xs transition hover:bg-muted sm:self-auto"
+                            className="inline-flex h-9 items-center gap-1.5 self-start rounded-full border border-slate-200/80 bg-white px-4 text-xs font-semibold text-[#151A1C] shadow-sm transition hover:bg-[#EAF2F3] hover:text-[#24494B] sm:self-auto"
                         >
-                            <Download className="size-3.5 text-[#46797b]" />
+                            <Download className="size-3.5 text-[#46797B]" />
                             <span>Export Rekap CSV</span>
                         </a>
                     )}
@@ -247,70 +246,76 @@ export default function EvaluationsIndex({
 
                 {/* Top KPI Summary + 5-Aspect Breakdown */}
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:col-span-7">
-                        <div className="flex flex-col justify-between rounded-xl border bg-card p-4">
-                            <div className="flex items-center justify-between">
-                                <p className="text-xs font-medium text-muted-foreground">
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3 lg:col-span-7">
+                        <div className="flex flex-col justify-between rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                            <div className="flex items-start justify-between gap-2">
+                                <p className="text-[12px] font-medium text-slate-500">
                                     Kepuasan Keseluruhan
                                 </p>
-                                <Star className="size-4 fill-amber-400 text-amber-500" />
+                                <span className="flex size-8 items-center justify-center rounded-full bg-amber-50 text-amber-500">
+                                    <Star className="size-4 fill-amber-400 text-amber-500" />
+                                </span>
                             </div>
                             <div className="mt-3 flex items-baseline gap-1.5">
-                                <span className="text-3xl font-bold tracking-tight tabular-nums">
+                                <span className="text-[28px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
                                     {summary.average_overall !== null
                                         ? summary.average_overall.toFixed(1).replace('.', ',')
                                         : '—'}
                                 </span>
-                                <span className="text-sm text-muted-foreground">/ 5,0</span>
+                                <span className="text-xs text-slate-400">/ 5,0</span>
                             </div>
-                            <p className="mt-2 text-[11px] text-muted-foreground">
+                            <p className="mt-2 text-[11px] text-slate-400">
                                 Rata-rata dari {summary.submitted_count} evaluasi masuk
                             </p>
                         </div>
 
-                        <div className="flex flex-col justify-between rounded-xl border bg-card p-4">
-                            <div className="flex items-center justify-between">
-                                <p className="text-xs font-medium text-muted-foreground">
+                        <div className="flex flex-col justify-between rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                            <div className="flex items-start justify-between gap-2">
+                                <p className="text-[12px] font-medium text-slate-500">
                                     Tingkat Rekomendasi
                                 </p>
-                                <ThumbsUp className="size-4 text-[#46797b]" />
+                                <span className="flex size-8 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                    <ThumbsUp className="size-4" />
+                                </span>
                             </div>
                             <div className="mt-3 flex items-baseline gap-1">
-                                <span className="text-3xl font-bold tracking-tight tabular-nums">
+                                <span className="text-[28px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
                                     {summary.recommend_rate !== null
                                         ? `${summary.recommend_rate}%`
                                         : '—'}
                                 </span>
                             </div>
-                            <p className="mt-2 text-[11px] text-muted-foreground">
+                            <p className="mt-2 text-[11px] text-slate-400">
                                 {summary.recommend_yes_count} klien memilih “Pasti Rekomendasikan”
                             </p>
                         </div>
 
-                        <div className="flex flex-col justify-between rounded-xl border bg-card p-4">
-                            <div className="flex items-center justify-between">
-                                <p className="text-xs font-medium text-muted-foreground">
+                        <div className="flex flex-col justify-between rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                            <div className="flex items-start justify-between gap-2">
+                                <p className="text-[12px] font-medium text-slate-500">
                                     Respon Masuk
                                 </p>
-                                <MessageSquareHeart className="size-4 text-violet-600" />
+                                <span className="flex size-8 items-center justify-center rounded-full bg-violet-50 text-violet-600">
+                                    <MessageSquareHeart className="size-4" />
+                                </span>
                             </div>
                             <div className="mt-3 flex items-baseline gap-1.5">
-                                <span className="text-3xl font-bold tracking-tight tabular-nums">
+                                <span className="text-[28px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
                                     {summary.submitted_count}
                                 </span>
-                                <span className="text-sm text-muted-foreground">
+                                <span className="text-xs text-slate-400">
                                     / {summary.total_planning_projects} proyek
                                 </span>
                             </div>
-                            <p className="mt-2 text-[11px] text-muted-foreground">
+                            <p className="mt-2 text-[11px] text-slate-400">
                                 {summary.completed_projects_count} proyek berstatus Selesai / Review Akhir
                             </p>
                         </div>
                     </div>
 
                     {/* 5 Aspect Score Bars */}
-                    <div className="flex flex-col justify-between rounded-xl border bg-card p-4 lg:col-span-5">
-                        <p className="text-xs font-semibold text-foreground">
+                    <div className="flex flex-col justify-between rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5 lg:col-span-5">
+                        <p className="text-[13px] font-semibold text-[#151A1C]">
                             Rata-rata Skor per Aspek Penilaian
                         </p>
                         <div className="mt-3 flex flex-col gap-2">
@@ -318,21 +323,21 @@ export default function EvaluationsIndex({
                                 const pct = row.value ? Math.min(100, (row.value / 5) * 100) : 0;
                                 return (
                                     <div key={row.label} className="flex items-center gap-3 text-xs">
-                                        <span className="w-36 shrink-0 truncate text-muted-foreground">
+                                        <span className="w-36 shrink-0 truncate text-slate-500">
                                             {row.label}
                                         </span>
-                                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+                                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#EAF2F3]">
                                             <div
                                                 className={cn(
                                                     'h-full rounded-full transition-all',
                                                     row.value !== null && row.value < 3.5
                                                         ? 'bg-amber-500'
-                                                        : 'bg-[#46797b]',
+                                                        : 'bg-gradient-to-r from-[#1E3B42] to-[#46797B]',
                                                 )}
                                                 style={{ width: `${pct}%` }}
                                             />
                                         </div>
-                                        <span className="w-9 shrink-0 text-right font-mono font-semibold tabular-nums">
+                                        <span className="w-9 shrink-0 text-right font-mono font-semibold text-[#151A1C] tabular-nums">
                                             {row.value !== null ? row.value.toFixed(1) : '—'}
                                         </span>
                                     </div>
@@ -343,20 +348,27 @@ export default function EvaluationsIndex({
                 </div>
 
                 {/* Section Switcher + Filters */}
-                <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="inline-flex rounded-lg border bg-muted/40 p-1">
+                <div className="flex flex-col gap-3 rounded-[20px] border border-slate-200/70 bg-white p-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+                    <div className="inline-flex rounded-full border border-slate-200/80 bg-[#F6F8F9] p-1">
                         <button
                             type="button"
                             onClick={() => setActiveSection('responses')}
                             className={cn(
-                                'inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition',
+                                'inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition',
                                 activeSection === 'responses'
-                                    ? 'bg-background text-foreground shadow-xs'
-                                    : 'text-muted-foreground hover:text-foreground',
+                                    ? 'bg-[#162328] text-white shadow-sm'
+                                    : 'text-slate-500 hover:text-[#151A1C]',
                             )}
                         >
                             <span>Hasil Evaluasi Masuk</span>
-                            <span className="rounded-full bg-[#46797b]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#2f5456]">
+                            <span
+                                className={cn(
+                                    'rounded-full px-1.5 py-0.5 text-[10px] font-bold',
+                                    activeSection === 'responses'
+                                        ? 'bg-white/20 text-white'
+                                        : 'bg-[#EAF2F3] text-[#24494B]',
+                                )}
+                            >
                                 {evaluations.length}
                             </span>
                         </button>
@@ -364,15 +376,22 @@ export default function EvaluationsIndex({
                             type="button"
                             onClick={() => setActiveSection('send')}
                             className={cn(
-                                'inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition',
+                                'inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition',
                                 activeSection === 'send'
-                                    ? 'bg-background text-foreground shadow-xs'
-                                    : 'text-muted-foreground hover:text-foreground',
+                                    ? 'bg-[#162328] text-white shadow-sm'
+                                    : 'text-slate-500 hover:text-[#151A1C]',
                             )}
                         >
                             <span>Kirim Form ke Klien</span>
                             {pendingProjects.length > 0 && (
-                                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                                <span
+                                    className={cn(
+                                        'rounded-full px-1.5 py-0.5 text-[10px] font-semibold',
+                                        activeSection === 'send'
+                                            ? 'bg-white/20 text-white'
+                                            : 'bg-slate-200/70 text-slate-600',
+                                    )}
+                                >
                                     {pendingProjects.length}
                                 </span>
                             )}

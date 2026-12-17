@@ -298,21 +298,18 @@ export default function CalendarIndex({
         <AppShell initialRole={initialRole} initialActive="kalender">
             <Head title="Kalender Studio" />
 
-            <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
-                {/* Header */}
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
+                {/* Editorial Header */}
+                <div className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between">
                     <div>
-                        <div className="flex items-center gap-2">
-                            <span className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                                <CalendarIcon className="size-5" />
-                            </span>
-                            <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-                                Kalender Studio & Tim
-                            </h1>
-                        </div>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            Pantau rapat asistensi klien, kunjungan site visit, dan deadline serah terima
-                            proyek.
+                        <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
+                            Jadwal &amp; Koordinasi Studio
+                        </p>
+                        <h1 className="mt-0.5 text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
+                            Kalender Studio &amp; Tim
+                        </h1>
+                        <p className="mt-1 text-xs text-slate-500">
+                            Pantau rapat asistensi klien, kunjungan site visit, dan deadline serah terima proyek.
                         </p>
                     </div>
 
@@ -324,7 +321,7 @@ export default function CalendarIndex({
                                 eventForm.setData('end_date', selectedDateKey);
                                 setIsCreateModalOpen(true);
                             }}
-                            className="inline-flex items-center gap-2 rounded-lg bg-foreground px-4 py-2.5 text-sm font-semibold text-background shadow-xs hover:bg-foreground/90"
+                            className="inline-flex h-10 items-center gap-2 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-110"
                         >
                             <Plus className="size-4" />
                             <span>Buat Agenda Studio</span>
@@ -333,26 +330,26 @@ export default function CalendarIndex({
                 </div>
 
                 {/* Calendar Navigation & Filters */}
-                <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs">
+                <div className="flex flex-col gap-3 rounded-[22px] border border-slate-200/70 bg-white p-4 shadow-sm">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         {/* Month navigation */}
-                        <div className="flex items-center gap-3">
-                            <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-2.5">
+                            <div className="flex items-center gap-1 rounded-full border border-slate-200/80 bg-[#F6F8F9] p-1">
                                 <button
                                     type="button"
                                     onClick={() => navigateMonth(-1)}
-                                    className="rounded-lg border p-1.5 hover:bg-muted"
+                                    className="flex size-7 items-center justify-center rounded-full text-slate-600 transition hover:bg-white hover:text-[#151A1C] hover:shadow-sm"
                                     title="Bulan sebelumnya"
                                 >
                                     <ChevronLeft className="size-4" />
                                 </button>
-                                <span className="min-w-[170px] text-center text-base font-bold text-foreground">
+                                <span className="min-w-[155px] text-center text-sm font-semibold text-[#151A1C]">
                                     {monthLabel}
                                 </span>
                                 <button
                                     type="button"
                                     onClick={() => navigateMonth(1)}
-                                    className="rounded-lg border p-1.5 hover:bg-muted"
+                                    className="flex size-7 items-center justify-center rounded-full text-slate-600 transition hover:bg-white hover:text-[#151A1C] hover:shadow-sm"
                                     title="Bulan berikutnya"
                                 >
                                     <ChevronRight className="size-4" />
@@ -362,22 +359,22 @@ export default function CalendarIndex({
                             <button
                                 type="button"
                                 onClick={goToToday}
-                                className="rounded-lg border bg-background px-3 py-1.5 text-xs font-semibold hover:bg-muted"
+                                className="h-9 rounded-full border border-slate-200/80 bg-white px-4 text-xs font-semibold text-[#151A1C] shadow-sm transition hover:bg-[#EAF2F3] hover:text-[#24494B]"
                             >
                                 Hari Ini
                             </button>
                         </div>
 
                         {/* View Switcher: Kalender vs List */}
-                        <div className="inline-flex rounded-lg border bg-muted/40 p-1">
+                        <div className="inline-flex rounded-full border border-slate-200/80 bg-[#F6F8F9] p-1">
                             <button
                                 type="button"
                                 onClick={() => setViewMode('calendar')}
                                 className={cn(
-                                    'rounded-md px-3 py-1 text-xs font-semibold transition',
+                                    'rounded-full px-4 py-1.5 text-xs font-semibold transition',
                                     viewMode === 'calendar'
-                                        ? 'bg-background text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                        ? 'bg-[#162328] text-white shadow-sm'
+                                        : 'text-slate-500 hover:text-[#151A1C]'
                                 )}
                             >
                                 Tampilan Kalender
@@ -386,10 +383,10 @@ export default function CalendarIndex({
                                 type="button"
                                 onClick={() => setViewMode('list')}
                                 className={cn(
-                                    'rounded-md px-3 py-1 text-xs font-semibold transition',
+                                    'rounded-full px-4 py-1.5 text-xs font-semibold transition',
                                     viewMode === 'list'
-                                        ? 'bg-background text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                        ? 'bg-[#162328] text-white shadow-sm'
+                                        : 'text-slate-500 hover:text-[#151A1C]'
                                 )}
                             >
                                 Daftar Agenda ({events.length})
@@ -398,8 +395,8 @@ export default function CalendarIndex({
                     </div>
 
                     {/* Filter Pills */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t">
-                        <span className="shrink-0 text-xs font-semibold text-muted-foreground mr-1">
+                    <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 pt-3">
+                        <span className="mr-1 shrink-0 text-[11px] font-semibold text-slate-400">
                             Filter Jenis:
                         </span>
                         <button
@@ -408,8 +405,8 @@ export default function CalendarIndex({
                             className={cn(
                                 'shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition',
                                 selectedType === 'all'
-                                    ? 'border-foreground bg-foreground text-background'
-                                    : 'bg-background text-muted-foreground hover:bg-muted'
+                                    ? 'border-[#162328] bg-[#162328] text-white shadow-sm'
+                                    : 'border-slate-200/80 bg-[#F6F8F9] text-slate-600 hover:bg-[#EAF2F3] hover:text-[#24494B]'
                             )}
                         >
                             Semua Kegiatan
@@ -424,10 +421,10 @@ export default function CalendarIndex({
                                     type="button"
                                     onClick={() => handleFilterTypeChange(key)}
                                     className={cn(
-                                        'shrink-0 flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition',
+                                        'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition',
                                         selectedType === key
-                                            ? 'border-foreground bg-foreground text-background'
-                                            : 'bg-background text-muted-foreground hover:bg-muted'
+                                            ? 'border-[#162328] bg-[#162328] text-white shadow-sm'
+                                            : 'border-slate-200/80 bg-[#F6F8F9] text-slate-600 hover:bg-[#EAF2F3] hover:text-[#24494B]'
                                     )}
                                 >
                                     <span className={cn('size-1.5 rounded-full', cfg.dot)} />
@@ -440,9 +437,9 @@ export default function CalendarIndex({
 
                 {/* VIEW 1: MONTHLY CALENDAR GRID + DAILY AGENDA SIDEBAR */}
                 {viewMode === 'calendar' && (
-                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
                         {/* Left: 7xN Calendar Grid */}
-                        <div className="rounded-2xl border bg-card p-4 shadow-xs lg:col-span-2">
+                        <div className="rounded-[22px] border border-slate-200/70 bg-white p-5 shadow-sm lg:col-span-2">
                             {/* Days of Week Header */}
                             <div className="grid grid-cols-7 gap-1 border-b pb-2 text-center text-xs font-bold text-muted-foreground">
                                 {weekdays.map((w, idx) => (
@@ -497,14 +494,14 @@ export default function CalendarIndex({
                                                     className={cn(
                                                         'flex size-6 items-center justify-center rounded-full text-xs font-bold',
                                                         isToday
-                                                            ? 'bg-foreground text-background'
+                                                            ? 'bg-[#162328] text-white'
                                                             : holiday?.kind === 'national' || isSunday
                                                             ? 'text-rose-600'
                                                             : holiday?.kind === 'cuti_bersama'
                                                             ? 'text-amber-700'
                                                             : isSelected
-                                                            ? 'font-extrabold text-foreground'
-                                                            : 'text-foreground'
+                                                            ? 'font-extrabold text-[#151A1C]'
+                                                            : 'text-[#151A1C]'
                                                     )}
                                                 >
                                                     {cell.day}
@@ -577,13 +574,13 @@ export default function CalendarIndex({
                         </div>
 
                         {/* Right: Selected Date Agenda List */}
-                        <div className="flex flex-col rounded-2xl border bg-card p-5 shadow-xs">
-                            <div className="flex items-center justify-between border-b pb-3">
+                        <div className="flex flex-col rounded-[22px] border border-slate-200/70 bg-white p-5 shadow-sm">
+                            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                                 <div>
-                                    <h3 className="text-sm font-bold text-foreground">
+                                    <h3 className="text-[14.5px] font-semibold text-[#151A1C]">
                                         Agenda Harian
                                     </h3>
-                                    <p className="text-xs text-muted-foreground">
+                                    <p className="text-xs text-slate-400">
                                         {selectedDateKey}
                                     </p>
                                 </div>
@@ -595,7 +592,7 @@ export default function CalendarIndex({
                                         eventForm.setData('end_date', selectedDateKey);
                                         setIsCreateModalOpen(true);
                                     }}
-                                    className="rounded-lg bg-foreground px-2.5 py-1 text-xs font-semibold text-background hover:bg-foreground/90"
+                                    className="rounded-full bg-[#EAF2F3] px-3 py-1 text-xs font-semibold text-[#24494B] transition hover:bg-[#DCE9EA]"
                                 >
                                     + Tambah
                                 </button>
@@ -667,7 +664,7 @@ export default function CalendarIndex({
 
                 {/* VIEW 2: LIST AGENDA (CHRONOLOGICAL) */}
                 {viewMode === 'list' && (
-                    <div className="flex flex-col gap-3 rounded-2xl border bg-card p-5 shadow-xs">
+                    <div className="flex flex-col gap-3 rounded-[22px] border border-slate-200/70 bg-white p-5 shadow-sm">
                         <h3 className="text-sm font-bold text-foreground">
                             Semua Agenda & Tenggat Waktu Bulan Ini
                         </h3>

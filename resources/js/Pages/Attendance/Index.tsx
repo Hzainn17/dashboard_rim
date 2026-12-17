@@ -7,7 +7,9 @@ import {
     CalendarClock,
     CalendarDays,
     Camera,
+    Check,
     CheckCircle2,
+    ChevronDown,
     Clock,
     FileText,
     HardHat,
@@ -27,6 +29,14 @@ import {
 import { CameraCaptureModal } from '@/Components/CameraCaptureModal';
 import { PersonalAttendanceCalendar } from '@/Components/attendance/PersonalAttendanceCalendar';
 import { AppShell } from '@/Components/dashboard/app-shell';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/Components/ui/dropdown-menu';
 import { useOfficeGps } from '@/lib/geolocation';
 import { prepareWebImage } from '@/lib/image-upload';
 import { cn } from '@/lib/utils';
@@ -741,130 +751,208 @@ export default function AttendanceIndex({
         <>
             <Head title="Presensi Harian" />
             <AppShell initialRole={initialRole} initialActive={activeMenu}>
-                <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
-                    {/* Header */}
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
+                    {/* Editorial Header */}
+                    <div className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between">
                         <div className="flex flex-col gap-1">
-                            <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                                Kehadiran Fleksibel 9 Jam · Geofencing & Site Visit
+                            <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
+                                Kehadiran Fleksibel 9 Jam · Geofencing &amp; Site Visit
                             </p>
-                            <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
+                            <h1 className="text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
                                 {initialRole === 'admin' ? 'Presensi Saya' : 'Presensi Harian'}
                             </h1>
                         </div>
 
-                        {/* Actions: Koreksi Presensi, Pengajuan WFH & Weekend Policy Toggle */}
+                        {/* Compact Single-Row Actions: Status Hari, Dev Simulation Dropdown, Pengajuan & Koreksi Dropdown */}
                         <div className="flex flex-wrap items-center gap-2">
-                            {!todayLatePermit && !hasCheckedOut && !isLockedDay && (
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setActiveTab('leave');
-                                        leaveForm.setData({
-                                            ...leaveForm.data,
-                                            type: 'izin_terlambat',
-                                            start_date: todayDate,
-                                            end_date: todayDate,
-                                        });
-                                        window.setTimeout(() => {
-                                            document
-                                                .getElementById('pengajuan-izin-section')
-                                                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                                        }, 50);
-                                    }}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50/80 px-3 text-xs font-medium text-amber-900 transition-colors hover:bg-amber-100"
+                            {/* Compact Status Hari Pill */}
+                            <div className="inline-flex h-9 items-center gap-2 rounded-full border border-slate-200/80 bg-white px-3.5 text-xs shadow-sm">
+                                <CalendarClock className="size-3.5 shrink-0 text-[#46797B]" />
+                                <span
+                                    className={cn(
+                                        'font-semibold',
+                                        effectiveIsWeekend ? 'text-amber-700' : 'text-[#151A1C]',
+                                    )}
                                 >
-                                    <Clock className="size-3.5 text-amber-700" />
-                                    Ajukan Izin Terlambat
-                                </button>
-                            )}
-                            {!canUseWfh && !isWorking && !hasCheckedOut && (
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setActiveTab('leave');
-                                        leaveForm.setData('type', 'wfh');
-                                        window.setTimeout(() => {
-                                            document
-                                                .getElementById('pengajuan-izin-section')
-                                                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                                        }, 50);
-                                    }}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50/80 px-3 text-xs font-medium text-sky-900 transition-colors hover:bg-sky-100"
-                                >
-                                    <Laptop className="size-3.5 text-sky-700" />
-                                    Ajukan Izin WFH
-                                </button>
-                            )}
-                            <button
-                                type="button"
-                                onClick={() => setAdjustmentModal(true)}
-                                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary/30 bg-accent/40 px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent"
-                            >
-                                <Clock className="size-3.5 text-primary" />
-                                Lupa Absen / Koreksi Jam
-                            </button>
-
-                            {canSimulateWeekend && (
-                                <div className="flex items-center gap-1.5 rounded-lg border border-dashed border-amber-400 bg-amber-50/70 px-2.5 py-1 text-xs">
-                                    <Navigation className="size-3.5 text-amber-700" />
-                                    <span className="font-medium text-amber-900">Simulasi GPS Lokal:</span>
-                                    <select
-                                        value={gpsSimMode}
-                                        onChange={(e) =>
-                                            setGpsSimMode(e.target.value as 'real' | 'inside' | 'outside')
-                                        }
-                                        className="rounded border border-amber-300 bg-white px-1.5 py-0.5 text-xs font-medium text-amber-950 outline-none"
-                                    >
-                                        <option value="real">GPS Asli</option>
-                                        <option value="inside">Dalam Kantor (15m)</option>
-                                        <option value="outside">Luar Kantor (1.6 km)</option>
-                                    </select>
-                                </div>
-                            )}
-
-                            <div className="flex items-center gap-2 rounded-lg border bg-card px-3 py-1.5 text-xs">
-                                <CalendarClock className="size-4 text-primary" />
-                                <span className="text-muted-foreground">Status Hari:</span>
-                                {canSimulateWeekend ? (
-                                    <button
-                                        type="button"
-                                        onClick={() => setWeekendSim(!weekendSim)}
-                                        title="Simulasi Lokal: Klik untuk mengubah mode Hari Kerja / Hari Libur"
-                                        className={cn(
-                                            'cursor-pointer rounded-md px-2 py-0.5 font-medium transition-colors',
-                                            effectiveIsWeekend
-                                                ? 'bg-amber-100 text-amber-900 hover:bg-amber-200/80'
-                                                : 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
-                                        )}
-                                    >
-                                        {effectiveIsWeekend
-                                            ? isFieldWorker
-                                                ? 'Hari Libur (Minggu)'
-                                                : 'Akhir Pekan (Sabtu/Minggu)'
-                                            : isFieldWorker
-                                            ? 'Hari Kerja (Senin–Sabtu)'
-                                            : 'Hari Kerja (Senin–Jumat)'}
-                                    </button>
-                                ) : (
-                                    <span
-                                        className={cn(
-                                            'rounded-md px-2 py-0.5 font-medium',
-                                            effectiveIsWeekend
-                                                ? 'bg-amber-100 text-amber-900'
-                                                : 'bg-secondary text-secondary-foreground',
-                                        )}
-                                    >
-                                        {effectiveIsWeekend
-                                            ? isFieldWorker
-                                                ? 'Hari Libur (Minggu)'
-                                                : 'Akhir Pekan (Sabtu/Minggu)'
-                                            : isFieldWorker
-                                            ? 'Hari Kerja (Senin–Sabtu)'
-                                            : 'Hari Kerja (Senin–Jumat)'}
-                                    </span>
-                                )}
+                                    {effectiveIsWeekend
+                                        ? isFieldWorker
+                                            ? 'Hari Libur (Minggu)'
+                                            : 'Akhir Pekan'
+                                        : isFieldWorker
+                                        ? 'Hari Kerja (Sen–Sab)'
+                                        : 'Hari Kerja (Sen–Jum)'}
+                                </span>
                             </div>
+
+                            {/* Local Dev Simulation Dropdown (Only visible in local env) */}
+                            {canSimulateWeekend && (
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger className="inline-flex h-9 items-center gap-1.5 rounded-full border border-dashed border-amber-300 bg-amber-50/90 px-3.5 text-xs font-semibold text-amber-900 shadow-sm transition hover:bg-amber-100">
+                                        <Navigation className="size-3.5 text-amber-700" />
+                                        <span>Simulasi</span>
+                                        {(gpsSimMode !== 'real' || weekendSim) && (
+                                            <span className="size-1.5 rounded-full bg-amber-600" />
+                                        )}
+                                        <ChevronDown className="size-3.5 opacity-70" />
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent
+                                        align="end"
+                                        className="w-60 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-xl"
+                                    >
+                                        <DropdownMenuLabel className="px-2.5 py-1.5 text-[10px] font-semibold tracking-[0.12em] text-slate-400 uppercase">
+                                            Simulasi GPS Lokal
+                                        </DropdownMenuLabel>
+                                        {(
+                                            [
+                                                { value: 'real', label: 'GPS Asli', desc: 'Gunakan titik lokasi perangkat' },
+                                                { value: 'inside', label: 'Dalam Kantor (15m)', desc: 'Simulasi di dalam radius kantor' },
+                                                { value: 'outside', label: 'Luar Kantor (1,6 km)', desc: 'Simulasi di luar radius kantor' },
+                                            ] as const
+                                        ).map((opt) => (
+                                            <DropdownMenuItem
+                                                key={opt.value}
+                                                onClick={() => setGpsSimMode(opt.value)}
+                                                className={cn(
+                                                    'flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs',
+                                                    gpsSimMode === opt.value
+                                                        ? 'bg-[#EAF2F3] text-[#151A1C]'
+                                                        : 'text-slate-600 hover:bg-[#F6F8F9]',
+                                                )}
+                                            >
+                                                <div className="min-w-0">
+                                                    <p className="font-semibold text-[#151A1C]">{opt.label}</p>
+                                                    <p className="text-[10.5px] text-slate-400">{opt.desc}</p>
+                                                </div>
+                                                {gpsSimMode === opt.value && (
+                                                    <Check className="size-3.5 shrink-0 text-[#46797B]" />
+                                                )}
+                                            </DropdownMenuItem>
+                                        ))}
+
+                                        <DropdownMenuSeparator className="my-1.5 bg-slate-100" />
+
+                                        <DropdownMenuLabel className="px-2.5 py-1 text-[10px] font-semibold tracking-[0.12em] text-slate-400 uppercase">
+                                            Mode Hari
+                                        </DropdownMenuLabel>
+                                        <DropdownMenuItem
+                                            onClick={() => setWeekendSim(!weekendSim)}
+                                            className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs text-slate-700 hover:bg-[#F6F8F9]"
+                                        >
+                                            <div className="min-w-0">
+                                                <p className="font-semibold text-[#151A1C]">
+                                                    {effectiveIsWeekend
+                                                        ? 'Ubah ke Hari Kerja'
+                                                        : 'Simulasi Akhir Pekan'}
+                                                </p>
+                                                <p className="text-[10.5px] text-slate-400">
+                                                    Saat ini: {effectiveIsWeekend ? 'Akhir Pekan' : 'Hari Kerja'}
+                                                </p>
+                                            </div>
+                                            <span
+                                                className={cn(
+                                                    'rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                                                    effectiveIsWeekend
+                                                        ? 'bg-amber-100 text-amber-800'
+                                                        : 'bg-slate-100 text-slate-600',
+                                                )}
+                                            >
+                                                Toggle
+                                            </span>
+                                        </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
+                            )}
+
+                            {/* Pengajuan & Koreksi Action Dropdown */}
+                            <DropdownMenu>
+                                <DropdownMenuTrigger className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-110">
+                                    <span>Ajukan &amp; Koreksi</span>
+                                    <ChevronDown className="size-3.5 opacity-85" />
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent
+                                    align="end"
+                                    className="w-64 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-xl"
+                                >
+                                    <DropdownMenuLabel className="px-2.5 py-1.5 text-[10px] font-semibold tracking-[0.12em] text-slate-400 uppercase">
+                                        Pengajuan &amp; Koreksi Presensi
+                                    </DropdownMenuLabel>
+
+                                    {!todayLatePermit && !hasCheckedOut && !isLockedDay && (
+                                        <DropdownMenuItem
+                                            onClick={() => {
+                                                setActiveTab('leave');
+                                                leaveForm.setData({
+                                                    ...leaveForm.data,
+                                                    type: 'izin_terlambat',
+                                                    start_date: todayDate,
+                                                    end_date: todayDate,
+                                                });
+                                                window.setTimeout(() => {
+                                                    document
+                                                        .getElementById('pengajuan-izin-section')
+                                                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                                }, 50);
+                                            }}
+                                            className="flex items-start gap-2.5 rounded-xl px-2.5 py-2.5 text-xs hover:bg-[#F6F8F9]"
+                                        >
+                                            <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                                                <Clock className="size-3.5" />
+                                            </span>
+                                            <div className="min-w-0">
+                                                <p className="font-semibold text-[#151A1C]">Ajukan Izin Terlambat</p>
+                                                <p className="mt-0.5 text-[10.5px] text-slate-400">
+                                                    Informasikan jika tiba lewat 08:00 WIB
+                                                </p>
+                                            </div>
+                                        </DropdownMenuItem>
+                                    )}
+
+                                    {!canUseWfh && !isWorking && !hasCheckedOut && (
+                                        <DropdownMenuItem
+                                            onClick={() => {
+                                                setActiveTab('leave');
+                                                leaveForm.setData('type', 'wfh');
+                                                window.setTimeout(() => {
+                                                    document
+                                                        .getElementById('pengajuan-izin-section')
+                                                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                                }, 50);
+                                            }}
+                                            className="flex items-start gap-2.5 rounded-xl px-2.5 py-2.5 text-xs hover:bg-[#F6F8F9]"
+                                        >
+                                            <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-sky-50 text-sky-600">
+                                                <Laptop className="size-3.5" />
+                                            </span>
+                                            <div className="min-w-0">
+                                                <p className="font-semibold text-[#151A1C]">Ajukan Izin WFH</p>
+                                                <p className="mt-0.5 text-[10.5px] text-slate-400">
+                                                    Permohonan kerja dari rumah hari ini
+                                                </p>
+                                            </div>
+                                        </DropdownMenuItem>
+                                    )}
+
+                                    {((!todayLatePermit && !hasCheckedOut && !isLockedDay) ||
+                                        (!canUseWfh && !isWorking && !hasCheckedOut)) && (
+                                        <DropdownMenuSeparator className="my-1 bg-slate-100" />
+                                    )}
+
+                                    <DropdownMenuItem
+                                        onClick={() => setAdjustmentModal(true)}
+                                        className="flex items-start gap-2.5 rounded-xl px-2.5 py-2.5 text-xs hover:bg-[#F6F8F9]"
+                                    >
+                                        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                            <Clock className="size-3.5" />
+                                        </span>
+                                        <div className="min-w-0">
+                                            <p className="font-semibold text-[#151A1C]">Lupa Absen / Koreksi Jam</p>
+                                            <p className="mt-0.5 text-[10.5px] text-slate-400">
+                                                Ajukan revisi jam masuk atau pulang
+                                            </p>
+                                        </div>
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
                         </div>
                     </div>
 
@@ -999,11 +1087,11 @@ export default function AttendanceIndex({
                     {/* Top Grid: Main Attendance Card + Overtime Card */}
                     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
                         {/* Left 2 Columns: Adaptive Check-In / Check-Out Panel */}
-                        <section className="flex flex-col rounded-xl border bg-card lg:col-span-2">
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
+                        <section className="flex flex-col overflow-hidden rounded-[22px] border border-slate-200/70 bg-white shadow-sm lg:col-span-2">
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
                                 <div>
-                                    <h2 className="text-sm font-semibold">Status Kehadiran Hari Ini</h2>
-                                    <p className="text-xs text-muted-foreground">
+                                    <h2 className="text-[14.5px] font-semibold text-[#151A1C]">Status Kehadiran Hari Ini</h2>
+                                    <p className="mt-0.5 text-xs text-slate-400">
                                         Target kerja {officeSetting.standard_work_hours} jam ({targetMinutes} menit) ·{' '}
                                         {isFieldWorker ? 'Senin–Jumat (08:00–16:00) · Sabtu (08:00–14:00 WIB)' : `Senin–Jumat (08:00–17:00 WIB) · Radius kantor ${officeSetting.radius_meters}m`}
                                     </p>
@@ -1013,7 +1101,7 @@ export default function AttendanceIndex({
                                     <div
                                         role="radiogroup"
                                         aria-label="Mode presensi"
-                                        className="flex shrink-0 rounded-lg border bg-muted/50 p-0.5"
+                                        className="inline-flex shrink-0 rounded-full border border-slate-200/80 bg-[#F6F8F9] p-1"
                                     >
                                         {canUseWfh && (
                                             <button
@@ -1021,7 +1109,7 @@ export default function AttendanceIndex({
                                                 disabled={isWorking}
                                                 onClick={() => setMode('wfh')}
                                                 className={cn(
-                                                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors',
+                                                    'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors',
                                                     mode === 'wfh'
                                                         ? 'bg-sky-600 text-white shadow-sm'
                                                         : 'text-sky-800 hover:text-sky-950',
@@ -1036,10 +1124,10 @@ export default function AttendanceIndex({
                                             disabled={isWorking}
                                             onClick={() => setMode('office')}
                                             className={cn(
-                                                'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors',
+                                                'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold transition-colors',
                                                 mode === 'office'
-                                                    ? 'bg-card text-foreground shadow-sm'
-                                                    : 'text-muted-foreground hover:text-foreground',
+                                                    ? 'bg-[#162328] text-white shadow-sm'
+                                                    : 'text-slate-500 hover:text-[#151A1C]',
                                             )}
                                         >
                                             <Building2 className="size-3.5" />
@@ -1050,10 +1138,10 @@ export default function AttendanceIndex({
                                             disabled={isWorking}
                                             onClick={() => setMode('site_visit')}
                                             className={cn(
-                                                'inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors',
+                                                'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold transition-colors',
                                                 mode === 'site_visit'
-                                                    ? 'bg-card text-foreground shadow-sm'
-                                                    : 'text-muted-foreground hover:text-foreground',
+                                                    ? 'bg-[#162328] text-white shadow-sm'
+                                                    : 'text-slate-500 hover:text-[#151A1C]',
                                             )}
                                         >
                                             <HardHat className="size-3.5" />
@@ -1647,15 +1735,17 @@ export default function AttendanceIndex({
                         </section>
 
                         {/* Right Column: Sistem Lembur Malam Otomatis */}
-                        <section className="flex flex-col rounded-xl border bg-card">
-                            <div className="flex items-center justify-between border-b px-5 py-4">
+                        <section className="flex flex-col overflow-hidden rounded-[22px] border border-slate-200/70 bg-white shadow-sm">
+                            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
                                 <div>
-                                    <h2 className="text-sm font-semibold">Sistem Lembur Proyek</h2>
-                                    <p className="text-xs text-muted-foreground">
+                                    <h2 className="text-[14.5px] font-semibold text-[#151A1C]">Sistem Lembur Proyek</h2>
+                                    <p className="mt-0.5 text-xs text-slate-400">
                                         Aktif setelah jeda {officeSetting.overtime_cooldown_minutes} menit dari jam pulang
                                     </p>
                                 </div>
-                                <Timer className="size-4 text-primary" />
+                                <span className="flex size-8 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                    <Timer className="size-4" />
+                                </span>
                             </div>
 
                             <div className="flex flex-1 flex-col justify-between gap-4 p-5">
@@ -1956,19 +2046,19 @@ export default function AttendanceIndex({
                     )}
 
                     {/* Bottom Section: Tabs for Personal Attendance History & Leave Requests */}
-                    <section className="flex flex-col rounded-xl border bg-card">
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5">
-                            <div role="tablist" className="flex gap-1 rounded-lg border bg-muted/50 p-1">
+                    <section className="flex flex-col overflow-hidden rounded-[22px] border border-slate-200/70 bg-white shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+                            <div role="tablist" className="inline-flex flex-wrap gap-1 rounded-full border border-slate-200/80 bg-[#F6F8F9] p-1">
                                 <button
                                     type="button"
                                     role="tab"
                                     aria-selected={activeTab === 'history'}
                                     onClick={() => setActiveTab('history')}
                                     className={cn(
-                                        'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                                        'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors',
                                         activeTab === 'history'
-                                            ? 'bg-card text-foreground shadow-xs'
-                                            : 'text-muted-foreground hover:text-foreground',
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-slate-500 hover:text-[#151A1C]',
                                     )}
                                 >
                                     <CalendarDays className="size-3.5" />
@@ -1980,20 +2070,20 @@ export default function AttendanceIndex({
                                     aria-selected={activeTab === 'leave'}
                                     onClick={() => setActiveTab('leave')}
                                     className={cn(
-                                        'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                                        'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors',
                                         activeTab === 'leave'
-                                            ? 'bg-card text-foreground shadow-xs'
-                                            : 'text-muted-foreground hover:text-foreground',
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-slate-500 hover:text-[#151A1C]',
                                     )}
                                 >
                                     <FileText className="size-3.5" />
-                                    Pengajuan Izin, Cuti, WFH & Terlambat ({leaveRequests.length})
+                                    Pengajuan Izin, Cuti, WFH &amp; Terlambat ({leaveRequests.length})
                                 </button>
                             </div>
 
                             <div className="flex items-center gap-2 text-xs">
-                                <span className="text-muted-foreground">Sisa Kuota Cuti Tahunan:</span>
-                                <span className="rounded-full bg-accent px-2.5 py-0.5 font-mono font-semibold text-accent-foreground">
+                                <span className="text-slate-400">Sisa Kuota Cuti Tahunan:</span>
+                                <span className="rounded-full bg-[#EAF2F3] px-3 py-0.5 font-mono font-semibold text-[#24494B]">
                                     {leaveQuota.remaining_days} / {leaveQuota.annual_quota} hari
                                 </span>
                             </div>

@@ -123,7 +123,10 @@ class ProspectSurveyController extends Controller
             'prospect_status' => 'survey',
             'token' => Str::random(40),
             'form_status' => 'draft',
-            'fields' => ClientBriefTemplate::forBuildingTypeAndStage($buildingType, 'survey'),
+            'fields' => ProjectClientBrief::applyGlobalReferencesToFields(
+                ClientBriefTemplate::forBuildingTypeAndStage($buildingType, 'survey'),
+                'survey',
+            ),
             'responses' => [],
             'created_by' => $request->user()->id,
         ]);
@@ -258,7 +261,10 @@ class ProspectSurveyController extends Controller
         $templateType = $validated['building_type'];
         $survey->update([
             'building_type' => $templateType,
-            'fields' => ClientBriefTemplate::forBuildingTypeAndStage($templateType, 'survey'),
+            'fields' => ProjectClientBrief::applyGlobalReferencesToFields(
+                ClientBriefTemplate::forBuildingTypeAndStage($templateType, 'survey'),
+                'survey',
+            ),
         ]);
 
         $label = Project::BUILDING_TYPES[$templateType] ?? $templateType;
@@ -620,11 +626,15 @@ class ProspectSurveyController extends Controller
 
             switch ($field['type']) {
                 case 'files':
-                    $hasExisting = ! empty($request->input("existing.{$key}")) || ! empty($previous[$key]);
+                    $hasExisting = ! empty($request->input("existing.{$key}"))
+                        || ! empty($request->input("selected_refs.{$key}"))
+                        || ! empty($previous[$key]);
                     $rules["files.{$key}"] = [($required && ! $hasExisting) ? 'required' : 'nullable', 'array', 'max:10'];
                     $rules["files.{$key}.*"] = ['file', 'mimes:jpg,jpeg,png,webp,heic,pdf', 'max:10240'];
                     $rules["existing.{$key}"] = ['nullable', 'array'];
                     $rules["existing.{$key}.*"] = ['string', 'max:500'];
+                    $rules["selected_refs.{$key}"] = ['nullable', 'array', 'max:12'];
+                    $rules["selected_refs.{$key}.*"] = ['string', 'max:500'];
                     break;
                 case 'maps':
                     $rules["{$base}.url"] = [$required ? 'required_without:'.$base.'.lat' : 'nullable', 'nullable', 'url:http,https', 'max:1000'];
@@ -659,15 +669,50 @@ class ProspectSurveyController extends Controller
             $key = $field['key'];
 
             if ($field['type'] === 'files') {
-                $previousUrls = collect($previous[$key] ?? [])->pluck('url')->all();
-                $kept = collect($previous[$key] ?? [])
+                $allowedRefs = collect($field['reference_images'] ?? [])
+                    ->filter(fn ($r) => is_array($r) && ! empty($r['url']))
+                    ->keyBy('url');
+
+                $selectedStudioRefs = collect((array) $request->input("selected_refs.{$key}", []))
+                    ->map(fn ($u) => (string) $u)
+                    ->unique()
+                    ->filter(fn (string $url) => $allowedRefs->has($url))
+                    ->map(function (string $url) use ($allowedRefs): array {
+                        $ref = $allowedRefs->get($url);
+
+                        return [
+                            'url' => (string) $ref['url'],
+                            'name' => (string) ($ref['name'] ?? 'Referensi Studio'),
+                            'source' => 'studio_ref',
+                        ];
+                    })
+                    ->values();
+
+                $previousClientFiles = collect($previous[$key] ?? [])
+                    ->filter(function (array $file) use ($allowedRefs): bool {
+                        $url = (string) ($file['url'] ?? '');
+
+                        return ($file['source'] ?? null) !== 'studio_ref' && ! $allowedRefs->has($url);
+                    })
+                    ->values();
+
+                $keptClientFiles = $previousClientFiles
                     ->filter(fn (array $file) => in_array($file['url'], (array) $request->input("existing.{$key}", []), true))
+                    ->map(fn (array $file): array => [
+                        'url' => (string) $file['url'],
+                        'name' => (string) ($file['name'] ?? 'Lampiran'),
+                        'source' => 'client_upload',
+                    ])
                     ->values();
 
                 $realUploadDir = realpath($uploadDir);
-                foreach (array_diff($previousUrls, $kept->pluck('url')->all()) as $removedUrl) {
-                    $removedName = basename((string) parse_url((string) $removedUrl, PHP_URL_PATH));
-                    if ($realUploadDir && $removedName !== '') {
+                foreach (array_diff($previousClientFiles->pluck('url')->all(), $keptClientFiles->pluck('url')->all()) as $removedUrl) {
+                    $removedUrlStr = (string) $removedUrl;
+                    if (str_starts_with($removedUrlStr, '/uploads/brief-references/')) {
+                        continue;
+                    }
+                    $removedName = basename((string) parse_url($removedUrlStr, PHP_URL_PATH));
+                    if ($realUploadDir && $removedName !== '' && ! str_starts_with($removedName, 'ref-')) {
                         $candidate = realpath($realUploadDir.DIRECTORY_SEPARATOR.$removedName);
                         if ($candidate && str_starts_with($candidate, $realUploadDir.DIRECTORY_SEPARATOR) && is_file($candidate)) {
                             File::delete($candidate);
@@ -680,13 +725,14 @@ class ProspectSurveyController extends Controller
                 foreach ($uploads as $upload) {
                     File::ensureDirectoryExists($uploadDir);
                     $filename = $this->storeOptimizedUpload($upload, $uploadDir);
-                    $kept->push([
+                    $keptClientFiles->push([
                         'url' => route('prospect-surveys.public.file', ['token' => $survey->token, 'filename' => $filename], false),
                         'name' => $upload->getClientOriginalName(),
+                        'source' => 'client_upload',
                     ]);
                 }
 
-                $responses[$key] = $kept->values()->all();
+                $responses[$key] = $selectedStudioRefs->concat($keptClientFiles)->values()->all();
 
                 continue;
             }

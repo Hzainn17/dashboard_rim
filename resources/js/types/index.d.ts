@@ -24,6 +24,7 @@ export interface User {
     phone?: string | null;
     is_active: boolean;
     photo_url?: string | null;
+    portrait_url?: string | null;
     employee?: Employee | null;
 }
 
@@ -145,6 +146,8 @@ export type PageProps<
     siteVisitProjects?: SiteVisitProjectOption[];
     auth: {
         user: User;
+        portraitUrl?: string | null;
+        hasStudioCutout?: boolean;
         todayAttendance?: {
             id: number;
             mode: 'office' | 'site_visit' | 'wfh';

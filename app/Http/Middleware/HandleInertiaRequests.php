@@ -153,6 +153,8 @@ class HandleInertiaRequests extends Middleware
             ],
             'auth' => [
                 'user' => $user,
+                'portraitUrl' => $user?->resolvedPortraitUrl(),
+                'hasStudioCutout' => $user ? $user->hasStudioCutoutPortrait() : false,
                 'todayAttendance' => $todayAtt ? [
                     'id' => $todayAtt->id,
                     'mode' => $todayAtt->mode,

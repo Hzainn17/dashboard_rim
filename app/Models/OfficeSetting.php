@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
 
 #[Fillable([
-    'office_name', 'company_logo_url', 'latitude', 'longitude', 'radius_meters',
+    'office_name', 'company_logo_url', 'brief_default_references', 'latitude', 'longitude', 'radius_meters',
     'standard_work_hours', 'overtime_cooldown_minutes', 'overtime_rate_per_hour',
 ])]
 class OfficeSetting extends Model
@@ -37,7 +37,39 @@ class OfficeSetting extends Model
             'standard_work_hours' => 'integer',
             'overtime_cooldown_minutes' => 'integer',
             'overtime_rate_per_hour' => 'decimal:2',
+            'brief_default_references' => 'array',
         ];
+    }
+
+    /**
+     * Get saved global default reference images for a client brief stage (keyed by field key).
+     *
+     * @return array<string, array<int, array{url: string, name: string}>>
+     */
+    public function getBriefDefaultReferences(string $stageKey): array
+    {
+        $all = $this->brief_default_references;
+        if (! is_array($all) || ! is_array($all[$stageKey] ?? null)) {
+            return [];
+        }
+
+        return $all[$stageKey];
+    }
+
+    /**
+     * Get saved global default option images for a client brief stage (keyed by field key => option => url).
+     *
+     * @return array<string, array<string, string>>
+     */
+    public function getBriefDefaultOptionImages(string $stageKey): array
+    {
+        $all = $this->brief_default_references;
+        $mapKey = "{$stageKey}:option_images";
+        if (! is_array($all) || ! is_array($all[$mapKey] ?? null)) {
+            return [];
+        }
+
+        return $all[$mapKey];
     }
 
     /**

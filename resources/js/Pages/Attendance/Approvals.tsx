@@ -161,49 +161,55 @@ export default function AttendanceApprovals({
         <>
             <Head title="Pusat Approval" />
             <AppShell initialRole={initialRole} initialActive="presensi-approval">
-                <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
-                    {/* Header */}
+                <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
+                    {/* Editorial Header */}
                     <div className="flex flex-col gap-1">
-                        <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                        <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
                             Verifikasi Operasional Tim Studio
                         </p>
-                        <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
-                            Pusat Approval{' '}
-                            <span className="font-normal text-muted-foreground">
-                                ({totalPending} menunggu verifikasi)
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <h1 className="text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
+                                Pusat Approval
+                            </h1>
+                            <span className="inline-flex items-center rounded-full border border-slate-200/80 bg-white px-3 py-1 text-[12px] font-medium text-slate-600 shadow-sm">
+                                {totalPending} menunggu verifikasi
                             </span>
-                        </h1>
+                        </div>
                     </div>
 
                     {flash?.success && (
-                        <div className="flex items-center gap-2.5 rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">
-                            <CheckCircle2 className="size-4 shrink-0" />
+                        <div className="flex items-center gap-2.5 rounded-[18px] border border-emerald-200/80 bg-emerald-50/90 px-4 py-3 text-xs font-medium text-emerald-800 shadow-sm">
+                            <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
                             <span>{flash.success}</span>
                         </div>
                     )}
 
                     {/* 4 Summary Cards */}
-                    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
                         <button
                             type="button"
                             onClick={() => setActiveTab('site_visit')}
                             className={cn(
-                                'flex flex-col gap-2 rounded-xl border bg-card p-4 text-left transition-colors',
-                                activeTab === 'site_visit' && 'border-primary bg-accent/30',
+                                'flex flex-col gap-2.5 rounded-[20px] border bg-white p-4 text-left shadow-sm transition-all sm:p-5',
+                                activeTab === 'site_visit'
+                                    ? 'border-[#46797B] ring-1 ring-[#46797B]/30'
+                                    : 'border-slate-200/70 hover:border-slate-300',
                             )}
                         >
-                            <div className="flex items-center justify-between">
-                                <span className="text-xs font-medium text-muted-foreground">
-                                    Site Visit & Ganti Hari Weekend
+                            <div className="flex items-start justify-between gap-2">
+                                <span className="text-[12px] font-medium text-slate-500">
+                                    Site Visit &amp; Ganti Hari
                                 </span>
-                                <HardHat className="size-4 text-primary" />
+                                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                    <HardHat className="size-4" />
+                                </span>
                             </div>
                             <div className="flex items-baseline gap-2">
-                                <span className="text-2xl font-semibold tabular-nums">
+                                <span className="text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
                                     {counts.site_visit_pending}
                                 </span>
-                                <span className="text-xs text-muted-foreground">
-                                    menunggu dari {siteVisits.length} catatan
+                                <span className="text-xs text-slate-400">
+                                    menunggu dari {siteVisits.length}
                                 </span>
                             </div>
                         </button>
@@ -212,22 +218,26 @@ export default function AttendanceApprovals({
                             type="button"
                             onClick={() => setActiveTab('leave')}
                             className={cn(
-                                'flex flex-col gap-2 rounded-xl border bg-card p-4 text-left transition-colors',
-                                activeTab === 'leave' && 'border-primary bg-accent/30',
+                                'flex flex-col gap-2.5 rounded-[20px] border bg-white p-4 text-left shadow-sm transition-all sm:p-5',
+                                activeTab === 'leave'
+                                    ? 'border-[#46797B] ring-1 ring-[#46797B]/30'
+                                    : 'border-slate-200/70 hover:border-slate-300',
                             )}
                         >
-                            <div className="flex items-center justify-between">
-                                <span className="text-xs font-medium text-muted-foreground">
-                                    Permohonan Izin, Cuti & Sakit
+                            <div className="flex items-start justify-between gap-2">
+                                <span className="text-[12px] font-medium text-slate-500">
+                                    Izin, Cuti, WFH &amp; Telat
                                 </span>
-                                <CalendarCheck2 className="size-4 text-primary" />
+                                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                    <CalendarCheck2 className="size-4" />
+                                </span>
                             </div>
                             <div className="flex items-baseline gap-2">
-                                <span className="text-2xl font-semibold tabular-nums">
+                                <span className="text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
                                     {counts.leave_pending}
                                 </span>
-                                <span className="text-xs text-muted-foreground">
-                                    menunggu dari {leaveRequests.length} pengajuan
+                                <span className="text-xs text-slate-400">
+                                    menunggu dari {leaveRequests.length}
                                 </span>
                             </div>
                         </button>
@@ -236,22 +246,26 @@ export default function AttendanceApprovals({
                             type="button"
                             onClick={() => setActiveTab('overtime')}
                             className={cn(
-                                'flex flex-col gap-2 rounded-xl border bg-card p-4 text-left transition-colors',
-                                activeTab === 'overtime' && 'border-primary bg-accent/30',
+                                'flex flex-col gap-2.5 rounded-[20px] border bg-white p-4 text-left shadow-sm transition-all sm:p-5',
+                                activeTab === 'overtime'
+                                    ? 'border-[#46797B] ring-1 ring-[#46797B]/30'
+                                    : 'border-slate-200/70 hover:border-slate-300',
                             )}
                         >
-                            <div className="flex items-center justify-between">
-                                <span className="text-xs font-medium text-muted-foreground">
-                                    Lembur Malam & Proyek
+                            <div className="flex items-start justify-between gap-2">
+                                <span className="text-[12px] font-medium text-slate-500">
+                                    Lembur Malam &amp; Proyek
                                 </span>
-                                <Timer className="size-4 text-primary" />
+                                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                                    <Timer className="size-4" />
+                                </span>
                             </div>
                             <div className="flex items-baseline gap-2">
-                                <span className="text-2xl font-semibold tabular-nums">
+                                <span className="text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
                                     {counts.overtime_pending}
                                 </span>
-                                <span className="text-xs text-muted-foreground">
-                                    menunggu dari {overtimes.length} sesi lembur
+                                <span className="text-xs text-slate-400">
+                                    menunggu dari {overtimes.length}
                                 </span>
                             </div>
                         </button>
@@ -260,47 +274,54 @@ export default function AttendanceApprovals({
                             type="button"
                             onClick={() => setActiveTab('adjustment')}
                             className={cn(
-                                'flex flex-col gap-2 rounded-xl border bg-card p-4 text-left transition-colors',
-                                activeTab === 'adjustment' && 'border-primary bg-accent/30',
+                                'flex flex-col gap-2.5 rounded-[20px] border bg-white p-4 text-left shadow-sm transition-all sm:p-5',
+                                activeTab === 'adjustment'
+                                    ? 'border-[#46797B] ring-1 ring-[#46797B]/30'
+                                    : 'border-slate-200/70 hover:border-slate-300',
                             )}
                         >
-                            <div className="flex items-center justify-between">
-                                <span className="text-xs font-medium text-muted-foreground">
-                                    Koreksi Jam & Lupa Absen
+                            <div className="flex items-start justify-between gap-2">
+                                <span className="text-[12px] font-medium text-slate-500">
+                                    Koreksi Jam &amp; Lupa Absen
                                 </span>
-                                <Clock className="size-4 text-primary" />
+                                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-violet-50 text-violet-600">
+                                    <Clock className="size-4" />
+                                </span>
                             </div>
                             <div className="flex items-baseline gap-2">
-                                <span className="text-2xl font-semibold tabular-nums">
+                                <span className="text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
                                     {adjustmentPendingCount}
                                 </span>
-                                <span className="text-xs text-muted-foreground">
-                                    menunggu dari {adjustments.length} pengajuan
+                                <span className="text-xs text-slate-400">
+                                    menunggu dari {adjustments.length}
                                 </span>
                             </div>
                         </button>
                     </section>
 
                     {/* Main Tab Card */}
-                    <section className="flex flex-col rounded-xl border bg-card">
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5">
-                            <div role="tablist" className="flex flex-wrap gap-1 rounded-lg border bg-muted/50 p-1">
+                    <section className="flex flex-col overflow-hidden rounded-[22px] border border-slate-200/70 bg-white shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+                            <div role="tablist" className="inline-flex flex-wrap gap-1 rounded-full border border-slate-200/80 bg-[#F6F8F9] p-1">
                                 <button
                                     type="button"
                                     role="tab"
                                     aria-selected={activeTab === 'site_visit'}
                                     onClick={() => setActiveTab('site_visit')}
                                     className={cn(
-                                        'inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                                        'inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors',
                                         activeTab === 'site_visit'
-                                            ? 'bg-card text-foreground shadow-xs'
-                                            : 'text-muted-foreground hover:text-foreground',
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-slate-500 hover:text-[#151A1C]',
                                     )}
                                 >
                                     <HardHat className="size-3.5" />
-                                    Site Visit & Weekend
+                                    Site Visit &amp; Weekend
                                     {counts.site_visit_pending > 0 && (
-                                        <span className="rounded-full bg-primary px-1.5 py-px text-[10px] font-semibold text-primary-foreground">
+                                        <span className={cn(
+                                            'rounded-full px-1.5 py-px text-[10px] font-semibold',
+                                            activeTab === 'site_visit' ? 'bg-white/20 text-white' : 'bg-[#46797B] text-white',
+                                        )}>
                                             {counts.site_visit_pending}
                                         </span>
                                     )}
@@ -312,16 +333,19 @@ export default function AttendanceApprovals({
                                     aria-selected={activeTab === 'leave'}
                                     onClick={() => setActiveTab('leave')}
                                     className={cn(
-                                        'inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                                        'inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors',
                                         activeTab === 'leave'
-                                            ? 'bg-card text-foreground shadow-xs'
-                                            : 'text-muted-foreground hover:text-foreground',
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-slate-500 hover:text-[#151A1C]',
                                     )}
                                 >
                                     <FileText className="size-3.5" />
-                                    Izin, Cuti, WFH & Terlambat
+                                    Izin, Cuti, WFH &amp; Terlambat
                                     {counts.leave_pending > 0 && (
-                                        <span className="rounded-full bg-primary px-1.5 py-px text-[10px] font-semibold text-primary-foreground">
+                                        <span className={cn(
+                                            'rounded-full px-1.5 py-px text-[10px] font-semibold',
+                                            activeTab === 'leave' ? 'bg-white/20 text-white' : 'bg-[#46797B] text-white',
+                                        )}>
                                             {counts.leave_pending}
                                         </span>
                                     )}
@@ -333,16 +357,19 @@ export default function AttendanceApprovals({
                                     aria-selected={activeTab === 'overtime'}
                                     onClick={() => setActiveTab('overtime')}
                                     className={cn(
-                                        'inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                                        'inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors',
                                         activeTab === 'overtime'
-                                            ? 'bg-card text-foreground shadow-xs'
-                                            : 'text-muted-foreground hover:text-foreground',
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-slate-500 hover:text-[#151A1C]',
                                     )}
                                 >
                                     <Timer className="size-3.5" />
                                     Lembur Malam
                                     {counts.overtime_pending > 0 && (
-                                        <span className="rounded-full bg-primary px-1.5 py-px text-[10px] font-semibold text-primary-foreground">
+                                        <span className={cn(
+                                            'rounded-full px-1.5 py-px text-[10px] font-semibold',
+                                            activeTab === 'overtime' ? 'bg-white/20 text-white' : 'bg-[#46797B] text-white',
+                                        )}>
                                             {counts.overtime_pending}
                                         </span>
                                     )}
@@ -354,16 +381,19 @@ export default function AttendanceApprovals({
                                     aria-selected={activeTab === 'adjustment'}
                                     onClick={() => setActiveTab('adjustment')}
                                     className={cn(
-                                        'inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                                        'inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors',
                                         activeTab === 'adjustment'
-                                            ? 'bg-card text-foreground shadow-xs'
-                                            : 'text-muted-foreground hover:text-foreground',
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-slate-500 hover:text-[#151A1C]',
                                     )}
                                 >
                                     <Clock className="size-3.5" />
                                     Koreksi Presensi
                                     {adjustmentPendingCount > 0 && (
-                                        <span className="rounded-full bg-primary px-1.5 py-px text-[10px] font-semibold text-primary-foreground">
+                                        <span className={cn(
+                                            'rounded-full px-1.5 py-px text-[10px] font-semibold',
+                                            activeTab === 'adjustment' ? 'bg-white/20 text-white' : 'bg-[#46797B] text-white',
+                                        )}>
                                             {adjustmentPendingCount}
                                         </span>
                                     )}

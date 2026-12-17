@@ -6,6 +6,7 @@ import {
     Building2,
     Camera,
     Clock,
+    Fingerprint,
     HardHat,
     Laptop,
     LogIn,
@@ -170,25 +171,62 @@ export function AttendanceWidget() {
 
     return (
         <section
+            id="attendance-card"
             aria-labelledby="attendance-title"
-            className="flex flex-col rounded-xl border border-primary/50 bg-gradient-to-b from-accent/65 via-accent/25 to-card shadow-[0_8px_28px_-6px_rgb(70_121_123/0.22)] ring-1 ring-primary/20"
+            className="flex h-full flex-col overflow-hidden rounded-[22px] border-2 border-[#46797B]/45 bg-gradient-to-b from-[#F4FAFA] via-white to-white shadow-[0_14px_34px_-12px_rgba(20,30,34,0.22)]"
         >
-            {/* Header — flush-aligned with Agenda Studio & Aktivitas Tim */}
-            <div className="flex items-center justify-between gap-3 rounded-t-xl border-b border-primary/20 bg-accent/60 px-5 py-4">
-                <div className="flex items-center gap-2.5">
-                    <span className="h-7 w-1 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-                    <div>
-                        <h2 id="attendance-title" className="text-sm font-semibold text-foreground">
-                            Presensi Hari Ini
-                        </h2>
-                        <p className="text-xs text-accent-foreground/80">
-                            {isFieldWorker
-                                ? `Target kerja ${targetWorkHours} jam · Sen–Jum (08:00–16:00) · Sab (08:00–14:00)`
-                                : `Target kerja ${targetWorkHours} jam · Senin–Jumat (08:00–17:00 WIB)`}
-                        </p>
+            {/* Highlighted Hero Header with Custom Architectural Attendance Illustration */}
+            <div className="relative flex flex-col gap-3.5 overflow-hidden bg-gradient-to-br from-[#131C20] via-[#192F36] to-[#28545C] px-5 py-4 text-white">
+                {/* Decorative Architectural GPS Radar & Check-in Vector Graphic */}
+                <svg
+                    aria-hidden="true"
+                    viewBox="0 0 180 120"
+                    fill="none"
+                    className="pointer-events-none absolute -top-3 -right-3 h-28 w-44 opacity-30"
+                >
+                    <circle cx="132" cy="48" r="56" stroke="#8EC2C4" strokeWidth="1" strokeDasharray="3 4" />
+                    <circle cx="132" cy="48" r="38" stroke="#8EC2C4" strokeWidth="1" opacity="0.7" />
+                    <circle cx="132" cy="48" r="20" fill="#46797B" fillOpacity="0.35" stroke="#B7DFE0" strokeWidth="1.2" />
+                    <path
+                        d="M126 48.5L130.2 52.5L138.5 43.5"
+                        stroke="#FFFFFF"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                    <circle cx="88" cy="24" r="3" fill="#8EC2C4" />
+                    <circle cx="164" cy="78" r="2.5" fill="#8EC2C4" opacity="0.8" />
+                </svg>
+
+                <div className="relative z-10 flex items-start justify-between gap-2.5">
+                    <div className="flex min-w-0 items-center gap-3">
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-[#B7DFE0] shadow-inner ring-1 ring-white/25 backdrop-blur-sm">
+                            <Fingerprint strokeWidth={1.65} className="h-5 w-5" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                            <p className="text-[10px] font-semibold tracking-[0.14em] text-[#9CC7C9] uppercase">
+                                Absensi Harian
+                            </p>
+                            <h2 id="attendance-title" className="text-[15px] font-semibold text-white">
+                                Presensi Hari Ini
+                            </h2>
+                            <p className="truncate text-[11px] text-slate-300/80">
+                                {isFieldWorker
+                                    ? `Target ${targetWorkHours} jam · Sen–Jum · Sab 14:00`
+                                    : `Target ${targetWorkHours} jam · Sen–Jum (08:00–17:00)`}
+                            </p>
+                        </div>
                     </div>
+                    {!isWorking && !checkedOutAt && !isLockedDay && (
+                        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-semibold text-[#D6EFF0] ring-1 ring-white/20">
+                            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-300" />
+                            Belum Absen
+                        </span>
+                    )}
                 </div>
-                <ModeToggle mode={mode} onChange={setMode} disabled={isWorking} canUseWfh={canUseWfh} />
+                <div className="relative z-10">
+                    <ModeToggle mode={mode} onChange={setMode} disabled={isWorking} canUseWfh={canUseWfh} />
+                </div>
             </div>
 
             <div className="flex flex-1 flex-col gap-4 p-5">
@@ -622,9 +660,9 @@ export function AttendanceWidget() {
                                 })
                             }
                             disabled={!siteReady}
-                            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-medium text-primary-foreground shadow-xs transition-colors outline-none hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50"
+                            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#162328] to-[#46797B] text-xs font-semibold text-white shadow-md shadow-[#162328]/20 transition-all outline-none hover:opacity-95 focus-visible:ring-2 focus-visible:ring-[#46797B]/40 disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                            <LogIn className="size-4" aria-hidden="true" />
+                            <LogIn strokeWidth={1.65} className="h-4 w-4" aria-hidden="true" />
                             {mode === 'wfh'
                                 ? 'Check-in WFH'
                                 : mode === 'office'
@@ -744,7 +782,7 @@ function ModeToggle({
         { value: 'site' as const, label: 'Site Visit', icon: HardHat },
     ];
     return (
-        <div role="radiogroup" aria-label="Mode presensi" className="flex shrink-0 rounded-lg border bg-card/80 p-0.5">
+        <div role="radiogroup" aria-label="Mode presensi" className="flex w-full rounded-full border border-white/15 bg-white/10 p-0.5">
             {options.map((opt) => {
                 const Icon = opt.icon;
                 const selected = mode === opt.value;
@@ -757,11 +795,11 @@ function ModeToggle({
                         disabled={disabled && !selected}
                         onClick={() => onChange(opt.value)}
                         className={cn(
-                            'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-40',
-                            selected ? 'bg-foreground text-background shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                            'inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white/30 disabled:opacity-40',
+                            selected ? 'bg-white text-[#141E22] shadow-sm' : 'text-slate-200/80 hover:text-white',
                         )}
                     >
-                        <Icon className="size-3.5" aria-hidden="true" />
+                        <Icon strokeWidth={1.65} className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         {opt.label}
                     </button>
                 );

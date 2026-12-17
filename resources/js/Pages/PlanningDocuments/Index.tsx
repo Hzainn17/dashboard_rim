@@ -7,7 +7,6 @@ import {
     Download,
     Edit3,
     FilePlus2,
-    FileSpreadsheet,
     FileText,
     FolderPlus,
     Layers,
@@ -728,32 +727,32 @@ export default function PlanningDocumentsIndex({
         const sectionTotal = items.reduce((sum, item) => sum + (item.total_billable || 0), 0);
 
         return (
-            <div className="overflow-hidden rounded-xl border bg-card shadow-2xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/25 px-4 py-3">
+            <div className="overflow-hidden rounded-[22px] border border-slate-200/70 bg-white shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-[#F8FAFB] px-5 py-3.5">
                     <div className="flex flex-wrap items-center gap-2">
                         <span
                             className={cn(
-                                'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ring-1',
+                                'inline-flex items-center rounded-full px-3 py-0.5 text-[11px] font-semibold ring-1',
                                 accentCls,
                             )}
                         >
                             {title}
                         </span>
-                        <span className="text-xs font-semibold text-muted-foreground">
+                        <span className="text-xs font-semibold text-slate-600">
                             {items.length} dokumen
                         </span>
-                        <span className="hidden text-[11px] text-muted-foreground sm:inline">
+                        <span className="hidden text-[11px] text-slate-400 sm:inline">
                             · {subtitle}
                         </span>
                     </div>
-                    <span className="font-mono text-xs font-bold text-foreground">
+                    <span className="font-mono text-xs font-semibold text-[#151A1C]">
                         Total: {formatRp(sectionTotal)}
                     </span>
                 </div>
                 <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                         <thead>
-                            <tr className="border-b bg-muted/40 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            <tr className="border-b border-slate-100 bg-[#F6F8F9] text-[10.5px] font-semibold uppercase tracking-wider text-slate-500">
                                 <th className="px-4 py-3">No / Klien</th>
                                 <th className="px-4 py-3">Proyek &amp; Sinkronisasi</th>
                                 <th className="px-4 py-3">Status &amp; Tahap</th>
@@ -1005,18 +1004,17 @@ export default function PlanningDocumentsIndex({
         <AppShell initialActive="planning-documents">
             <Head title="Penawaran, Invoice & Kwitansi" />
 
-            <div className="mx-auto max-w-[1400px] space-y-6">
-                {/* Header */}
-                <div className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
+            <div className="mx-auto max-w-[1400px] space-y-5">
+                {/* Editorial Header */}
+                <div className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between">
                     <div className="space-y-1">
-                        <div className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
-                            <FileSpreadsheet className="size-3.5" />
+                        <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
                             Administrasi Komersial Perencanaan
-                        </div>
-                        <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+                        </p>
+                        <h1 className="text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
                             Penawaran, Invoice &amp; Kwitansi
                         </h1>
-                        <p className="text-xs text-muted-foreground sm:text-sm">
+                        <p className="text-xs text-slate-500">
                             Tersinkron dengan Pricelist &amp; Proyek Perencanaan — mendukung Survey Terpisah, Adendum Perubahan Kerja, dan cetak PDF resmi.
                         </p>
                     </div>
@@ -1025,15 +1023,15 @@ export default function PlanningDocumentsIndex({
                         <button
                             type="button"
                             onClick={() => openCreateModal('survey_only')}
-                            className="inline-flex items-center gap-1.5 rounded-xl border bg-background px-3.5 py-2 text-xs font-semibold text-foreground shadow-2xs transition hover:bg-muted"
+                            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-4 text-xs font-semibold text-[#151A1C] shadow-sm transition hover:bg-[#EAF2F3] hover:text-[#24494B]"
                         >
-                            <Receipt className="size-4 text-teal-600" />
-                            + Invoice Survey Terpisah
+                            <Receipt className="size-4 text-[#46797B]" />
+                            Invoice Survey Terpisah
                         </button>
                         <button
                             type="button"
                             onClick={() => openCreateModal('main')}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-xs transition hover:bg-primary/90"
+                            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-110"
                         >
                             <Plus className="size-4" />
                             Buat Penawaran Baru
@@ -1043,50 +1041,50 @@ export default function PlanningDocumentsIndex({
 
                 {/* 4 KPI Cards */}
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="rounded-xl border bg-card p-4 shadow-2xs">
-                        <p className="text-xs font-medium text-muted-foreground">
+                    <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                        <p className="text-[12px] font-medium text-slate-500">
                             Total Nilai Kontrak (Deal)
                         </p>
-                        <p className="mt-1 text-xl font-bold tabular-nums text-foreground">
+                        <p className="mt-1.5 text-[22px] font-semibold tracking-tight tabular-nums text-[#151A1C]">
                             {formatRp(metrics.total_contract)}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-[11px] text-slate-400">
                             Hanya {metrics.deal_count} kontrak berstatus Deal / Lunas
                         </p>
                     </div>
-                    <div className="rounded-xl border bg-card p-4 shadow-2xs">
-                        <p className="text-xs font-medium text-muted-foreground">Dana Masuk (Terbayar)</p>
-                        <p className="mt-1 text-xl font-bold tabular-nums text-emerald-700">
+                    <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                        <p className="text-[12px] font-medium text-slate-500">Dana Masuk (Terbayar)</p>
+                        <p className="mt-1.5 text-[22px] font-semibold tracking-tight tabular-nums text-emerald-700">
                             {formatRp(metrics.total_paid)}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-[11px] text-slate-400">
                             Total DP, Termin &amp; Survey lunas
                         </p>
                     </div>
-                    <div className="rounded-xl border bg-card p-4 shadow-2xs">
-                        <p className="text-xs font-medium text-muted-foreground">Sisa Tagihan (Piutang)</p>
-                        <p className="mt-1 text-xl font-bold tabular-nums text-amber-700">
+                    <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                        <p className="text-[12px] font-medium text-slate-500">Sisa Tagihan (Piutang)</p>
+                        <p className="mt-1.5 text-[22px] font-semibold tracking-tight tabular-nums text-amber-700">
                             {formatRp(metrics.total_remaining)}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-[11px] text-slate-400">
                             Piutang dari kontrak yang sudah deal
                         </p>
                     </div>
-                    <div className="rounded-xl border bg-card p-4 shadow-2xs">
-                        <p className="text-xs font-medium text-muted-foreground">
+                    <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                        <p className="text-[12px] font-medium text-slate-500">
                             Tahap Penawaran (Belum Deal)
                         </p>
-                        <p className="mt-1 text-xl font-bold tabular-nums text-foreground">
+                        <p className="mt-1.5 text-[22px] font-semibold tracking-tight tabular-nums text-[#46797B]">
                             {metrics.follow_up_count} Klien
                         </p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-[11px] text-slate-400">
                             Potensi {formatRp(metrics.follow_up_potential)} · tidak masuk kontrak
                         </p>
                     </div>
                 </div>
 
                 {/* Search & Filter */}
-                <div className="flex flex-col gap-3 rounded-xl border bg-card p-3.5 lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex flex-col gap-3 rounded-[20px] border border-slate-200/70 bg-white p-3.5 shadow-sm lg:flex-row lg:items-center lg:justify-between">
                     <form
                         onSubmit={(e) => {
                             e.preventDefault();
@@ -1094,13 +1092,13 @@ export default function PlanningDocumentsIndex({
                         }}
                         className="relative flex-1 lg:max-w-sm"
                     >
-                        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                        <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400" />
                         <input
                             type="text"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             placeholder="Cari nama klien, proyek, atau WhatsApp..."
-                            className="h-9 w-full rounded-lg border bg-background pr-8 pl-9 text-xs outline-none focus:border-primary"
+                            className="h-9 w-full rounded-full border border-slate-200/80 bg-[#F8FAFB] pr-8 pl-9 text-xs text-[#151A1C] outline-none transition focus:border-[#46797B] focus:bg-white"
                         />
                     </form>
 
@@ -1111,7 +1109,7 @@ export default function PlanningDocumentsIndex({
                                 setKindFilter(e.target.value);
                                 applyFilters({ kind: e.target.value });
                             }}
-                            className="h-8 rounded-lg border bg-background px-2.5 text-xs font-medium outline-none"
+                            className="h-8 rounded-full border border-slate-200/80 bg-[#F6F8F9] px-3 text-xs font-medium text-[#151A1C] outline-none focus:border-[#46797B]"
                         >
                             <option value="all">Semua Jenis</option>
                             <option value="main">Penawaran Utama</option>
@@ -1119,7 +1117,7 @@ export default function PlanningDocumentsIndex({
                             <option value="survey_only">Invoice Survey Terpisah</option>
                         </select>
 
-                        <div className="flex flex-wrap gap-1">
+                        <div className="inline-flex flex-wrap gap-1 rounded-full border border-slate-200/80 bg-[#F6F8F9] p-0.5">
                             {[
                                 { id: 'all', label: 'Semua' },
                                 { id: 'follow_up', label: 'Penawaran (Belum Deal)' },
@@ -1135,10 +1133,10 @@ export default function PlanningDocumentsIndex({
                                         applyFilters({ status: st.id });
                                     }}
                                     className={cn(
-                                        'rounded-lg px-2.5 py-1 text-xs font-medium transition',
+                                        'rounded-full px-3 py-1 text-xs font-medium transition',
                                         statusFilter === st.id
-                                            ? 'bg-primary text-primary-foreground'
-                                            : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground',
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-slate-500 hover:text-[#151A1C]',
                                     )}
                                 >
                                     {st.label}

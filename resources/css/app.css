@@ -4,72 +4,72 @@
 
 :root {
   color-scheme: light;
-  --radius: 0.625rem;
+  --radius: 0.75rem;
 
-  /* Hex / direct CSS variables */
-  --background: #f8f9fa;
-  --foreground: #1d1e1f;
+  /* Hex / direct CSS variables — RIM Studio Architectural Petrol-Teal */
+  --background: #eef1f3;
+  --foreground: #151a1c;
   --card: #ffffff;
-  --card-foreground: #1d1e1f;
+  --card-foreground: #151a1c;
   --popover: #ffffff;
-  --popover-foreground: #1d1e1f;
+  --popover-foreground: #151a1c;
   --primary: #46797b;
   --primary-foreground: #f8fbfb;
-  --secondary: #edf1f1;
-  --secondary-foreground: #252728;
-  --muted: #eef2f2;
-  --muted-foreground: #5e6468;
-  --accent: #e1f2f2;
-  --accent-foreground: #225052;
+  --secondary: #eef3f3;
+  --secondary-foreground: #1f2b2e;
+  --muted: #f4f7f7;
+  --muted-foreground: #64748b;
+  --accent: #eaf2f3;
+  --accent-foreground: #24494b;
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
-  --success: #389560;
+  --success: #2f855a;
   --success-foreground: #f3fbf5;
-  --warning: #e49e22;
+  --warning: #d98a1c;
   --warning-foreground: #ffffff;
-  --border: #e0e4e4;
-  --input: #dde0e1;
+  --border: #e2e8ea;
+  --input: #dbe3e5;
   --ring: #46797b;
-  --sidebar: #f4f6f7;
-  --sidebar-foreground: #252728;
+  --sidebar: #131c20;
+  --sidebar-foreground: #e6eff0;
   --sidebar-primary: #46797b;
   --sidebar-primary-foreground: #f8fbfb;
-  --sidebar-accent: #e4ebec;
-  --sidebar-accent-foreground: #1d1e1f;
-  --sidebar-border: #dee2e3;
+  --sidebar-accent: #1e3b42;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1e3238;
   --sidebar-ring: #46797b;
 
   /* RGB triplets for Tailwind opacity modifiers (e.g. bg-success/15, bg-primary/90) */
-  --background-rgb: 248 249 250;
-  --foreground-rgb: 29 30 31;
+  --background-rgb: 238 241 243;
+  --foreground-rgb: 21 26 28;
   --card-rgb: 255 255 255;
-  --card-foreground-rgb: 29 30 31;
+  --card-foreground-rgb: 21 26 28;
   --popover-rgb: 255 255 255;
-  --popover-foreground-rgb: 29 30 31;
+  --popover-foreground-rgb: 21 26 28;
   --primary-rgb: 70 121 123;
   --primary-foreground-rgb: 248 251 251;
-  --secondary-rgb: 237 241 241;
-  --secondary-foreground-rgb: 37 39 40;
-  --muted-rgb: 238 242 242;
-  --muted-foreground-rgb: 94 100 104;
-  --accent-rgb: 225 242 242;
-  --accent-foreground-rgb: 34 80 82;
+  --secondary-rgb: 238 243 243;
+  --secondary-foreground-rgb: 31 43 46;
+  --muted-rgb: 244 247 247;
+  --muted-foreground-rgb: 100 116 139;
+  --accent-rgb: 234 242 243;
+  --accent-foreground-rgb: 36 73 75;
   --destructive-rgb: 220 38 38;
   --destructive-foreground-rgb: 255 255 255;
-  --success-rgb: 56 149 96;
+  --success-rgb: 47 133 90;
   --success-foreground-rgb: 243 251 245;
-  --warning-rgb: 228 158 34;
+  --warning-rgb: 217 138 28;
   --warning-foreground-rgb: 255 255 255;
-  --border-rgb: 224 228 228;
-  --input-rgb: 221 224 225;
+  --border-rgb: 226 232 234;
+  --input-rgb: 219 227 229;
   --ring-rgb: 70 121 123;
-  --sidebar-rgb: 244 246 247;
-  --sidebar-foreground-rgb: 37 39 40;
+  --sidebar-rgb: 19 28 32;
+  --sidebar-foreground-rgb: 230 239 240;
   --sidebar-primary-rgb: 70 121 123;
   --sidebar-primary-foreground-rgb: 248 251 251;
-  --sidebar-accent-rgb: 228 235 236;
-  --sidebar-accent-foreground-rgb: 29 30 31;
-  --sidebar-border-rgb: 222 226 227;
+  --sidebar-accent-rgb: 30 59 66;
+  --sidebar-accent-foreground-rgb: 255 255 255;
+  --sidebar-border-rgb: 30 50 56;
   --sidebar-ring-rgb: 70 121 123;
 }
 
@@ -82,5 +82,11 @@
 
   body {
     @apply bg-background text-foreground font-sans antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Harmonize default Lucide icons across all pages to the thin architectural stroke style */
+  svg.lucide[stroke-width="2"] {
+    stroke-width: 1.65;
   }
 }

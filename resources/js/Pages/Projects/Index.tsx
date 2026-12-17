@@ -353,34 +353,36 @@ export default function ProjectIndex({
         <AppShell initialRole={initialRole} initialActive={isFieldSection ? 'field-projects' : 'projects'}>
             <Head title={isFieldSection ? 'Proyek Lapangan' : 'Proyek Perencanaan'} />
 
-            <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
-                {/* Page Heading */}
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
+                {/* Editorial Page Heading */}
+                <div className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between">
                     <div className="flex flex-col gap-1">
-                        <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                        <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
                             {isFieldSection
                                 ? 'Manajemen Konstruksi & Proyek Fisik Lapangan'
-                                : 'Manajemen Portofolio & Tahapan Perencanaan Desain'}
+                                : 'Portofolio & Tahapan Perencanaan Desain'}
                         </p>
-                        <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
-                            {isFieldSection
-                                ? isAdmin
-                                    ? 'Proyek Lapangan (Pembangunan)'
-                                    : 'Proyek Lapangan Saya'
-                                : isAdmin
-                                ? 'Proyek Perencanaan Studio'
-                                : 'Proyek Perencanaan Saya'}{' '}
-                            <span className="text-muted-foreground font-normal">
-                                ({projects.length} proyek)
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <h1 className="text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
+                                {isFieldSection
+                                    ? isAdmin
+                                        ? 'Proyek Lapangan (Pembangunan)'
+                                        : 'Proyek Lapangan Saya'
+                                    : isAdmin
+                                    ? 'Proyek Perencanaan Studio'
+                                    : 'Proyek Perencanaan Saya'}
+                            </h1>
+                            <span className="inline-flex items-center rounded-full border border-slate-200/80 bg-white px-3 py-1 text-[12px] font-medium text-slate-600 shadow-sm">
+                                {projects.length} proyek
                             </span>
-                        </h1>
+                        </div>
                     </div>
 
                     {isAdmin && (
                         <button
                             type="button"
                             onClick={() => setIsCreateModalOpen(true)}
-                            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors outline-none hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/30"
+                            className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-110 outline-none focus-visible:ring-3 focus-visible:ring-[#46797B]/30"
                         >
                             <Plus className="size-4" aria-hidden="true" />
                             Buat Proyek Baru
@@ -390,14 +392,14 @@ export default function ProjectIndex({
 
                 {/* Flash Messages */}
                 {flash?.success && (
-                    <div className="flex items-center gap-2.5 rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">
-                        <CheckCircle2 className="size-4 shrink-0" />
+                    <div className="flex items-center gap-2.5 rounded-[18px] border border-emerald-200/80 bg-emerald-50/90 px-4 py-3 text-xs font-medium text-emerald-800 shadow-sm">
+                        <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
                         <span>{flash.success}</span>
                     </div>
                 )}
                 {flash?.error && (
-                    <div className="flex items-center gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                        <AlertTriangle className="size-4 shrink-0" />
+                    <div className="flex items-center gap-2.5 rounded-[18px] border border-rose-200/80 bg-rose-50/90 px-4 py-3 text-xs font-medium text-rose-700 shadow-sm">
+                        <AlertTriangle className="size-4 shrink-0 text-rose-600" />
                         <span>{flash.error}</span>
                     </div>
                 )}
@@ -405,44 +407,46 @@ export default function ProjectIndex({
                 {/* 3 Metric Cards (Full-Width Horizontal Row) */}
                 <section
                     aria-label="Statistik proyek"
-                    className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+                    className="grid grid-cols-1 gap-3.5 sm:grid-cols-3"
                 >
                     {metricCards.map((m) => {
                         const Icon = m.icon;
                         return (
                             <div
                                 key={m.label}
-                                className="flex flex-col gap-2.5 rounded-xl border bg-card p-4"
+                                className="flex flex-col gap-2.5 rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5"
                             >
                                 <div className="flex items-center justify-between gap-2">
-                                    <p className="text-xs font-medium text-muted-foreground">
+                                    <p className="text-[12px] font-medium text-slate-500">
                                         {m.label}
                                     </p>
-                                    <Icon
-                                        className="size-4 text-muted-foreground"
-                                        aria-hidden="true"
-                                    />
+                                    <span className="flex size-8 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                        <Icon
+                                            className="size-4"
+                                            aria-hidden="true"
+                                        />
+                                    </span>
                                 </div>
-                                <p className="flex items-baseline gap-1">
-                                    <span className="text-2xl font-semibold tracking-tight tabular-nums md:text-3xl">
+                                <p className="flex items-baseline gap-1.5">
+                                    <span className="text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
                                         {m.value}
                                     </span>
                                     {m.suffix && (
-                                        <span className="text-sm text-muted-foreground">
+                                        <span className="text-xs text-slate-400">
                                             {m.suffix}
                                         </span>
                                     )}
                                 </p>
                                 <div
-                                    className="h-1 overflow-hidden rounded-full bg-muted"
+                                    className="h-1.5 overflow-hidden rounded-full bg-[#EAF2F3]"
                                     aria-hidden="true"
                                 >
                                     <div
-                                        className="h-full rounded-full bg-foreground/80"
+                                        className="h-full rounded-full bg-gradient-to-r from-[#1E3B42] to-[#46797B]"
                                         style={{ width: `${Math.min(100, m.ratio * 100)}%` }}
                                     />
                                 </div>
-                                <p className="text-[11px] text-muted-foreground">{m.hint}</p>
+                                <p className="text-[11px] text-slate-400">{m.hint}</p>
                             </div>
                         );
                     })}
@@ -452,18 +456,18 @@ export default function ProjectIndex({
                 <ProjectsTimelineCalendar projects={timelineProjects} />
 
                 {/* Filter & Search Bar */}
-                <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+                <div className="flex flex-col gap-3 rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         {/* Tab Switcher: Proyek Aktif · Review Akhir Klien · Selesai · Tahap Survey */}
-                        <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border bg-muted/40 p-1">
+                        <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-slate-200/80 bg-[#F6F8F9] p-1">
                             <button
                                 type="button"
                                 onClick={() => handleTabChange('active')}
                                 className={cn(
-                                    'rounded-md px-3 py-1.5 text-xs font-medium transition',
+                                    'rounded-full px-3.5 py-1.5 text-xs font-semibold transition',
                                     activeTab === 'active'
-                                        ? 'bg-background text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                        ? 'bg-[#162328] text-white shadow-sm'
+                                        : 'text-slate-500 hover:text-[#151A1C]'
                                 )}
                             >
                                 Proyek Aktif
@@ -472,10 +476,10 @@ export default function ProjectIndex({
                                 type="button"
                                 onClick={() => handleTabChange('final_review')}
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition',
+                                    'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition',
                                     activeTab === 'final_review'
-                                        ? 'bg-background text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                        ? 'bg-[#162328] text-white shadow-sm'
+                                        : 'text-slate-500 hover:text-[#151A1C]'
                                 )}
                             >
                                 <span>Review Akhir Klien</span>
@@ -484,8 +488,8 @@ export default function ProjectIndex({
                                         className={cn(
                                             'rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none',
                                             activeTab === 'final_review'
-                                                ? 'bg-violet-100 text-violet-800'
-                                                : 'bg-muted text-muted-foreground'
+                                                ? 'bg-white/20 text-white'
+                                                : 'bg-violet-100 text-violet-700'
                                         )}
                                     >
                                         {metrics.final_review_projects}
@@ -496,10 +500,10 @@ export default function ProjectIndex({
                                 type="button"
                                 onClick={() => handleTabChange('done')}
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition',
+                                    'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition',
                                     activeTab === 'done'
-                                        ? 'bg-background text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                        ? 'bg-[#162328] text-white shadow-sm'
+                                        : 'text-slate-500 hover:text-[#151A1C]'
                                 )}
                             >
                                 <span>Selesai</span>
@@ -508,8 +512,8 @@ export default function ProjectIndex({
                                         className={cn(
                                             'rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none',
                                             activeTab === 'done'
-                                                ? 'bg-blue-100 text-blue-800'
-                                                : 'bg-muted text-muted-foreground'
+                                                ? 'bg-white/20 text-white'
+                                                : 'bg-[#EAF2F3] text-[#24494B]'
                                         )}
                                     >
                                         {metrics.done_projects}
@@ -520,10 +524,10 @@ export default function ProjectIndex({
                                 type="button"
                                 onClick={() => handleTabChange('survey')}
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition',
+                                    'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition',
                                     activeTab === 'survey'
-                                        ? 'bg-background text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                        ? 'bg-[#162328] text-white shadow-sm'
+                                        : 'text-slate-500 hover:text-[#151A1C]'
                                 )}
                             >
                                 <span>Tahap Survey</span>
@@ -532,8 +536,8 @@ export default function ProjectIndex({
                                         className={cn(
                                             'rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none',
                                             activeTab === 'survey'
-                                                ? 'bg-amber-100 text-amber-800'
-                                                : 'bg-muted text-muted-foreground'
+                                                ? 'bg-white/20 text-white'
+                                                : 'bg-amber-100 text-amber-700'
                                         )}
                                     >
                                         {metrics.survey_projects}
@@ -545,13 +549,13 @@ export default function ProjectIndex({
                         {/* Search Input & Status Dropdown */}
                         <div className="flex flex-1 items-center gap-2 sm:max-w-md sm:justify-end">
                             <form onSubmit={handleSearchSubmit} className="relative flex-1">
-                                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                                <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
                                 <input
                                     type="text"
                                     value={search}
                                     onChange={(e) => setSearch(e.target.value)}
                                     placeholder="Cari nama proyek, klien, atau lokasi..."
-                                    className="h-9 w-full rounded-lg border bg-background pl-9 pr-8 text-xs placeholder:text-muted-foreground focus:border-foreground focus:outline-none focus:ring-1 focus:ring-foreground"
+                                    className="h-9 w-full rounded-full border border-slate-200/80 bg-[#F8FAFB] pl-9 pr-8 text-xs text-[#151A1C] placeholder:text-slate-400 focus:border-[#46797B] focus:bg-white focus:outline-none"
                                 />
                                 {search && (
                                     <button
@@ -560,7 +564,7 @@ export default function ProjectIndex({
                                             setSearch('');
                                             applyFilters({ search: '' });
                                         }}
-                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#151A1C]"
                                     >
                                         <X className="size-3.5" />
                                     </button>
@@ -571,7 +575,7 @@ export default function ProjectIndex({
                                 <select
                                     value={selectedStatus}
                                     onChange={(e) => handleStatusChange(e.target.value)}
-                                    className="h-9 rounded-lg border bg-background px-3 text-xs font-medium text-foreground focus:border-foreground focus:outline-none focus:ring-1 focus:ring-foreground"
+                                    className="h-9 rounded-full border border-slate-200/80 bg-[#F6F8F9] px-3.5 text-xs font-medium text-[#151A1C] focus:border-[#46797B] focus:outline-none"
                                 >
                                     <option value="all">Semua Status</option>
                                     <option value="ongoing">Sedang Berjalan</option>
@@ -587,7 +591,7 @@ export default function ProjectIndex({
                     <div
                         role="tablist"
                         aria-label="Filter kategori proyek"
-                        className="flex items-center gap-1 overflow-x-auto pt-1"
+                        className="flex items-center gap-1.5 overflow-x-auto pt-1"
                     >
                         <button
                             type="button"
@@ -595,10 +599,10 @@ export default function ProjectIndex({
                             aria-selected={selectedCategory === 'all'}
                             onClick={() => handleCategoryClick('all')}
                             className={cn(
-                                'shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                                'shrink-0 rounded-full border px-3.5 py-1 text-xs font-medium transition-colors outline-none',
                                 selectedCategory === 'all'
-                                    ? 'border-foreground bg-foreground text-background'
-                                    : 'bg-card text-muted-foreground hover:text-foreground'
+                                    ? 'border-[#162328] bg-[#162328] text-white shadow-sm'
+                                    : 'border-slate-200/80 bg-[#F6F8F9] text-slate-600 hover:bg-[#EAF2F3] hover:text-[#24494B]'
                             )}
                         >
                             Semua
@@ -611,10 +615,10 @@ export default function ProjectIndex({
                                 aria-selected={selectedCategory === cat}
                                 onClick={() => handleCategoryClick(cat)}
                                 className={cn(
-                                    'shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                                    'shrink-0 rounded-full border px-3.5 py-1 text-xs font-medium transition-colors outline-none',
                                     selectedCategory === cat
-                                        ? 'border-foreground bg-foreground text-background'
-                                        : 'bg-card text-muted-foreground hover:text-foreground'
+                                        ? 'border-[#162328] bg-[#162328] text-white shadow-sm'
+                                        : 'border-slate-200/80 bg-[#F6F8F9] text-slate-600 hover:bg-[#EAF2F3] hover:text-[#24494B]'
                                 )}
                             >
                                 {cat}

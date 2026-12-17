@@ -5,6 +5,7 @@ import { Construction } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle } from '@/Components/ui/sheet';
 import { FlashToast } from '@/Components/ui/flash-toast';
 import { adminNav, isAdminRole, karyawanNav, type Role } from '@/lib/studio-data';
+import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 import { AttendanceProvider } from './attendance-context';
 import { DashboardOverview } from './dashboard-overview';
@@ -38,6 +39,7 @@ export function AppShell({
         : initialRole;
     const [active, setActive] = useState(initialActive);
     const [mobileOpen, setMobileOpen] = useState(false);
+    const [collapsed, setCollapsed] = useState(false);
 
     const handleNavigate = (id: string) => {
         setMobileOpen(false);
@@ -104,25 +106,45 @@ export function AppShell({
         setActive(id);
     };
 
-    const sidebarProps = { role, active, onNavigate: handleNavigate };
+    const sidebarProps = {
+        role,
+        active,
+        onNavigate: handleNavigate,
+    };
 
     return (
         <AttendanceProvider>
-            <div className="flex min-h-dvh">
-                <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r bg-sidebar lg:block">
-                    <SidebarContent {...sidebarProps} />
+            <div className="flex min-h-dvh w-full bg-[#EEF1F3] text-[#151A1C]">
+                <aside
+                    className={cn(
+                        'sticky top-0 hidden h-dvh shrink-0 overflow-y-auto rounded-r-[24px] bg-gradient-to-b from-[#131C20] via-[#17282E] to-[#1E3B42] shadow-[4px_0_28px_-8px_rgba(19,28,32,0.28)] transition-all duration-200 lg:block',
+                        collapsed ? 'w-[74px]' : 'w-[248px]',
+                    )}
+                >
+                    <SidebarContent
+                        {...sidebarProps}
+                        collapsed={collapsed}
+                        onToggleCollapse={() => setCollapsed((prev) => !prev)}
+                    />
                 </aside>
 
                 <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-                    <SheetContent side="left" className="w-72 gap-0 bg-sidebar p-0" showCloseButton={false}>
+                    <SheetContent
+                        side="left"
+                        className="w-[264px] gap-0 border-r-0 bg-gradient-to-b from-[#131C20] via-[#17282E] to-[#1E3B42] p-0"
+                        showCloseButton={false}
+                    >
                         <SheetTitle className="sr-only">Navigasi</SheetTitle>
-                        <SidebarContent {...sidebarProps} />
+                        <SidebarContent
+                            {...sidebarProps}
+                            onCloseMobile={() => setMobileOpen(false)}
+                        />
                     </SheetContent>
                 </Sheet>
 
                 <div className="flex min-w-0 flex-1 flex-col">
                     <TopHeader onOpenMenu={() => setMobileOpen(true)} />
-                    <main className="flex-1 px-4 py-6 md:px-6 lg:px-8 lg:py-8">
+                    <main className="flex-1 px-4 py-6 md:px-6 lg:px-8 lg:py-7">
                         {active === initialActive && children ? (
                             children
                         ) : active === 'dashboard' ? (
@@ -143,9 +165,9 @@ export function AppShell({
 
 function SectionPlaceholder({ title, onBack }: { title: string; onBack: () => void }) {
     return (
-        <div className="mx-auto flex max-w-lg flex-col items-center gap-3 rounded-xl border border-dashed bg-card px-6 py-16 text-center">
-            <span className="flex size-10 items-center justify-center rounded-lg bg-accent text-accent-foreground">
-                <Construction className="size-5" aria-hidden="true" />
+        <div className="mx-auto flex max-w-lg flex-col items-center gap-3 rounded-2xl border border-dashed bg-card px-6 py-16 text-center">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-accent-foreground">
+                <Construction className="h-5 w-5" aria-hidden="true" />
             </span>
             <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
             <p className="text-sm text-muted-foreground">
@@ -154,7 +176,7 @@ function SectionPlaceholder({ title, onBack }: { title: string; onBack: () => vo
             <button
                 type="button"
                 onClick={onBack}
-                className="mt-2 rounded-lg bg-foreground px-3 py-1.5 text-sm font-medium text-background outline-none hover:bg-foreground/90 focus-visible:ring-3 focus-visible:ring-ring/30"
+                className="mt-2 rounded-full bg-[#161E22] px-4 py-2 text-sm font-medium text-white outline-none hover:bg-[#1F2D33]"
             >
                 Kembali ke Ringkasan
             </button>

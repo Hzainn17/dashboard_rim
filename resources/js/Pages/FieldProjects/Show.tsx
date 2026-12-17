@@ -203,12 +203,12 @@ export default function FieldProjectsShow({
         <AppShell initialActive="field-projects">
             <Head title={`${project.name} · Proyek Lapangan`} />
 
-            <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+            <div className="mx-auto max-w-[1400px] space-y-5">
                 {/* Top Navigation & Actions */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <Link
                         href={route('projects.field')}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground transition hover:text-foreground sm:text-sm"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-[#151A1C]"
                     >
                         <ArrowLeft className="size-4" />
                         Kembali ke Proyek Lapangan
@@ -217,7 +217,7 @@ export default function FieldProjectsShow({
                     <div className="flex flex-wrap items-center gap-2">
                         <Link
                             href={route('attendance.index')}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-amber-700"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-110"
                         >
                             <Navigation className="size-3.5" />
                             Absen Site Visit
@@ -228,7 +228,7 @@ export default function FieldProjectsShow({
                                 <button
                                     type="button"
                                     onClick={() => setShowEditModal(true)}
-                                    className="inline-flex items-center gap-1.5 rounded-xl border bg-card px-3 py-1.5 text-xs font-semibold text-foreground shadow-2xs transition hover:bg-muted"
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-4 text-xs font-semibold text-[#151A1C] shadow-sm transition hover:bg-[#EAF2F3] hover:text-[#24494B]"
                                 >
                                     <Edit3 className="size-3.5" />
                                     Edit Proyek
@@ -236,7 +236,7 @@ export default function FieldProjectsShow({
                                 <button
                                     type="button"
                                     onClick={handleDelete}
-                                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-rose-200/80 bg-rose-50 px-4 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
                                 >
                                     <Trash2 className="size-3.5" />
                                     Hapus
@@ -247,7 +247,7 @@ export default function FieldProjectsShow({
                 </div>
 
                 {/* Project Header Card */}
-                <div className="rounded-2xl border bg-card p-5 shadow-2xs sm:p-6">
+                <div className="rounded-[22px] border border-slate-200/70 bg-white p-5 shadow-sm sm:p-6">
                     <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
                             <HardHat className="size-3" />

@@ -165,4 +165,43 @@ class EmployeeManagementTest extends TestCase
         $this->assertGuest();
         $response->assertSessionHasErrors('email');
     }
+
+    public function test_super_admin_can_assign_and_reset_employee_portrait_while_non_super_admin_is_forbidden(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $regularAdmin = User::factory()->admin()->create();
+        $target = User::factory()->create(['name' => 'Karyawan Baru']);
+
+        // Non-super-admin cannot assign portrait
+        $this->actingAs($regularAdmin)
+            ->post(route('employees.portrait.update', $target), [
+                'preset_url' => '/images/team/alief-cutout.png',
+            ])
+            ->assertForbidden();
+
+        // Invalid path traversal / arbitrary URL rejected
+        $this->actingAs($superAdmin)
+            ->post(route('employees.portrait.update', $target), [
+                'preset_url' => '/../../etc/passwd',
+            ])
+            ->assertSessionHas('error');
+
+        $this->assertNull($target->fresh()->portrait_url);
+
+        // Super Admin assigns valid preset cutout from public/images/team/
+        $this->actingAs($superAdmin)
+            ->post(route('employees.portrait.update', $target), [
+                'preset_url' => '/images/team/alief-cutout.png',
+            ])
+            ->assertRedirect(route('employees.index'));
+
+        $this->assertSame('/images/team/alief-cutout.png', $target->fresh()->portrait_url);
+
+        // Super Admin resets portrait
+        $this->actingAs($superAdmin)
+            ->delete(route('employees.portrait.delete', $target))
+            ->assertRedirect(route('employees.index'));
+
+        $this->assertNull($target->fresh()->portrait_url);
+    }
 }

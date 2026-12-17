@@ -78,13 +78,13 @@ export function TopHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
     }, []);
 
     return (
-        <header className="sticky top-0 z-40 flex h-16 items-center gap-3 border-b bg-background/85 px-4 backdrop-blur-md md:px-6">
+        <header className="sticky top-0 z-40 flex h-16 items-center gap-3 border-b border-slate-200/70 bg-[#EEF1F3]/90 px-4 backdrop-blur-md md:px-6 lg:px-8">
             <button
                 type="button"
                 onClick={onOpenMenu}
-                className="-ml-1 rounded-md p-2 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 lg:hidden"
+                className="-ml-1 flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-sm outline-none hover:bg-slate-50 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-[#46797B]/30 lg:hidden"
             >
-                <Menu className="size-5" aria-hidden="true" />
+                <Menu className="h-4 w-4" aria-hidden="true" />
                 <span className="sr-only">Buka menu navigasi</span>
             </button>
 
@@ -92,61 +92,55 @@ export function TopHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
                 <label htmlFor="global-search" className="sr-only">
                     Cari proyek, karyawan, atau dokumen
                 </label>
-                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                <Search strokeWidth={1.65} className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
                 <input
                     ref={inputRef}
                     id="global-search"
                     type="search"
                     placeholder="Cari proyek, karyawan, dokumen…"
-                    className="h-9 w-full rounded-lg border bg-card pr-16 pl-9 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
+                    className="h-10 w-full rounded-full border border-slate-200/80 bg-white py-2 pr-16 pl-10 text-xs text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-[#46797B] focus:ring-2 focus:ring-[#46797B]/20"
                 />
-                <span className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 items-center gap-0.5 sm:flex">
+                <span className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 items-center gap-0.5 sm:flex">
                     <Kbd>{isMac ? '⌘' : 'Ctrl'}</Kbd>
                     <Kbd>K</Kbd>
                 </span>
             </div>
 
             <div className="ml-auto flex items-center gap-2">
-                <div
-                    className="hidden items-center gap-2 rounded-lg border bg-card px-2.5 py-1.5 md:flex"
-                    aria-label="Jam server"
-                >
-                    <span className="relative flex size-1.5">
-                        <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" />
-                        <span className="relative inline-flex size-1.5 rounded-full bg-success" />
-                    </span>
-                    <span className="text-[11px] font-medium text-muted-foreground">WIB</span>
-                    <time className="font-mono text-xs font-medium tabular-nums" suppressHydrationWarning>
-                        {now ? formatClock(now) : '--:--:--'}
-                    </time>
-                </div>
-
+                {/* Highlighted Quick Attendance Button — paired cleanly right beside the WIB timer */}
                 {isFreelancer ? (
-                    <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-xs font-semibold text-indigo-800">
+                    <span className="hidden h-10 shrink-0 items-center gap-1.5 rounded-full border border-[#46797B]/25 bg-[#EAF2F3] px-3.5 text-xs font-semibold text-[#2E5557] sm:inline-flex">
                         Freelance · Proyek
                     </span>
                 ) : (
                     <button
                         type="button"
                         onClick={() => router.visit(route('attendance.index'))}
-                        disabled={isWorking || hasCheckedOut}
                         className={cn(
-                            'inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/30',
-                            isWorking || hasCheckedOut
-                                ? 'border bg-card text-success'
-                                : 'bg-primary text-primary-foreground hover:bg-primary/90',
+                            'inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-4 text-xs font-semibold transition-all outline-none focus-visible:ring-2 focus-visible:ring-[#46797B]/40',
+                            hasCheckedOut
+                                ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                : isWorking
+                                ? 'border border-[#46797B]/30 bg-[#EAF2F3] text-[#24494B] hover:bg-[#DCEAEB]'
+                                : 'bg-gradient-to-r from-[#162328] to-[#46797B] text-white shadow-md shadow-[#162328]/20 ring-2 ring-[#46797B]/25 hover:opacity-95',
                         )}
                     >
+                        {!isWorking && !hasCheckedOut && (
+                            <span className="relative flex h-2 w-2">
+                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#9CD5D7] opacity-80" />
+                                <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
+                            </span>
+                        )}
                         {isWorking || hasCheckedOut ? (
-                            <CheckCircle2 className="size-4" aria-hidden="true" />
+                            <CheckCircle2 strokeWidth={1.75} className="h-4 w-4 shrink-0" aria-hidden="true" />
                         ) : (
-                            <LogIn className="size-4" aria-hidden="true" />
+                            <LogIn strokeWidth={1.75} className="h-4 w-4 shrink-0" aria-hidden="true" />
                         )}
                         <span className="hidden sm:inline">
                             {hasCheckedOut
                                 ? 'Presensi Selesai'
                                 : isWorking
-                                  ? 'Sudah Check-in'
+                                  ? 'Sedang Bekerja'
                                   : 'Check-in Cepat'}
                         </span>
                         <span className="sm:hidden">
@@ -159,12 +153,26 @@ export function TopHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
                     </button>
                 )}
 
+                <div
+                    className="hidden h-10 items-center gap-2 rounded-full border border-slate-200/80 bg-white px-3.5 shadow-sm md:flex"
+                    aria-label="Jam server"
+                >
+                    <span className="relative flex h-1.5 w-1.5">
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-60" />
+                        <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-success" />
+                    </span>
+                    <span className="text-[11px] font-medium text-slate-400">WIB</span>
+                    <time className="font-mono text-xs font-medium text-slate-700 tabular-nums" suppressHydrationWarning>
+                        {now ? formatClock(now) : '--:--:--'}
+                    </time>
+                </div>
+
                 <DropdownMenu>
-                    <DropdownMenuTrigger className="relative inline-flex size-9 items-center justify-center rounded-lg border bg-card text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30">
-                        <Bell className="size-4" aria-hidden="true" />
+                    <DropdownMenuTrigger className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-sm outline-none transition hover:bg-slate-50 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-[#46797B]/30">
+                        <Bell strokeWidth={1.65} className="h-4 w-4" aria-hidden="true" />
                         <span className="sr-only">Notifikasi, {unread} belum dibaca</span>
                         {unread > 0 && (
-                            <span className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">
+                            <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#46797B] px-1 text-[10px] font-semibold text-white">
                                 {unread}
                             </span>
                         )}

@@ -26,6 +26,7 @@ import {
     groupBriefFields,
     isDesignStyleField,
     isImageUrl,
+    isStudioRefFile,
     mapsEmbedUrl,
     mapsOpenUrl,
 } from '@/Components/client-brief/types';
@@ -198,6 +199,23 @@ export default function ClientBriefForm({
         );
     };
 
+    const toggleStudioRef = (field: BriefField, refImg: BriefFile) => {
+        if (isLocked) return;
+        const current = Array.isArray(answers[field.key]) ? (answers[field.key] as BriefFile[]) : [];
+        const exists = current.some((f) => f.url === refImg.url);
+        if (exists) {
+            setAnswer(
+                field.key,
+                current.filter((f) => f.url !== refImg.url),
+            );
+        } else {
+            setAnswer(field.key, [
+                ...current,
+                { url: refImg.url, name: refImg.name || 'Referensi Studio', source: 'studio_ref' },
+            ]);
+        }
+    };
+
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (isLocked) return;
@@ -211,7 +229,11 @@ export default function ClientBriefForm({
             if (field.type === 'files') {
                 const existing = Array.isArray(val) ? (val as BriefFile[]) : [];
                 existing.forEach((f) => {
-                    formData.append(`existing[${field.key}][]`, f.url);
+                    if (isStudioRefFile(f, field)) {
+                        formData.append(`selected_refs[${field.key}][]`, f.url);
+                    } else {
+                        formData.append(`existing[${field.key}][]`, f.url);
+                    }
                 });
                 (newFiles[field.key] || []).forEach((file) => {
                     formData.append(`files[${field.key}][]`, file);
@@ -465,9 +487,147 @@ export default function ClientBriefForm({
                                                     )}
                                                 </div>
 
-                                                {/* Reference Images Gallery (uploaded by Architect/Owner) */}
+                                                {/* Reference Images Gallery (uploaded by Architect/Owner) — Selectable for `files` fields, Preview for other types */}
                                                 {field.reference_images &&
-                                                    field.reference_images.length > 0 && (
+                                                    field.reference_images.length > 0 &&
+                                                    (field.type === 'files' ? (
+                                                        (() => {
+                                                            const currentFiles = Array.isArray(val)
+                                                                ? (val as BriefFile[])
+                                                                : [];
+                                                            const selectedRefUrls = new Set(
+                                                                currentFiles
+                                                                    .filter((f) => isStudioRefFile(f, field))
+                                                                    .map((f) => f.url),
+                                                            );
+                                                            return (
+                                                                <div className="rounded-2xl border border-[#dce8e8] bg-[#f7fbfb] p-3.5">
+                                                                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                                                                        <p className="text-[11.5px] font-semibold text-[#2f5456]">
+                                                                            Pilih dari Referensi Tim RIM{' '}
+                                                                            <span className="font-normal text-slate-500">
+                                                                                (klik gambar untuk memilih, boleh &gt;1)
+                                                                            </span>
+                                                                        </p>
+                                                                        <span className="rounded-full bg-[#46797b]/12 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#2f5456]">
+                                                                            {selectedRefUrls.size > 0
+                                                                                ? `${selectedRefUrls.size} referensi dipilih`
+                                                                                : 'Opsional'}
+                                                                        </span>
+                                                                    </div>
+                                                                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                                                                        {field.reference_images.map(
+                                                                            (refImg, rIdx) => {
+                                                                                const isPicked = selectedRefUrls.has(
+                                                                                    refImg.url,
+                                                                                );
+                                                                                return (
+                                                                                    <button
+                                                                                        key={`${refImg.url}-${rIdx}`}
+                                                                                        type="button"
+                                                                                        disabled={isLocked}
+                                                                                        onClick={() =>
+                                                                                            toggleStudioRef(
+                                                                                                field,
+                                                                                                refImg,
+                                                                                            )
+                                                                                        }
+                                                                                        className={cn(
+                                                                                            'group relative overflow-hidden rounded-xl border bg-white text-left transition-all',
+                                                                                            isPicked
+                                                                                                ? 'border-[#46797b] ring-2 ring-[#46797b] shadow-sm'
+                                                                                                : 'border-slate-200 hover:border-[#46797b]/60',
+                                                                                        )}
+                                                                                    >
+                                                                                        <div className="relative overflow-hidden bg-slate-100">
+                                                                                            <img
+                                                                                                src={refImg.url}
+                                                                                                alt={
+                                                                                                    refImg.name ||
+                                                                                                    'Referensi'
+                                                                                                }
+                                                                                                loading="lazy"
+                                                                                                className="h-32 w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                                                                            />
+                                                                                            <span
+                                                                                                className={cn(
+                                                                                                    'absolute top-2 right-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold shadow-sm transition',
+                                                                                                    isPicked
+                                                                                                        ? 'bg-[#46797b] text-white'
+                                                                                                        : 'bg-white/90 text-slate-600 ring-1 ring-slate-200',
+                                                                                                )}
+                                                                                            >
+                                                                                                {isPicked ? (
+                                                                                                    <>
+                                                                                                        <Check className="size-3" />
+                                                                                                        Dipilih
+                                                                                                    </>
+                                                                                                ) : (
+                                                                                                    'Pilih'
+                                                                                                )}
+                                                                                            </span>
+                                                                                            <span
+                                                                                                role="button"
+                                                                                                tabIndex={0}
+                                                                                                title="Perbesar gambar referensi"
+                                                                                                onClick={(e) => {
+                                                                                                    e.stopPropagation();
+                                                                                                    openLightbox(
+                                                                                                        field.reference_images!.map(
+                                                                                                            (img) => ({
+                                                                                                                url: img.url,
+                                                                                                                name: img.name,
+                                                                                                                badge: 'Referensi Tim RIM',
+                                                                                                            }),
+                                                                                                        ),
+                                                                                                        rIdx,
+                                                                                                    );
+                                                                                                }}
+                                                                                                onKeyDown={(e) => {
+                                                                                                    if (
+                                                                                                        e.key === 'Enter' ||
+                                                                                                        e.key === ' '
+                                                                                                    ) {
+                                                                                                        e.preventDefault();
+                                                                                                        e.stopPropagation();
+                                                                                                        openLightbox(
+                                                                                                            field.reference_images!.map(
+                                                                                                                (img) => ({
+                                                                                                                    url: img.url,
+                                                                                                                    name: img.name,
+                                                                                                                    badge: 'Referensi Tim RIM',
+                                                                                                                }),
+                                                                                                            ),
+                                                                                                            rIdx,
+                                                                                                        );
+                                                                                                    }
+                                                                                                }}
+                                                                                                className="absolute right-2 bottom-2 inline-flex size-6 items-center justify-center rounded-full bg-black/60 text-white transition hover:bg-black/80"
+                                                                                            >
+                                                                                                <ZoomIn className="size-3.5" />
+                                                                                            </span>
+                                                                                        </div>
+                                                                                        {refImg.name && (
+                                                                                            <p
+                                                                                                className={cn(
+                                                                                                    'truncate px-2.5 py-1.5 text-[11px] font-medium',
+                                                                                                    isPicked
+                                                                                                        ? 'bg-[#46797b]/5 text-[#24494B] font-semibold'
+                                                                                                        : 'text-slate-600',
+                                                                                                )}
+                                                                                            >
+                                                                                                {refImg.name}
+                                                                                            </p>
+                                                                                        )}
+                                                                                    </button>
+                                                                                );
+                                                                            },
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        })()
+                                                    ) : (
                                                         <div className="rounded-2xl border border-[#dce8e8] bg-[#f7fbfb] p-3">
                                                             <p className="mb-2 text-[11px] font-semibold text-[#2f5456]">
                                                                 Referensi Gambar (klik untuk perbesar)
@@ -516,7 +676,7 @@ export default function ClientBriefForm({
                                                                 )}
                                                             </div>
                                                         </div>
-                                                    )}
+                                                    ))}
 
                                                 {/* Text & URL */}
                                                 {(field.type === 'text' ||
@@ -648,7 +808,10 @@ export default function ClientBriefForm({
                                                                 const preview =
                                                                     getDesignStylePreview(
                                                                         opt,
-                                                                        project.building_type,
+                                                                        field.key === 'gaya_interior'
+                                                                            ? 'interior'
+                                                                            : project.building_type,
+                                                                        field.option_images,
                                                                     );
                                                                 return (
                                                                     <button
@@ -676,6 +839,17 @@ export default function ClientBriefForm({
                                                                                     }
                                                                                     alt={`Contoh gaya ${opt}`}
                                                                                     loading="lazy"
+                                                                                    onError={(e) => {
+                                                                                        if (
+                                                                                            preview.fallbackImage &&
+                                                                                            e.currentTarget.src !==
+                                                                                                window.location.origin +
+                                                                                                    preview.fallbackImage
+                                                                                        ) {
+                                                                                            e.currentTarget.src =
+                                                                                                preview.fallbackImage;
+                                                                                        }
+                                                                                    }}
                                                                                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                                                                                 />
                                                                                 <span
@@ -917,9 +1091,15 @@ export default function ClientBriefForm({
                                                 {/* Files */}
                                                 {field.type === 'files' &&
                                                     (() => {
-                                                        const existing = Array.isArray(val)
+                                                        const allFiles = Array.isArray(val)
                                                             ? (val as BriefFile[])
                                                             : [];
+                                                        const existing = allFiles.filter(
+                                                            (f) => !isStudioRefFile(f, field),
+                                                        );
+                                                        const hasStudioRefs =
+                                                            Array.isArray(field.reference_images) &&
+                                                            field.reference_images.length > 0;
                                                         const pending = newFiles[field.key] || [];
 
                                                         return (
@@ -930,10 +1110,14 @@ export default function ClientBriefForm({
                                                                             <ImagePlus className="size-5" />
                                                                         </div>
                                                                         <span className="text-xs font-semibold text-slate-800">
-                                                                            Klik untuk pilih Foto atau Dokumen PDF
+                                                                            {hasStudioRefs
+                                                                                ? 'Atau Upload Referensi Sendiri (Opsional)'
+                                                                                : 'Klik untuk pilih Foto atau Dokumen PDF'}
                                                                         </span>
                                                                         <span className="text-[11px] text-slate-500">
-                                                                            JPG, PNG, WebP, HEIC, atau PDF (maks. 10 MB per file)
+                                                                            {hasStudioRefs
+                                                                                ? 'Anda bisa pilih dari referensi di atas, upload sendiri, atau keduanya (maks. 10 MB/file)'
+                                                                                : 'JPG, PNG, WebP, HEIC, atau PDF (maks. 10 MB per file)'}
                                                                         </span>
                                                                         <input
                                                                             type="file"

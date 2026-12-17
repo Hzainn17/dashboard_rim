@@ -4,6 +4,7 @@ import { router, useForm, usePage } from '@inertiajs/react';
 import {
     Briefcase,
     Building2,
+    Camera,
     CheckCircle2,
     CreditCard,
     GraduationCap,
@@ -13,9 +14,11 @@ import {
     Phone,
     Plus,
     Power,
+    RotateCcw,
     Search,
     ShieldCheck,
     Trash2,
+    Upload,
     UserCheck,
     Users,
     Wallet,
@@ -26,6 +29,12 @@ import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 import { MemberAvatar } from './member-avatar';
 
+export type TeamPortraitOption = {
+    url: string;
+    filename: string;
+    label: string;
+};
+
 export type EmployeeRecord = {
     id: number;
     name: string;
@@ -34,6 +43,8 @@ export type EmployeeRecord = {
     role: 'super_admin' | 'admin' | 'employee';
     is_active: boolean;
     photo_url?: string | null;
+    portrait_url?: string | null;
+    resolved_portrait_url?: string | null;
     employee_code: string;
     position: string;
     department?: string | null;
@@ -110,10 +121,12 @@ export function EmployeeManagement({
     employees,
     stats,
     nextEmployeeCode,
+    teamPortraits = [],
 }: {
     employees: EmployeeRecord[];
     stats: EmployeeStats;
     nextEmployeeCode: string;
+    teamPortraits?: TeamPortraitOption[];
 }) {
     const { auth, flash } = usePage<PageProps>().props;
     const isAdmin = auth?.user?.role === 'super_admin';
@@ -124,6 +137,7 @@ export function EmployeeManagement({
 
     const [modalOpen, setModalOpen] = useState(false);
     const [editingEmployee, setEditingEmployee] = useState<EmployeeRecord | null>(null);
+    const [portraitEmployee, setPortraitEmployee] = useState<EmployeeRecord | null>(null);
     const [deletingEmployee, setDeletingEmployee] = useState<EmployeeRecord | null>(null);
     const [deletingInProgress, setDeletingInProgress] = useState(false);
 
@@ -210,25 +224,27 @@ export function EmployeeManagement({
 
     return (
         <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
-            {/* Page Heading */}
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            {/* Editorial Page Heading */}
+            <div className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between">
                 <div className="flex flex-col gap-1">
-                    <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                        Manajemen Tim & Direktori Studio
+                    <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
+                        Manajemen Tim &amp; Direktori Studio
                     </p>
-                    <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
-                        Data Karyawan{' '}
-                        <span className="text-muted-foreground font-normal">
-                            ({stats.total} personel)
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <h1 className="text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
+                            Data Karyawan
+                        </h1>
+                        <span className="inline-flex items-center rounded-full border border-slate-200/80 bg-white px-3 py-1 text-[12px] font-medium text-slate-600 shadow-sm">
+                            {stats.total} personel
                         </span>
-                    </h1>
+                    </div>
                 </div>
 
                 {isAdmin && (
                     <button
                         type="button"
                         onClick={openCreateModal}
-                        className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors outline-none hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/30"
+                        className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-110 outline-none focus-visible:ring-3 focus-visible:ring-[#46797B]/30"
                     >
                         <Plus className="size-4" aria-hidden="true" />
                         Tambah Karyawan Baru
@@ -238,58 +254,60 @@ export function EmployeeManagement({
 
             {/* Flash Messages */}
             {flash?.success && (
-                <div className="flex items-center gap-2.5 rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">
-                    <CheckCircle2 className="size-4 shrink-0" />
+                <div className="flex items-center gap-2.5 rounded-[18px] border border-emerald-200/80 bg-emerald-50/90 px-4 py-3 text-xs font-medium text-emerald-800 shadow-sm">
+                    <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
                     <span>{flash.success}</span>
                 </div>
             )}
             {flash?.error && (
-                <div className="flex items-center gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                    <X className="size-4 shrink-0" />
+                <div className="flex items-center gap-2.5 rounded-[18px] border border-rose-200/80 bg-rose-50/90 px-4 py-3 text-xs font-medium text-rose-700 shadow-sm">
+                    <X className="size-4 shrink-0 text-rose-600" />
                     <span>{flash.error}</span>
                 </div>
             )}
 
             {/* 4 Quick Metric Cards */}
-            <section aria-label="Statistik karyawan" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <section aria-label="Statistik karyawan" className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
                 {metricCards.map((m) => {
                     const Icon = m.icon;
                     return (
-                        <div key={m.label} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
-                            <div className="flex items-center justify-between gap-2">
-                                <p className="text-xs font-medium text-muted-foreground">{m.label}</p>
-                                <Icon className="size-4 text-muted-foreground" aria-hidden="true" />
+                        <div key={m.label} className="flex flex-col gap-2.5 rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                            <div className="flex items-start justify-between gap-2">
+                                <p className="text-[12px] font-medium text-slate-500">{m.label}</p>
+                                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                    <Icon className="size-4" aria-hidden="true" />
+                                </span>
                             </div>
-                            <p className="flex items-baseline gap-1">
-                                <span className="text-2xl font-semibold tracking-tight tabular-nums md:text-3xl">
+                            <p className="flex items-baseline gap-1.5">
+                                <span className="text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
                                     {m.value}
                                 </span>
-                                {m.suffix && <span className="text-sm text-muted-foreground">{m.suffix}</span>}
+                                {m.suffix && <span className="text-xs text-slate-400">{m.suffix}</span>}
                             </p>
-                            <div className="h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                            <div className="h-1.5 overflow-hidden rounded-full bg-[#EAF2F3]" aria-hidden="true">
                                 <div
-                                    className="h-full rounded-full bg-foreground/80"
+                                    className="h-full rounded-full bg-gradient-to-r from-[#1E3B42] to-[#46797B]"
                                     style={{ width: `${Math.min(100, m.ratio * 100)}%` }}
                                 />
                             </div>
-                            <p className="text-[11px] leading-snug text-muted-foreground">{m.hint}</p>
+                            <p className="text-[11px] leading-snug text-slate-400">{m.hint}</p>
                         </div>
                     );
                 })}
             </section>
 
             {/* Directory Card */}
-            <section aria-labelledby="directory-title" className="flex flex-col rounded-xl border bg-card">
+            <section aria-labelledby="directory-title" className="flex flex-col overflow-hidden rounded-[22px] border border-slate-200/70 bg-white shadow-sm">
                 {/* Filter & Search Header */}
-                <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                     <div className="relative max-w-sm flex-1">
-                        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                        <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400" />
                         <input
                             type="search"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             placeholder="Cari nama, NIK (RIM-xxx), jabatan, email…"
-                            className="h-9 w-full rounded-lg border bg-background pr-3 pl-9 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
+                            className="h-9 w-full rounded-full border border-slate-200/80 bg-[#F8FAFB] pr-4 pl-9 text-xs text-[#151A1C] outline-none placeholder:text-slate-400 focus-visible:border-[#46797B] focus-visible:bg-white"
                         />
                     </div>
 
@@ -299,7 +317,7 @@ export function EmployeeManagement({
                             value={deptFilter}
                             onChange={(e) => setDeptFilter(e.target.value)}
                             aria-label="Filter divisi"
-                            className="h-8 rounded-lg border bg-background px-2.5 text-xs font-medium text-foreground outline-none focus-visible:border-ring"
+                            className="h-8 rounded-full border border-slate-200/80 bg-[#F6F8F9] px-3 text-xs font-medium text-[#151A1C] outline-none focus-visible:border-[#46797B]"
                         >
                             <option value="Semua">Semua Divisi</option>
                             {departmentOptions.map((d) => (
@@ -310,7 +328,7 @@ export function EmployeeManagement({
                         </select>
 
                         {/* Status Pills */}
-                        <div role="tablist" aria-label="Filter status kerja" className="flex flex-wrap gap-1">
+                        <div role="tablist" aria-label="Filter status kerja" className="inline-flex flex-wrap gap-1 rounded-full border border-slate-200/80 bg-[#F6F8F9] p-0.5">
                             {(['Semua', 'tetap', 'kontrak', 'magang', 'freelance'] as const).map((st) => (
                                 <button
                                     key={st}
@@ -319,10 +337,10 @@ export function EmployeeManagement({
                                     aria-selected={statusFilter === st}
                                     onClick={() => setStatusFilter(st)}
                                     className={cn(
-                                        'rounded-full border px-3 py-1 text-xs font-medium capitalize transition-colors outline-none',
+                                        'rounded-full px-3 py-1 text-xs font-medium capitalize transition-colors outline-none',
                                         statusFilter === st
-                                            ? 'border-foreground bg-foreground text-background'
-                                            : 'bg-card text-muted-foreground hover:text-foreground',
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-slate-500 hover:text-[#151A1C]',
                                     )}
                                 >
                                     {st === 'Semua' ? 'Semua' : st}
@@ -336,7 +354,7 @@ export function EmployeeManagement({
                 <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
                         <thead>
-                            <tr className="border-b bg-muted/40 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+                            <tr className="border-b border-slate-100 bg-[#F6F8F9] text-[10.5px] font-semibold tracking-wider text-slate-500 uppercase">
                                 <th className="px-5 py-3">Personel</th>
                                 <th className="px-4 py-3">NIK & Posisi</th>
                                 <th className="px-4 py-3">Status Kerja</th>
@@ -374,8 +392,8 @@ export function EmployeeManagement({
                                                     <MemberAvatar
                                                         id={emp.id}
                                                         name={emp.name}
-                                                        photoUrl={emp.photo_url}
-                                                        className="size-9 shrink-0 text-xs ring-0"
+                                                        photoUrl={emp.photo_url || emp.resolved_portrait_url}
+                                                        className="size-10 shrink-0 text-xs ring-2 ring-[#EAF2F3]"
                                                     />
                                                     <div className="min-w-0">
                                                         <div className="flex items-center gap-1.5">
@@ -501,6 +519,20 @@ export function EmployeeManagement({
                                                     <div className="inline-flex items-center gap-1">
                                                         <button
                                                             type="button"
+                                                            onClick={() => setPortraitEmployee(emp)}
+                                                            title="Atur foto portrait dashboard"
+                                                            className={cn(
+                                                                'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors',
+                                                                emp.resolved_portrait_url
+                                                                    ? 'border-[#46797B]/30 bg-[#EAF2F3] text-[#24494B] hover:bg-[#46797B] hover:text-white'
+                                                                    : 'bg-background text-muted-foreground hover:bg-muted hover:text-foreground',
+                                                            )}
+                                                        >
+                                                            <Camera className="size-3.5" />
+                                                            Portrait
+                                                        </button>
+                                                        <button
+                                                            type="button"
                                                             onClick={() => openEditModal(emp)}
                                                             title="Edit data karyawan"
                                                             className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
@@ -555,6 +587,15 @@ export function EmployeeManagement({
                     employee={editingEmployee}
                     nextEmployeeCode={nextEmployeeCode}
                     onClose={() => setModalOpen(false)}
+                />
+            )}
+
+            {/* Portrait Studio Cutout Manager Modal */}
+            {isAdmin && portraitEmployee && (
+                <EmployeePortraitModal
+                    employee={portraitEmployee}
+                    teamPortraits={teamPortraits}
+                    onClose={() => setPortraitEmployee(null)}
                 />
             )}
 
@@ -982,6 +1023,244 @@ function EmployeeFormModal({
                         </button>
                     </div>
                 </form>
+            </div>
+        </div>
+    );
+}
+
+function EmployeePortraitModal({
+    employee,
+    teamPortraits,
+    onClose,
+}: {
+    employee: EmployeeRecord;
+    teamPortraits: TeamPortraitOption[];
+    onClose: () => void;
+}) {
+    const [selectedPreset, setSelectedPreset] = useState<string>(
+        employee.portrait_url || employee.resolved_portrait_url || '',
+    );
+    const [uploadFile, setUploadFile] = useState<File | null>(null);
+    const [uploadPreview, setUploadPreview] = useState<string | null>(null);
+    const [saving, setSaving] = useState(false);
+
+    const activePreviewUrl = uploadPreview || selectedPreset || null;
+
+    const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (uploadPreview) {
+            URL.revokeObjectURL(uploadPreview);
+        }
+        setUploadFile(file);
+        setUploadPreview(URL.createObjectURL(file));
+        setSelectedPreset('');
+    };
+
+    const handleSave = () => {
+        if (!uploadFile && !selectedPreset) return;
+        setSaving(true);
+
+        const payload = uploadFile
+            ? { portrait: uploadFile }
+            : { preset_url: selectedPreset };
+
+        router.post(route('employees.portrait.update', employee.id), payload, {
+            forceFormData: Boolean(uploadFile),
+            preserveScroll: true,
+            onSuccess: () => onClose(),
+            onFinish: () => setSaving(false),
+        });
+    };
+
+    const handleReset = () => {
+        setSaving(true);
+        router.delete(route('employees.portrait.delete', employee.id), {
+            preserveScroll: true,
+            onSuccess: () => onClose(),
+            onFinish: () => setSaving(false),
+        });
+    };
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+            <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border bg-card shadow-xl">
+                <div className="flex items-center justify-between border-b px-5 py-4">
+                    <div>
+                        <h3 className="text-base font-semibold text-foreground">
+                            Foto Portrait Dashboard — {employee.name}
+                        </h3>
+                        <p className="text-xs text-muted-foreground">
+                            Pilih dari galeri foto cutout tim RIM atau upload PNG transparan baru (khusus Super Admin).
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                        <X className="h-4 w-4" />
+                    </button>
+                </div>
+
+                <div className="grid flex-1 grid-cols-1 gap-5 overflow-y-auto p-5 md:grid-cols-12">
+                    {/* Live Dashboard Card Preview (rimprojects89.com style) */}
+                    <div className="flex flex-col gap-2 md:col-span-5">
+                        <p className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                            Pratinjau Kartu Ringkasan
+                        </p>
+                        <div className="relative flex h-[288px] flex-col justify-between overflow-hidden rounded-[22px] bg-gradient-to-b from-[#F4F8F8] via-[#B6D1D2] to-[#275153] ring-1 ring-[#46797B]/20">
+                            <svg
+                                aria-hidden="true"
+                                viewBox="0 0 300 340"
+                                preserveAspectRatio="none"
+                                className="pointer-events-none absolute inset-0 h-full w-full"
+                            >
+                                <polygon points="150,0 300,0 300,255" fill="#FFFFFF" fillOpacity="0.26" />
+                                <polygon points="0,215 300,105 300,340 0,340" fill="#132327" fillOpacity="0.28" />
+                                <line x1="150" y1="0" x2="300" y2="255" stroke="#FFFFFF" strokeOpacity="0.3" strokeWidth="1" />
+                                <line x1="0" y1="215" x2="300" y2="105" stroke="#FFFFFF" strokeOpacity="0.16" strokeWidth="1" />
+                            </svg>
+                            <div className="relative z-10 px-4 pt-3.5 leading-tight">
+                                <p className="text-[10.5px] font-bold tracking-[0.12em] text-[#151A1C] uppercase">
+                                    {employee.role === 'super_admin'
+                                        ? 'FOUNDER'
+                                        : (employee.department || 'Perencanaan').toUpperCase()}
+                                </p>
+                                <p className="mt-1 text-[10px] font-medium text-[#3B5E60]">
+                                    #arsitektur
+                                    <br />
+                                    #rim_projects
+                                </p>
+                            </div>
+                            {activePreviewUrl ? (
+                                <img
+                                    src={activePreviewUrl}
+                                    alt={employee.name}
+                                    className="pointer-events-none absolute inset-x-0 bottom-0 mx-auto h-[108%] w-full origin-bottom object-contain object-bottom"
+                                />
+                            ) : (
+                                <div className="m-auto flex h-20 w-20 items-center justify-center rounded-full bg-white/80 text-xl font-bold text-[#46797B]">
+                                    {getInitials(employee.name)}
+                                </div>
+                            )}
+                            <div className="relative z-10 mt-auto rounded-t-[18px] border-t border-white/45 bg-gradient-to-b from-white/30 via-[#4B6B6D]/30 to-[#2B4E50]/35 px-3.5 py-2.5 text-white backdrop-blur-md">
+                                <p className="truncate text-xs font-semibold drop-shadow-sm">
+                                    {employee.name}
+                                </p>
+                                <p className="truncate text-[10.5px] text-white/90 drop-shadow-sm">
+                                    {employee.position}
+                                </p>
+                            </div>
+                        </div>
+
+                        {employee.portrait_url && (
+                            <button
+                                type="button"
+                                disabled={saving}
+                                onClick={handleReset}
+                                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                            >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                                Reset ke Otomatis
+                            </button>
+                        )}
+                    </div>
+
+                    {/* Gallery Picker + Upload */}
+                    <div className="flex flex-col gap-4 md:col-span-7">
+                        <div>
+                            <p className="mb-2 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                Galeri Foto Cutout Tim RIM ({teamPortraits.length})
+                            </p>
+                            <div className="grid grid-cols-3 gap-2.5">
+                                {teamPortraits.map((item) => {
+                                    const isSelected = !uploadFile && selectedPreset === item.url;
+                                    return (
+                                        <button
+                                            key={item.url}
+                                            type="button"
+                                            onClick={() => {
+                                                setUploadFile(null);
+                                                setUploadPreview(null);
+                                                setSelectedPreset(item.url);
+                                            }}
+                                            className={cn(
+                                                'group flex flex-col items-center gap-1 rounded-xl border p-2 transition',
+                                                isSelected
+                                                    ? 'border-[#46797B] bg-[#EAF2F3] ring-2 ring-[#46797B]/25'
+                                                    : 'border-slate-200/80 bg-[#F8FAFB] hover:border-[#46797B]/50',
+                                            )}
+                                        >
+                                            <div className="flex h-20 w-full items-end justify-center overflow-hidden rounded-lg bg-gradient-to-b from-[#F4F8F8] via-[#B6D1D2] to-[#275153]">
+                                                <img
+                                                    src={item.url}
+                                                    alt={item.label}
+                                                    className={cn(
+                                                        'h-full w-full object-contain object-bottom transition duration-300',
+                                                        isSelected
+                                                            ? 'grayscale-0'
+                                                            : 'grayscale group-hover:grayscale-0',
+                                                    )}
+                                                />
+                                            </div>
+                                            <span className="max-w-full truncate text-[11px] font-medium text-slate-700">
+                                                {item.label}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
+                        <div className="rounded-xl border border-dashed border-slate-300 bg-[#F8FAFB] p-3.5">
+                            <label className="flex cursor-pointer items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5">
+                                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                        <Upload className="h-4 w-4" />
+                                    </span>
+                                    <div>
+                                        <p className="text-xs font-semibold text-[#151A1C]">
+                                            {uploadFile
+                                                ? uploadFile.name
+                                                : 'Upload Foto Cutout Baru'}
+                                        </p>
+                                        <p className="text-[11px] text-slate-500">
+                                            Format PNG transparan / WebP / JPG · Maks. 5MB
+                                        </p>
+                                    </div>
+                                </div>
+                                <span className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-[#24494B] ring-1 ring-slate-200">
+                                    Pilih File
+                                </span>
+                                <input
+                                    type="file"
+                                    accept="image/png,image/webp,image/jpeg"
+                                    onChange={handleFileSelect}
+                                    className="sr-only"
+                                />
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 border-t px-5 py-3.5">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="h-9 rounded-lg border bg-card px-4 text-xs font-medium text-foreground hover:bg-muted"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="button"
+                        disabled={saving || (!uploadFile && !selectedPreset)}
+                        onClick={handleSave}
+                        className="h-9 rounded-lg bg-[#46797B] px-4 text-xs font-semibold text-white transition hover:bg-[#3A6567] disabled:opacity-50"
+                    >
+                        {saving ? 'Menyimpan…' : 'Simpan Foto Portrait'}
+                    </button>
+                </div>
             </div>
         </div>
     );

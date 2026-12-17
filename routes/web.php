@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\CalendarController;
+use App\Http\Controllers\ConstructionController;
 use App\Http\Controllers\DailyTaskController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmployeeController;
@@ -53,6 +54,7 @@ Route::get('/survey-prospek/{token}/files/{filename}', [ProspectSurveyController
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/konstruksi', [ConstructionController::class, 'index'])->name('construction.index');
     Route::post('/notifications/mark-read', [NotificationController::class, 'markRead'])->name('notifications.mark-read');
 
     Route::get('/attendance', [AttendanceController::class, 'index'])->name('attendance.index');
@@ -160,6 +162,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/employees', [EmployeeController::class, 'index'])->name('employees.index');
         Route::post('/employees', [EmployeeController::class, 'store'])->name('employees.store');
         Route::put('/employees/{employee}', [EmployeeController::class, 'update'])->name('employees.update');
+        Route::post('/employees/{employee}/portrait', [EmployeeController::class, 'updatePortrait'])->name('employees.portrait.update');
+        Route::delete('/employees/{employee}/portrait', [EmployeeController::class, 'deletePortrait'])->name('employees.portrait.delete');
         Route::patch('/employees/{employee}/toggle-status', [EmployeeController::class, 'toggleStatus'])->name('employees.toggle-status');
         Route::delete('/employees/{employee}', [EmployeeController::class, 'destroy'])->name('employees.destroy');
 

@@ -43,7 +43,13 @@ export interface AccessibleProjectWithTasks {
     tasks: { id: number; title: string; status: string }[];
 }
 
-export function DailyFocusWidget({ role }: { role: Role }) {
+export function DailyFocusWidget({
+    role,
+    variant = 'compact',
+}: {
+    role: Role;
+    variant?: 'compact' | 'wide';
+}) {
     const pageProps = usePage<
         PageProps & {
             todayDailyTasks?: DailyTaskItem[];
@@ -65,6 +71,9 @@ export function DailyFocusWidget({ role }: { role: Role }) {
     const [savingEdit, setSavingEdit] = useState(false);
 
     const doneCount = tasks.filter((t) => t.status === 'done').length;
+    const isWide = variant === 'wide';
+    const completionPct = tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
+    const visibleLimit = isWide ? 8 : 6;
 
     const handleQuickAdd = (e: React.FormEvent) => {
         e.preventDefault();
@@ -130,41 +139,71 @@ export function DailyFocusWidget({ role }: { role: Role }) {
     return (
         <section
             aria-labelledby="daily-focus-title"
-            className="flex flex-col rounded-xl border bg-card shadow-2xs"
+            className="flex h-full flex-col rounded-[22px] border border-slate-200/70 bg-white shadow-sm"
         >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5">
-                <div className="flex items-center gap-2.5">
-                    <span className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                        <ListTodo className="size-4" aria-hidden="true" />
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                <div className="flex items-center gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                        <ListTodo strokeWidth={1.65} className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <div>
-                        <h2 id="daily-focus-title" className="text-sm font-semibold">
+                        <h2
+                            id="daily-focus-title"
+                            className={cn(
+                                'font-semibold text-[#151A1C]',
+                                isWide ? 'text-[15px]' : 'text-sm',
+                            )}
+                        >
                             Fokus Kerja Hari Ini
                         </h2>
-                        <p className="text-xs text-muted-foreground">
+                        <p className="text-[11px] text-slate-400">
                             {tasks.length === 0
-                                ? 'Tulis rencana kerja Anda hari ini agar PM & tim mengetahui progres harian.'
+                                ? 'Catat rencana kerja harian Anda di sini'
                                 : `${doneCount} dari ${tasks.length} to-do hari ini selesai`}
                         </p>
                     </div>
                 </div>
-                <Link
-                    href={route('daily-tasks.index')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-                >
-                    <span>{role === 'admin' ? 'Pantauan Kerja Tim' : 'Kelola Kerja Hari Ini'}</span>
-                    <ArrowUpRight className="size-3.5" />
-                </Link>
+                <div className="flex items-center gap-3">
+                    {isWide && tasks.length > 0 && (
+                        <div className="hidden items-center gap-2 rounded-full bg-[#F6F8F9] px-3 py-1 sm:flex">
+                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-200">
+                                <div
+                                    className="h-full rounded-full bg-[#46797B] transition-all"
+                                    style={{ width: `${completionPct}%` }}
+                                />
+                            </div>
+                            <span className="font-mono text-[11px] font-semibold text-[#24494B] tabular-nums">
+                                {completionPct}%
+                            </span>
+                        </div>
+                    )}
+                    <Link
+                        href={route('daily-tasks.index')}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#EAF2F3] px-3 py-1.5 text-xs font-semibold text-[#2E5557] transition hover:bg-[#46797B] hover:text-white"
+                    >
+                        <span>{role === 'admin' ? 'Kerja Tim' : 'Kelola'}</span>
+                        <ArrowUpRight strokeWidth={1.65} className="h-3.5 w-3.5" />
+                    </Link>
+                </div>
             </div>
 
-            <div className="flex flex-col gap-3 p-4">
-                {/* WA-speed 1-row quick add */}
-                <form onSubmit={handleQuickAdd} className="flex flex-col gap-2 sm:flex-row">
+            <div className={cn('flex flex-1 flex-col gap-3', isWide ? 'p-5' : 'p-4')}>
+                {/* Quick add: sleek 1-row bar when wide, compact 2-row when half-width */}
+                <form
+                    onSubmit={handleQuickAdd}
+                    className={cn(
+                        'flex flex-col gap-2',
+                        isWide && 'sm:flex-row sm:items-center',
+                    )}
+                >
                     <select
                         value={projectId}
                         onChange={(e) => setProjectId(e.target.value)}
                         aria-label="Pilih proyek atau umum"
-                        className="h-9 rounded-lg border bg-background px-2.5 text-xs outline-none focus-visible:border-ring sm:w-48"
+                        className={cn(
+                            'rounded-full border border-slate-200/80 bg-[#F6F8F9] px-3.5 text-xs text-slate-700 outline-none focus:border-[#46797B] focus:ring-2 focus:ring-[#46797B]/20',
+                            isWide ? 'h-10 w-full sm:w-56 sm:shrink-0' : 'h-9 w-full',
+                        )}
                     >
                         <option value="">Umum / Internal Divisi</option>
                         {projects.map((p) => (
@@ -173,36 +212,54 @@ export function DailyFocusWidget({ role }: { role: Role }) {
                             </option>
                         ))}
                     </select>
-                    <input
-                        type="text"
-                        value={title}
-                        onChange={(e) => setTitle(e.target.value)}
-                        placeholder="Ketik to-do hari ini (misal: Konseptual V2 Pak Rudy, cek draft DED)..."
-                        className="h-9 flex-1 rounded-lg border bg-background px-3 text-xs outline-none focus-visible:border-ring"
-                    />
-                    <button
-                        type="submit"
-                        disabled={submitting || !title.trim()}
-                        className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
-                    >
-                        <Plus className="size-3.5" />
-                        Tambah
-                    </button>
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <input
+                            type="text"
+                            value={title}
+                            onChange={(e) => setTitle(e.target.value)}
+                            placeholder="Tulis rencana kerja atau to-do hari ini..."
+                            className={cn(
+                                'min-w-0 flex-1 rounded-full border border-slate-200/80 bg-white px-4 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-[#46797B] focus:ring-2 focus:ring-[#46797B]/20',
+                                isWide ? 'h-10' : 'h-9',
+                            )}
+                        />
+                        <button
+                            type="submit"
+                            disabled={submitting || !title.trim()}
+                            className={cn(
+                                'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#46797B] text-xs font-semibold text-white transition-colors hover:bg-[#3A6567] disabled:opacity-50',
+                                isWide ? 'h-10 px-4' : 'h-9 px-3.5',
+                            )}
+                        >
+                            <Plus strokeWidth={1.75} className="h-3.5 w-3.5" />
+                            Tambah
+                        </button>
+                    </div>
                 </form>
 
                 {/* Task list */}
                 {tasks.length === 0 ? (
-                    <div className="rounded-lg border border-dashed bg-muted/20 px-4 py-5 text-center text-xs text-muted-foreground">
+                    <div
+                        className={cn(
+                            'rounded-2xl border border-dashed border-slate-200 bg-[#F8FAFB] px-4 text-center text-xs text-slate-500',
+                            isWide ? 'py-8' : 'py-5',
+                        )}
+                    >
                         Belum ada to-do hari ini. Ketik langsung di kolom atas atau buka halaman{' '}
-                        <Link href={route('daily-tasks.index')} className="font-medium text-primary hover:underline">
+                        <Link href={route('daily-tasks.index')} className="font-semibold text-[#46797B] hover:underline">
                             {role === 'admin' ? 'Kerja Tim' : 'Kerja Hari Ini'}
                         </Link>
                         .
                     </div>
                 ) : (
                     <>
-                        <ul className="max-h-[260px] divide-y overflow-y-auto rounded-lg border bg-background/50">
-                            {tasks.slice(0, 6).map((task) => {
+                        <ul
+                            className={cn(
+                                'divide-y divide-slate-100 overflow-y-auto rounded-2xl border border-slate-100 bg-[#F8FAFB]',
+                                isWide ? 'max-h-[300px]' : 'max-h-[260px]',
+                            )}
+                        >
+                            {tasks.slice(0, visibleLimit).map((task) => {
                                 const isDone = task.status === 'done';
                                 const isReview = task.status === 'review';
                                 const isCarried = task.status === 'carried_over';
@@ -357,12 +414,12 @@ export function DailyFocusWidget({ role }: { role: Role }) {
                                 );
                             })}
                         </ul>
-                        {tasks.length > 6 && (
+                        {tasks.length > visibleLimit && (
                             <Link
                                 href={route('daily-tasks.index')}
-                                className="text-center text-xs font-medium text-primary hover:underline"
+                                className="text-center text-xs font-semibold text-[#46797B] hover:underline"
                             >
-                                Lihat {tasks.length - 6} to-do lainnya di Kerja Tim →
+                                Lihat {tasks.length - visibleLimit} to-do lainnya →
                             </Link>
                         )}
                     </>

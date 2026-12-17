@@ -217,36 +217,35 @@ export default function FieldProjectsIndex({
         <AppShell initialActive="field-projects">
             <Head title="Proyek Lapangan" />
 
-            <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-                {/* Header */}
-                <div className="flex flex-col gap-4 rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50/90 via-white to-orange-50/50 p-5 shadow-xs sm:flex-row sm:items-center sm:justify-between sm:p-6">
-                    <div className="space-y-1.5">
-                        <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-100/90 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-300/70">
-                            <HardHat className="size-3.5" />
-                            Lokasi Pembangunan & Site Visit
-                        </div>
-                        <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+            <div className="mx-auto max-w-[1400px] space-y-5">
+                {/* Editorial Header */}
+                <div className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between">
+                    <div className="space-y-1">
+                        <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
+                            Lokasi Pembangunan &amp; Site Visit
+                        </p>
+                        <h1 className="text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
                             Proyek Lapangan
                         </h1>
-                        <p className="max-w-2xl text-xs text-slate-600 sm:text-sm">
-                            Daftar lokasi proyek konstruksi & pemeliharaan (retensi) terpisah dari Perencanaan, agar tim lapangan dapat memilih lokasi saat{' '}
-                            <span className="font-medium text-slate-800">Absen Site Visit</span>.
+                        <p className="max-w-2xl text-xs text-slate-500">
+                            Daftar lokasi proyek konstruksi &amp; pemeliharaan (retensi) terpisah dari Perencanaan, agar tim lapangan dapat memilih lokasi saat{' '}
+                            <span className="font-medium text-slate-700">Absen Site Visit</span>.
                         </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2.5">
                         <Link
                             href={route('attendance.index')}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 sm:text-sm"
+                            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-4 text-xs font-semibold text-[#151A1C] shadow-sm transition hover:bg-[#EAF2F3] hover:text-[#24494B]"
                         >
-                            <Navigation className="size-4 text-amber-600" />
+                            <Navigation className="size-3.5 text-[#46797B]" />
                             Buka Absen Site Visit
                         </Link>
                         {isAdmin && (
                             <button
                                 type="button"
                                 onClick={openCreateModal}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-amber-700 sm:text-sm"
+                                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-110"
                             >
                                 <Plus className="size-4" />
                                 Tambah Proyek Lapangan
@@ -257,73 +256,73 @@ export default function FieldProjectsIndex({
 
                 {/* Summary Metrics */}
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="flex items-center justify-between rounded-xl border bg-card p-4 shadow-2xs">
+                    <div className="flex items-start justify-between rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
                         <div>
-                            <p className="text-xs font-medium text-muted-foreground">
+                            <p className="text-[12px] font-medium text-slate-500">
                                 Proyek Berjalan
                             </p>
-                            <p className="mt-1 text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                            <p className="mt-1.5 text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
                                 {metrics.active_projects}
                             </p>
-                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            <p className="mt-1 text-[11px] text-slate-400">
                                 Konstruksi fisik aktif
                             </p>
                         </div>
-                        <div className="flex size-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
-                            <HardHat className="size-5" />
+                        <div className="flex size-9 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                            <HardHat className="size-4" />
                         </div>
                     </div>
 
-                    <div className="flex items-center justify-between rounded-xl border bg-card p-4 shadow-2xs">
+                    <div className="flex items-start justify-between rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
                         <div>
-                            <p className="text-xs font-medium text-muted-foreground">
+                            <p className="text-[12px] font-medium text-slate-500">
                                 Masa Retensi
                             </p>
-                            <p className="mt-1 text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                            <p className="mt-1.5 text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
                                 {metrics.retention_projects}
                             </p>
-                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            <p className="mt-1 text-[11px] text-slate-400">
                                 Masa pemeliharaan pasca-bangun
                             </p>
                         </div>
-                        <div className="flex size-10 items-center justify-center rounded-xl bg-purple-100 text-purple-700">
-                            <ShieldCheck className="size-5" />
+                        <div className="flex size-9 items-center justify-center rounded-full bg-violet-50 text-violet-600">
+                            <ShieldCheck className="size-4" />
                         </div>
                     </div>
 
-                    <div className="flex items-center justify-between rounded-xl border bg-card p-4 shadow-2xs">
+                    <div className="flex items-start justify-between rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
                         <div>
-                            <p className="text-xs font-medium text-muted-foreground">
+                            <p className="text-[12px] font-medium text-slate-500">
                                 Site Visit Hari Ini
                             </p>
-                            <p className="mt-1 text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                            <p className="mt-1.5 text-[26px] font-semibold tracking-tight text-emerald-700 tabular-nums">
                                 {metrics.today_site_visits}
                             </p>
-                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            <p className="mt-1 text-[11px] text-slate-400">
                                 Kunjungan tim lapangan hari ini
                             </p>
                         </div>
-                        <div className="flex size-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-                            <Camera className="size-5" />
+                        <div className="flex size-9 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                            <Camera className="size-4" />
                         </div>
                     </div>
 
-                    <div className="flex items-center justify-between rounded-xl border bg-card p-4 shadow-2xs">
+                    <div className="flex items-start justify-between rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
                         <div>
-                            <p className="text-xs font-medium text-muted-foreground">
+                            <p className="text-[12px] font-medium text-slate-500">
                                 Proyek Selesai
                             </p>
-                            <p className="mt-1 text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                            <p className="mt-1.5 text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
                                 {metrics.done_projects}
                             </p>
-                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            <p className="mt-1 text-[11px] text-slate-400">
                                 {metrics.unpaid_projects && metrics.unpaid_projects > 0
                                     ? `${metrics.unpaid_projects} masih menunggu pelunasan`
                                     : 'Serah terima akhir tuntas'}
                             </p>
                         </div>
-                        <div className="flex size-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
-                            <CheckCircle2 className="size-5" />
+                        <div className="flex size-9 items-center justify-center rounded-full bg-slate-100 text-slate-600">
+                            <CheckCircle2 className="size-4" />
                         </div>
                     </div>
                 </div>
@@ -336,15 +335,15 @@ export default function FieldProjectsIndex({
                 />
 
                 {/* Search & Status Filter */}
-                <div className="flex flex-col gap-3 rounded-xl border bg-card p-3.5 shadow-2xs lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex flex-col gap-3 rounded-[20px] border border-slate-200/70 bg-white p-3.5 shadow-sm lg:flex-row lg:items-center lg:justify-between">
                     <form onSubmit={handleSearchSubmit} className="relative flex-1 lg:max-w-sm">
-                        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                        <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400" />
                         <input
                             type="text"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             placeholder="Cari nama proyek, klien, atau lokasi..."
-                            className="w-full rounded-lg border border-input bg-background py-1.5 pr-8 pl-9 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                            className="h-9 w-full rounded-full border border-slate-200/80 bg-[#F8FAFB] pr-8 pl-9 text-xs text-[#151A1C] outline-none transition focus:border-[#46797B] focus:bg-white"
                         />
                         {search && (
                             <button
@@ -353,14 +352,14 @@ export default function FieldProjectsIndex({
                                     setSearch('');
                                     applyFilters({ search: '' });
                                 }}
-                                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                                className="absolute top-1/2 right-3 -translate-y-1/2 text-slate-400 hover:text-[#151A1C]"
                             >
                                 <X className="size-3.5" />
                             </button>
                         )}
                     </form>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-slate-200/80 bg-[#F6F8F9] p-1">
                         {[
                             { id: 'all', label: 'Semua' },
                             { id: 'ongoing', label: 'Sedang Berjalan' },
@@ -376,10 +375,10 @@ export default function FieldProjectsIndex({
                                 type="button"
                                 onClick={() => handleStatusFilter(tab.id)}
                                 className={cn(
-                                    'rounded-lg px-3 py-1.5 text-xs font-medium transition',
+                                    'rounded-full px-3 py-1 text-xs font-medium transition',
                                     selectedStatus === tab.id
-                                        ? 'bg-amber-600 text-white shadow-2xs'
-                                        : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground',
+                                        ? 'bg-[#162328] text-white shadow-sm'
+                                        : 'text-slate-500 hover:text-[#151A1C]',
                                 )}
                             >
                                 {tab.label}
@@ -425,7 +424,7 @@ export default function FieldProjectsIndex({
                                 <Link
                                     key={project.id}
                                     href={route('projects.field.show', project.id)}
-                                    className="group flex flex-col overflow-hidden rounded-2xl border bg-card shadow-2xs transition hover:-translate-y-0.5 hover:border-amber-300 hover:shadow-md"
+                                    className="group flex flex-col overflow-hidden rounded-[22px] border border-slate-200/70 bg-white shadow-sm transition hover:-translate-y-0.5 hover:border-[#46797B]/40 hover:shadow-md"
                                 >
                                     {/* Cover / Banner */}
                                     <div className="relative h-32 w-full overflow-hidden bg-gradient-to-br from-slate-800 via-slate-900 to-amber-950">

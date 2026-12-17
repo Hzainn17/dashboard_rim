@@ -273,40 +273,40 @@ export function FieldScheduleCalendar({ schedules, projects, teamMembers }: Prop
     };
 
     return (
-        <section className="overflow-hidden rounded-2xl border border-amber-200/80 bg-card shadow-2xs">
+        <section className="overflow-hidden rounded-[22px] border border-slate-200/70 bg-white shadow-sm">
             {/* Compact Header */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b bg-gradient-to-r from-amber-50/80 via-card to-orange-50/40 px-4 py-3">
-                <div className="flex items-center gap-2">
-                    <div className="flex size-8 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 bg-[#F8FAFB] px-5 py-3.5">
+                <div className="flex items-center gap-3">
+                    <div className="flex size-9 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
                         <CalendarDays className="size-4" />
                     </div>
                     <div>
-                        <h2 className="text-sm font-bold text-foreground">
+                        <h2 className="text-[14.5px] font-semibold text-[#151A1C]">
                             Kalender Jadwal Lapangan &amp; Perbaikan
                         </h2>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-[11px] text-slate-400">
                             Sinkron otomatis dengan Kalender Studio &amp; pengingat Dashboard Owner
                         </p>
                     </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center rounded-lg border bg-background p-0.5 text-xs">
+                    <div className="flex items-center rounded-full border border-slate-200/80 bg-white p-0.5 text-xs shadow-sm">
                         <button
                             type="button"
                             onClick={() => shiftMonth(-1)}
-                            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                            className="flex size-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-[#EAF2F3] hover:text-[#24494B]"
                             aria-label="Bulan sebelumnya"
                         >
                             <ChevronLeft className="size-3.5" />
                         </button>
-                        <span className="min-w-[100px] px-1.5 text-center text-xs font-semibold capitalize">
+                        <span className="min-w-[100px] px-2 text-center text-xs font-semibold capitalize text-[#151A1C]">
                             {monthLabel}
                         </span>
                         <button
                             type="button"
                             onClick={() => shiftMonth(1)}
-                            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                            className="flex size-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-[#EAF2F3] hover:text-[#24494B]"
                             aria-label="Bulan berikutnya"
                         >
                             <ChevronRight className="size-3.5" />
@@ -316,7 +316,7 @@ export function FieldScheduleCalendar({ schedules, projects, teamMembers }: Prop
                     <button
                         type="button"
                         onClick={() => openCreateModal()}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-amber-700"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#46797B] px-3.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#3A6567]"
                     >
                         <Plus className="size-3.5" />
                         Tambah Jadwal

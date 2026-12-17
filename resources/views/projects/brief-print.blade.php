@@ -717,13 +717,14 @@
                                         @php
                                             $url = is_array($file) ? ($file['url'] ?? '') : '';
                                             $name = is_array($file) ? ($file['name'] ?? 'Lampiran') : 'Lampiran';
+                                            $isStudioRef = is_array($file) && (($file['source'] ?? null) === 'studio_ref');
                                             $isImg = preg_match('/\.(jpe?g|png|webp|gif)$/i', $url);
                                         @endphp
                                         <div class="photo-card">
                                             @if($isImg)
                                                 <img src="{{ $url }}" alt="{{ $name }}">
                                             @endif
-                                            <div class="photo-caption">{{ $name }}</div>
+                                            <div class="photo-caption">{{ $isStudioRef ? '[Referensi RIM] ' : '' }}{{ $name }}</div>
                                         </div>
                                     @endforeach
                                 </div>

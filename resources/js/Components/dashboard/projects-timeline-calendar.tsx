@@ -393,7 +393,7 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
     return (
         <section
             aria-label="Timeline proyek perencanaan"
-            className="flex flex-col gap-3 rounded-2xl border bg-card p-4 shadow-2xs"
+            className="flex flex-col gap-3 rounded-[22px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5"
         >
             {/* Header Bar */}
             <div className="flex flex-col gap-2.5">
@@ -402,17 +402,17 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                     <button
                         type="button"
                         onClick={() => setIsCollapsed((prev) => !prev)}
-                        className="flex items-center gap-2.5 text-left transition-opacity hover:opacity-85"
+                        className="flex items-center gap-3 text-left transition-opacity hover:opacity-85"
                     >
-                        <span className="flex size-8 items-center justify-center rounded-lg bg-[#46797b]/10 text-[#46797b]">
+                        <span className="flex size-9 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
                             <CalendarDays className="size-4 shrink-0" aria-hidden="true" />
                         </span>
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                                <h2 className="text-sm font-bold tracking-tight text-foreground">
+                                <h2 className="text-[14.5px] font-semibold tracking-tight text-[#151A1C]">
                                     Timeline Proyek Perencanaan
                                 </h2>
-                                <span className="inline-flex items-center gap-0.5 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#F6F8F9] px-2 py-0.5 text-[10px] font-semibold text-slate-500">
                                     {isCollapsed ? (
                                         <>
                                             Buka <ChevronDown className="size-3" />
@@ -424,13 +424,13 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                                     )}
                                 </span>
                                 {!isCollapsed && holidayCollisionCount > 0 && (
-                                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200">
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-rose-200/80">
                                         <AlertTriangle className="size-3" />
                                         {holidayCollisionCount} jadwal kena libur
                                     </span>
                                 )}
                             </div>
-                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            <p className="mt-0.5 text-[11px] text-slate-400">
                                 {viewMode === 'timeline' ? `Rentang ${rangeLabel} · ` : ''}
                                 {filteredProjects.length}{' '}
                                 {showClosed ? 'proyek ditampilkan' : 'proyek aktif'} · urut deadline terdekat
@@ -441,15 +441,15 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                     {!isCollapsed && (
                         <div className="flex flex-wrap items-center gap-2">
                             {/* View Switcher: Timeline vs Ringkas */}
-                            <div className="inline-flex items-center rounded-lg border bg-muted/40 p-0.5 text-[11px]">
+                            <div className="inline-flex items-center rounded-full border border-slate-200/80 bg-[#F6F8F9] p-0.5 text-[11px]">
                                 <button
                                     type="button"
                                     onClick={() => setViewMode('timeline')}
                                     className={cn(
-                                        'inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition-colors',
+                                        'inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold transition-colors',
                                         viewMode === 'timeline'
-                                            ? 'bg-card text-foreground shadow-2xs'
-                                            : 'text-muted-foreground hover:text-foreground',
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-slate-500 hover:text-[#151A1C]',
                                     )}
                                 >
                                     <CalendarDays className="size-3" />
@@ -459,10 +459,10 @@ export function ProjectsTimelineCalendar({ projects }: { projects: TimelineProje
                                     type="button"
                                     onClick={() => setViewMode('agenda')}
                                     className={cn(
-                                        'inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition-colors',
+                                        'inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold transition-colors',
                                         viewMode === 'agenda'
-                                            ? 'bg-card text-foreground shadow-2xs'
-                                            : 'text-muted-foreground hover:text-foreground',
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-slate-500 hover:text-[#151A1C]',
                                     )}
                                 >
                                     <List className="size-3" />

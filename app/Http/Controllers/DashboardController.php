@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\ActivityLog;
 use App\Models\Attendance;
 use App\Models\DailyTask;
+use App\Models\LeaveRequest;
 use App\Models\OfficeSetting;
 use App\Models\Overtime;
 use App\Models\Project;
@@ -31,13 +32,23 @@ class DashboardController extends Controller
             ->whereDoesntHave('employee', fn ($q) => $q->where('employment_status', 'freelance'))
             ->count();
 
-        $presentCount = Attendance::query()
+        $officePresentCount = Attendance::query()
             ->whereDate('date', $today)
-            ->whereIn('mode', ['office', 'wfh'])
+            ->where('mode', 'office')
             ->whereIn('status', ['hadir', 'kurang_jam'])
             ->whereHas('user', fn ($q) => $q->where('is_active', true)->where('role', '!=', UserRole::SuperAdmin))
             ->distinct('user_id')
             ->count('user_id');
+
+        $wfhCount = Attendance::query()
+            ->whereDate('date', $today)
+            ->where('mode', 'wfh')
+            ->whereIn('status', ['hadir', 'kurang_jam'])
+            ->whereHas('user', fn ($q) => $q->where('is_active', true)->where('role', '!=', UserRole::SuperAdmin))
+            ->distinct('user_id')
+            ->count('user_id');
+
+        $presentCount = $officePresentCount + $wfhCount;
 
         $siteVisitCount = Attendance::query()
             ->whereDate('date', $today)
@@ -124,7 +135,7 @@ class DashboardController extends Controller
         ];
 
         $projectsQuery = Project::query()
-            ->with(['members:id,name,photo_url', 'stages'])
+            ->with(['owner:id,name', 'members:id,name,role,photo_url,portrait_url', 'stages'])
             ->whereIn('status', $activeStatuses);
 
         if (! $user->isAdmin()) {
@@ -136,10 +147,12 @@ class DashboardController extends Controller
                 });
         }
 
-        $projects = $projectsQuery
+        $allActiveProjects = $projectsQuery
             ->orderByRaw('CASE WHEN due_date IS NULL THEN 1 ELSE 0 END, due_date ASC')
+            ->get();
+
+        $projects = $allActiveProjects
             ->take(4)
-            ->get()
             ->map(function (Project $project) use ($today) {
                 $daysLeft = $project->due_date ? (int) $today->diffInDays($project->due_date, false) : null;
                 $activeStage = $project->stages->firstWhere('status', 'active') ?? $project->stages->first();
@@ -172,7 +185,7 @@ class DashboardController extends Controller
                     'members' => $project->members->map(fn ($m) => [
                         'id' => $m->id,
                         'name' => $m->name,
-                        'photo_url' => $m->photo_url,
+                        'photo_url' => $m->photo_url ?: $m->resolvedPortraitUrl(),
                         'role_in_project' => $m->pivot?->role_in_project ?? 'Anggota',
                     ])->values(),
                 ];
@@ -184,7 +197,7 @@ class DashboardController extends Controller
         );
 
         $activities = ActivityLog::query()
-            ->with('user:id,name,photo_url')
+            ->with('user:id,name,role,photo_url,portrait_url')
             ->when(! $user->isSuperAdmin(), fn ($q) => $q->whereNotIn('action', [
                 'payroll.generated',
                 'payroll.item_updated',
@@ -215,7 +228,7 @@ class DashboardController extends Controller
                 'user' => $log->user ? [
                     'id' => $log->user->id,
                     'name' => $log->user->name,
-                    'photo_url' => $log->user->photo_url,
+                    'photo_url' => $log->user->photo_url ?: $log->user->resolvedPortraitUrl(),
                 ] : null,
             ]);
 
@@ -249,13 +262,516 @@ class DashboardController extends Controller
                 ->values()
             : collect();
 
+        $yearTasks = DailyTask::query()
+            ->when(! $user->isAdmin(), fn ($q) => $q->where('user_id', $user->id))
+            ->whereYear('work_date', $today->year)
+            ->get(['work_date', 'status']);
+
+        $yearAttendances = Attendance::query()
+            ->when(! $user->isAdmin(), fn ($q) => $q->where('user_id', $user->id))
+            ->whereYear('date', $today->year)
+            ->whereIn('status', ['hadir', 'kurang_jam', 'site_visit'])
+            ->get(['date']);
+
+        $monthlyProductivity = collect(range(1, 12))->map(function (int $monthNum) use ($yearTasks, $yearAttendances): array {
+            $tasksInMonth = $yearTasks->filter(fn (DailyTask $t): bool => $t->work_date->month === $monthNum);
+            $doneTasks = $tasksInMonth->where('status', 'done')->count();
+            $totalTasks = $tasksInMonth->count();
+            $attendanceDays = $yearAttendances->filter(fn (Attendance $a): bool => $a->date->month === $monthNum)->count();
+
+            return [
+                'month' => $monthNum - 1,
+                'tasks_done' => $doneTasks,
+                'tasks_total' => $totalTasks,
+                'attendance_days' => $attendanceDays,
+                'score' => $totalTasks > 0 ? $totalTasks : $attendanceDays,
+            ];
+        })->values();
+
+        $projectProgressChart = $allActiveProjects
+            ->take(10)
+            ->map(function (Project $project) use ($today): array {
+                $daysLeft = $project->due_date ? (int) $today->diffInDays($project->due_date, false) : null;
+                $activeStage = $project->stages->firstWhere('status', 'active') ?? $project->stages->first();
+                $phase = $activeStage
+                    ? preg_replace('/^\d+\.\s*/', '', $activeStage->name)
+                    : ($project->hasFieldSite() ? 'Konstruksi' : 'Konsep');
+                $pic = $project->members->first()?->name ?? $project->owner?->name ?? 'Tim RIM';
+
+                $clientWords = preg_split('/\s+/', trim((string) $project->client_name)) ?: [];
+                $shortLabel = count($clientWords) > 0
+                    ? implode(' ', array_slice($clientWords, 0, 2))
+                    : mb_strimwidth($project->name, 0, 12, '…');
+
+                return [
+                    'id' => $project->id,
+                    'name' => $project->name,
+                    'short_label' => mb_strimwidth($shortLabel, 0, 12, '…'),
+                    'client_name' => $project->client_name,
+                    'phase' => $phase,
+                    'pic_name' => $pic,
+                    'progress_percent' => (int) ($project->progress_percent ?? 0),
+                    'days_left' => $daysLeft,
+                    'is_field' => $project->hasFieldSite(),
+                ];
+            })
+            ->values();
+
+        $workloadMap = [];
+        foreach ($allActiveProjects as $project) {
+            $assignedUsers = $project->members->isNotEmpty()
+                ? $project->members
+                : ($project->owner ? collect([$project->owner]) : collect());
+
+            foreach ($assignedUsers as $member) {
+                if (! isset($workloadMap[$member->id])) {
+                    $firstName = explode(' ', trim($member->name))[0] ?: $member->name;
+                    $workloadMap[$member->id] = [
+                        'id' => $member->id,
+                        'name' => $member->name,
+                        'short_name' => mb_strimwidth($firstName, 0, 10, '…'),
+                        'active_projects_count' => 0,
+                        'progress_sum' => 0,
+                    ];
+                }
+                $workloadMap[$member->id]['active_projects_count']++;
+                $workloadMap[$member->id]['progress_sum'] += (int) ($project->progress_percent ?? 0);
+            }
+        }
+
+        $teamWorkloadChart = collect($workloadMap)
+            ->sortByDesc('active_projects_count')
+            ->take(10)
+            ->map(fn (array $item): array => [
+                'id' => $item['id'],
+                'name' => $item['name'],
+                'short_name' => $item['short_name'],
+                'active_projects_count' => $item['active_projects_count'],
+                'avg_progress' => $item['active_projects_count'] > 0
+                    ? (int) round($item['progress_sum'] / $item['active_projects_count'])
+                    : 0,
+            ])
+            ->values();
+
+        $currentMonthAttendances = Attendance::query()
+            ->where('user_id', $user->id)
+            ->whereMonth('date', $today->month)
+            ->whereYear('date', $today->year)
+            ->get();
+
+        $monthlyLatePermitCount = LeaveRequest::query()
+            ->where('user_id', $user->id)
+            ->where('type', 'izin_terlambat')
+            ->where('status', 'approved')
+            ->whereMonth('start_date', $today->month)
+            ->whereYear('start_date', $today->year)
+            ->count();
+
+        $indonesianMonths = [
+            1 => 'Januari',
+            2 => 'Februari',
+            3 => 'Maret',
+            4 => 'April',
+            5 => 'Mei',
+            6 => 'Juni',
+            7 => 'Juli',
+            8 => 'Agustus',
+            9 => 'September',
+            10 => 'Oktober',
+            11 => 'November',
+            12 => 'Desember',
+        ];
+
+        $monthlyHourBalance = [
+            ...Attendance::computeMonthlyHourBalance($currentMonthAttendances),
+            'late_permit_count' => $monthlyLatePermitCount,
+            'month_label' => ($indonesianMonths[$today->month] ?? $today->format('F')).' '.$today->year,
+        ];
+
+        $leaveTypeLabels = [
+            'izin_terlambat' => 'Izin Terlambat',
+            'wfh' => 'WFH',
+            'cuti' => 'Cuti Tahunan',
+            'sakit' => 'Sakit',
+            'izin' => 'Izin',
+        ];
+
+        $recentLeaves = LeaveRequest::query()
+            ->where('user_id', $user->id)
+            ->latest('created_at')
+            ->take(4)
+            ->get()
+            ->map(function (LeaveRequest $lr) use ($leaveTypeLabels): array {
+                $dateSummary = $lr->start_date->isSameDay($lr->end_date)
+                    ? $lr->start_date->translatedFormat('d M')
+                    : $lr->start_date->translatedFormat('d M').'–'.$lr->end_date->translatedFormat('d M');
+
+                if ($lr->type === 'izin_terlambat' && $lr->estimated_arrival_time) {
+                    $dateSummary .= ' · Est. '.$lr->estimated_arrival_time;
+                } elseif ($lr->total_days > 1) {
+                    $dateSummary .= " ({$lr->total_days} hr)";
+                }
+
+                $note = null;
+                if ($lr->type === 'izin_terlambat' && $lr->status === 'approved') {
+                    $note = $lr->late_compensation_mode === 'excused'
+                        ? 'Pulang normal'
+                        : 'Akumulasi bulanan';
+                }
+
+                return [
+                    'id' => "leave-{$lr->id}",
+                    'category' => 'leave',
+                    'type_label' => $leaveTypeLabels[$lr->type] ?? ucfirst($lr->type),
+                    'summary' => $dateSummary,
+                    'status' => $lr->status,
+                    'note' => $note,
+                    'sort_ts' => $lr->created_at?->getTimestamp() ?? 0,
+                ];
+            });
+
+        $recentOvertimes = Overtime::query()
+            ->with('project:id,name')
+            ->where('user_id', $user->id)
+            ->latest('created_at')
+            ->take(4)
+            ->get()
+            ->map(function (Overtime $ot): array {
+                $datePart = $ot->start_at?->translatedFormat('d M') ?? '-';
+                $durPart = $ot->duration_minutes
+                    ? $ot->duration_minutes.' mnt'
+                    : ($ot->status === 'active' ? 'Sedang berjalan' : 'Menunggu');
+
+                return [
+                    'id' => "overtime-{$ot->id}",
+                    'category' => 'overtime',
+                    'type_label' => 'Lembur',
+                    'summary' => "{$datePart} · {$durPart}",
+                    'status' => $ot->status,
+                    'note' => $ot->project?->name,
+                    'sort_ts' => $ot->created_at?->getTimestamp() ?? 0,
+                ];
+            });
+
+        $recentAdjustments = Attendance::query()
+            ->where('user_id', $user->id)
+            ->whereIn('adjustment_status', ['pending', 'approved', 'rejected'])
+            ->latest('updated_at')
+            ->take(4)
+            ->get()
+            ->map(function (Attendance $att): array {
+                $datePart = $att->date?->translatedFormat('d M') ?? '-';
+                $timePart = $att->adjusted_check_in_at?->format('H:i')
+                    ?? $att->adjusted_check_out_at?->format('H:i');
+
+                return [
+                    'id' => "adjustment-{$att->id}",
+                    'category' => 'adjustment',
+                    'type_label' => 'Koreksi Jam',
+                    'summary' => $timePart ? "{$datePart} · {$timePart} WIB" : $datePart,
+                    'status' => (string) $att->adjustment_status,
+                    'note' => null,
+                    'sort_ts' => $att->updated_at?->getTimestamp() ?? 0,
+                ];
+            });
+
+        $recentPersonalRequests = collect()
+            ->merge($recentLeaves)
+            ->merge($recentOvertimes)
+            ->merge($recentAdjustments)
+            ->sortByDesc('sort_ts')
+            ->take(4)
+            ->map(fn (array $item): array => [
+                'id' => $item['id'],
+                'category' => $item['category'],
+                'type_label' => $item['type_label'],
+                'summary' => $item['summary'],
+                'status' => $item['status'],
+                'note' => $item['note'],
+            ])
+            ->values();
+
+        $teamDailyFocusSummary = null;
+        if ($user->isSuperAdmin()) {
+            $activeStaff = User::query()
+                ->with('employee:id,user_id,position,department')
+                ->where('is_active', true)
+                ->where('role', '!=', UserRole::SuperAdmin)
+                ->orderBy('name')
+                ->get(['id', 'name', 'photo_url', 'portrait_url', 'role']);
+
+            $staffIds = $activeStaff->pluck('id')->all();
+
+            $teamTasksByUser = DailyTask::query()
+                ->with('project:id,name')
+                ->whereIn('user_id', $staffIds)
+                ->forDate($today)
+                ->orderByRaw("CASE status WHEN 'review' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'carried_over' THEN 2 WHEN 'done' THEN 3 ELSE 4 END")
+                ->orderBy('id')
+                ->get()
+                ->groupBy('user_id');
+
+            $totalTeamTasks = 0;
+            $doneTeamTasks = 0;
+            $reviewTeamTasks = 0;
+            $staffWithPlan = 0;
+
+            $teamMembers = $activeStaff
+                ->map(function (User $staff) use (
+                    $teamTasksByUser,
+                    &$totalTeamTasks,
+                    &$doneTeamTasks,
+                    &$reviewTeamTasks,
+                    &$staffWithPlan,
+                ): array {
+                    $tasks = $teamTasksByUser->get($staff->id, collect());
+                    $taskCount = $tasks->count();
+                    $doneCount = $tasks->where('status', 'done')->count();
+                    $reviewCount = $tasks->where('status', 'review')->count();
+
+                    if ($taskCount > 0) {
+                        $staffWithPlan++;
+                    }
+                    $totalTeamTasks += $taskCount;
+                    $doneTeamTasks += $doneCount;
+                    $reviewTeamTasks += $reviewCount;
+
+                    return [
+                        'id' => $staff->id,
+                        'name' => $staff->name,
+                        'photo_url' => $staff->photo_url ?: $staff->resolvedPortraitUrl(),
+                        'position' => $staff->employee?->position ?: 'Staf Studio',
+                        'department' => $staff->employee?->department ?: 'Studio',
+                        'total_count' => $taskCount,
+                        'done_count' => $doneCount,
+                        'review_count' => $reviewCount,
+                        'tasks' => $tasks->map(fn (DailyTask $t): array => [
+                            'id' => $t->id,
+                            'title' => $t->title,
+                            'status' => $t->status,
+                            'review_target' => $t->review_target,
+                            'project_name' => $t->project?->name,
+                        ])->values()->all(),
+                    ];
+                })
+                ->sortBy([
+                    fn (array $a, array $b): int => ($b['total_count'] > 0 ? 1 : 0) <=> ($a['total_count'] > 0 ? 1 : 0),
+                    fn (array $a, array $b): int => $b['review_count'] <=> $a['review_count'],
+                    fn (array $a, array $b): int => strcmp($a['name'], $b['name']),
+                ])
+                ->values()
+                ->all();
+
+            $teamDailyFocusSummary = [
+                'total_staff_count' => $activeStaff->count(),
+                'staff_with_plan_count' => $staffWithPlan,
+                'missing_plan_count' => max(0, $activeStaff->count() - $staffWithPlan),
+                'total_tasks_count' => $totalTeamTasks,
+                'done_count' => $doneTeamTasks,
+                'review_count' => $reviewTeamTasks,
+                'members' => $teamMembers,
+            ];
+        }
+
+        // Bento dashboard extras: tenure label, weekly daily hours/presence series, project distribution & team showcase
+        $joinDate = $user->employee?->join_date;
+        $tenureLabel = 'Tim RIM Studio';
+        if ($joinDate) {
+            $years = (int) $joinDate->diffInYears($today);
+            if ($years >= 1) {
+                $tenureLabel = "{$years}+ thn di RIM";
+            } else {
+                $months = max(1, (int) $joinDate->diffInMonths($today));
+                $tenureLabel = "{$months} bln di RIM";
+            }
+        }
+
+        $weekStart = $today->copy()->startOfWeek();
+        $weekEnd = $weekStart->copy()->addDays(5);
+        $dayShortLabels = ['Sn', 'Sl', 'Rb', 'Km', 'Jm', 'Sb'];
+
+        $weekAttendances = Attendance::query()
+            ->whereBetween('date', [$weekStart->toDateString(), $weekEnd->toDateString()])
+            ->when(! $user->isSuperAdmin(), fn ($q) => $q->where('user_id', $user->id))
+            ->when($user->isSuperAdmin(), fn ($q) => $q->whereHas('user', fn ($uq) => $uq->where('is_active', true)->where('role', '!=', UserRole::SuperAdmin)))
+            ->get(['user_id', 'date', 'actual_work_minutes', 'check_in_at', 'check_out_at', 'status']);
+
+        $weeklyDailySeries = [];
+        for ($offset = 0; $offset < 6; $offset++) {
+            $day = $weekStart->copy()->addDays($offset);
+            $dayStr = $day->toDateString();
+            $dayRows = $weekAttendances->filter(fn (Attendance $a): bool => $a->date?->toDateString() === $dayStr);
+
+            $totalMinutesForDay = 0;
+            foreach ($dayRows as $row) {
+                if ($row->actual_work_minutes !== null) {
+                    $totalMinutesForDay += max(0, (int) $row->actual_work_minutes);
+                } elseif ($row->check_in_at && ! $row->check_out_at && $day->isSameDay($today)) {
+                    $totalMinutesForDay += max(0, (int) $row->check_in_at->diffInMinutes(now()));
+                }
+            }
+
+            $attendingCount = $dayRows->pluck('user_id')->unique()->count();
+            $hoursValue = $user->isSuperAdmin()
+                ? ($attendingCount > 0 ? round(($totalMinutesForDay / $attendingCount) / 60, 1) : 0.0)
+                : round($totalMinutesForDay / 60, 1);
+
+            $weeklyDailySeries[] = [
+                'day_label' => $dayShortLabels[$offset] ?? $day->format('D'),
+                'date' => $dayStr,
+                'is_today' => $day->isSameDay($today),
+                'hours' => $hoursValue,
+                'present_count' => $attendingCount,
+            ];
+        }
+
+        $teamAvgWeeklyHours = 0.0;
+        if ($user->isSuperAdmin()) {
+            $byStaffMinutes = [];
+            foreach ($weekAttendances as $row) {
+                $mins = $row->actual_work_minutes !== null
+                    ? max(0, (int) $row->actual_work_minutes)
+                    : ($row->check_in_at && ! $row->check_out_at && $row->date?->isSameDay($today)
+                        ? max(0, (int) $row->check_in_at->diffInMinutes(now()))
+                        : 0);
+                $byStaffMinutes[$row->user_id] = ($byStaffMinutes[$row->user_id] ?? 0) + $mins;
+            }
+            if (count($byStaffMinutes) > 0) {
+                $teamAvgWeeklyHours = round((array_sum($byStaffMinutes) / count($byStaffMinutes)) / 60, 1);
+            }
+        }
+
+        $planningActiveCount = Project::query()
+            ->whereIn('status', $activeStatuses)
+            ->where(function ($q): void {
+                $q->where('project_type', 'perencanaan')->orWhereNull('project_type');
+            })
+            ->count();
+
+        $fieldActiveCount = Project::query()
+            ->whereIn('status', $activeStatuses)
+            ->whereIn('project_type', Project::FIELD_TYPES)
+            ->count();
+
+        $todayPresentUserIds = Attendance::query()
+            ->whereDate('date', $today)
+            ->whereIn('status', ['hadir', 'kurang_jam', 'site_visit'])
+            ->pluck('user_id')
+            ->unique()
+            ->all();
+
+        $teamShowcase = User::query()
+            ->with('employee:id,user_id,position,department')
+            ->where('is_active', true)
+            ->where('role', '!=', UserRole::SuperAdmin)
+            ->orderBy('name')
+            ->get(['id', 'name', 'role', 'photo_url', 'portrait_url'])
+            ->map(function (User $member) use ($todayPresentUserIds): array {
+                $portraitUrl = $member->resolvedPortraitUrl();
+                $firstName = explode(' ', trim($member->name))[0] ?: $member->name;
+
+                return [
+                    'id' => $member->id,
+                    'name' => $member->name,
+                    'first_name' => $firstName,
+                    'position' => $member->employee?->position ?: 'Tim Studio',
+                    'department' => $member->employee?->department ?: 'Perencanaan',
+                    'portrait_url' => $portraitUrl,
+                    'has_cutout' => $member->hasStudioCutoutPortrait(),
+                    'is_present_today' => in_array($member->id, $todayPresentUserIds, true),
+                ];
+            })
+            ->sortByDesc(fn (array $m): int => ($m['has_cutout'] ? 2 : 0) + ($m['is_present_today'] ? 1 : 0))
+            ->take(6)
+            ->values()
+            ->all();
+
+        $recentWorkdays = [];
+        $cursor = $today->copy();
+        while (count($recentWorkdays) < 14) {
+            if (! $cursor->isSunday()) {
+                array_unshift($recentWorkdays, $cursor->copy());
+            }
+            $cursor->subDay();
+        }
+
+        $recentStart = $recentWorkdays[0]->toDateString();
+        $recentEnd = $recentWorkdays[count($recentWorkdays) - 1]->toDateString();
+
+        $recentAttendances = Attendance::query()
+            ->whereBetween('date', [$recentStart, $recentEnd])
+            ->when(! $user->isSuperAdmin(), fn ($q) => $q->where('user_id', $user->id))
+            ->when($user->isSuperAdmin(), fn ($q) => $q->whereHas('user', fn ($uq) => $uq->where('is_active', true)->where('role', '!=', UserRole::SuperAdmin)))
+            ->get(['user_id', 'date', 'actual_work_minutes', 'check_in_at', 'check_out_at']);
+
+        $recentDailySeries = [];
+        foreach ($recentWorkdays as $day) {
+            $dayStr = $day->toDateString();
+            $dayRows = $recentAttendances->filter(fn (Attendance $a): bool => $a->date?->toDateString() === $dayStr);
+
+            $totalMins = 0;
+            foreach ($dayRows as $row) {
+                if ($row->actual_work_minutes !== null) {
+                    $totalMins += max(0, (int) $row->actual_work_minutes);
+                } elseif ($row->check_in_at && ! $row->check_out_at && $day->isSameDay($today)) {
+                    $totalMins += max(0, (int) $row->check_in_at->diffInMinutes(now()));
+                }
+            }
+
+            $attCount = $dayRows->pluck('user_id')->unique()->count();
+            $hoursVal = $user->isSuperAdmin()
+                ? ($attCount > 0 ? round(($totalMins / $attCount) / 60, 1) : 0.0)
+                : round($totalMins / 60, 1);
+
+            $dayNamesShort = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+            $monthNamesShort = [
+                1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr', 5 => 'Mei', 6 => 'Jun',
+                7 => 'Jul', 8 => 'Agu', 9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+            ];
+            $fullLabel = ($dayNamesShort[$day->dayOfWeek] ?? '').', '.$day->day.' '.($monthNamesShort[$day->month] ?? '');
+
+            $recentDailySeries[] = [
+                'day_label' => $day->format('d/m'),
+                'full_label' => $fullLabel,
+                'date' => $dayStr,
+                'is_today' => $day->isSameDay($today),
+                'hours' => $hoursVal,
+                'present_count' => $attCount,
+            ];
+        }
+
+        $bentoData = [
+            'tenure_label' => $tenureLabel,
+            'office_present_count' => $officePresentCount,
+            'wfh_count' => $wfhCount,
+            'site_visit_count' => $siteVisitCount,
+            'team_avg_weekly_hours' => $teamAvgWeeklyHours,
+            'weekly_daily_series' => $weeklyDailySeries,
+            'recent_daily_series' => $recentDailySeries,
+            'project_distribution' => [
+                'total' => $planningActiveCount + $fieldActiveCount + $surveyProjectsCount,
+                'planning' => $planningActiveCount,
+                'field' => $fieldActiveCount,
+                'survey' => $surveyProjectsCount,
+            ],
+            'team_showcase' => $teamShowcase,
+        ];
+
         return Inertia::render('Dashboard', [
             'metrics' => $metrics,
+            'bentoData' => $bentoData,
             'todayAttendance' => $todayAttendance,
+            'monthlyHourBalance' => $monthlyHourBalance,
+            'recentPersonalRequests' => $recentPersonalRequests,
+            'teamDailyFocusSummary' => $teamDailyFocusSummary,
             'projects' => $projects,
+            'projectProgressChart' => $projectProgressChart,
+            'teamWorkloadChart' => $teamWorkloadChart,
             'calendarEvents' => $calendarEvents,
             'upcomingFieldSchedules' => $upcomingFieldSchedules,
             'activities' => $activities,
+            'monthlyProductivity' => $monthlyProductivity,
+            'currentYear' => $today->year,
             'officeSetting' => $officeSetting,
             'projectOptions' => $projectOptions,
             'todayDailyTasks' => $todayDailyTasks,

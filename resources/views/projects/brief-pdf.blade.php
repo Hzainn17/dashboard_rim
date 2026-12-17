@@ -667,16 +667,42 @@
                                             @php
                                                 $url = is_array($file) ? ($file['url'] ?? '') : '';
                                                 $name = is_array($file) ? ($file['name'] ?? 'Lampiran') : 'Lampiran';
-                                                $absPath = $url ? public_path(ltrim($url, '/')) : '';
-                                                $isImg = $absPath && is_file($absPath) && preg_match('/\.(jpe?g|png|gif)$/i', $absPath);
-                                                $imgData = $isImg ? ('data:'.(mime_content_type($absPath) ?: 'image/jpeg').';base64,'.base64_encode((string) file_get_contents($absPath))) : null;
+                                                $sourceTag = is_array($file) && (($file['source'] ?? null) === 'studio_ref') ? ' [Referensi RIM]' : '';
+                                                $absPath = '';
+                                                if ($url) {
+                                                    $publicCandidate = public_path(ltrim((string) parse_url($url, PHP_URL_PATH), '/'));
+                                                    if (is_file($publicCandidate)) {
+                                                        $absPath = $publicCandidate;
+                                                    } else {
+                                                        $fname = basename((string) parse_url($url, PHP_URL_PATH));
+                                                        $privCandidate = $fname !== '' ? storage_path("app/private/client-briefs/{$brief->id}/{$fname}") : '';
+                                                        if ($privCandidate && is_file($privCandidate)) {
+                                                            $absPath = $privCandidate;
+                                                        }
+                                                    }
+                                                }
+                                                $imgData = null;
+                                                if ($absPath && preg_match('/\.(jpe?g|png|gif)$/i', $absPath)) {
+                                                    $imgData = 'data:'.(mime_content_type($absPath) ?: 'image/jpeg').';base64,'.base64_encode((string) file_get_contents($absPath));
+                                                } elseif ($absPath && preg_match('/\.webp$/i', $absPath) && function_exists('imagecreatefromwebp')) {
+                                                    $gd = @imagecreatefromwebp($absPath);
+                                                    if ($gd !== false) {
+                                                        ob_start();
+                                                        imagejpeg($gd, null, 82);
+                                                        $jpgBytes = ob_get_clean();
+                                                        imagedestroy($gd);
+                                                        if ($jpgBytes) {
+                                                            $imgData = 'data:image/jpeg;base64,'.base64_encode($jpgBytes);
+                                                        }
+                                                    }
+                                                }
                                             @endphp
                                             <td>
                                                 <div class="photo-card">
                                                     @if($imgData)
                                                         <img src="{{ $imgData }}" alt="{{ $name }}">
                                                     @endif
-                                                    <div class="photo-caption">{{ $name }}</div>
+                                                    <div class="photo-caption">{{ $name }}{{ $sourceTag }}</div>
                                                 </div>
                                             </td>
                                         @endforeach

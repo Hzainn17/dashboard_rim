@@ -16,7 +16,6 @@ import {
     Navigation,
     Plus,
     Save,
-    Settings,
     Trash2,
     Wallet,
     X,
@@ -296,43 +295,38 @@ export default function SettingsIndex({ auth, setting, portfolios = [] }: Props)
         <AppShell initialRole={initialRole} initialActive="pengaturan">
             <Head title="Pengaturan Studio" />
 
-            <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
-                {/* Page Heading */}
+            <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
+                {/* Editorial Page Heading */}
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div className="flex flex-col gap-1">
-                        <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                            Konfigurasi Sistem & Geofencing
+                        <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
+                            Konfigurasi Sistem &amp; Geofencing
                         </p>
-                        <div className="flex items-center gap-2.5">
-                            <span className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                                <Settings className="size-5" />
-                            </span>
-                            <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
-                                Pengaturan Studio
-                            </h1>
-                        </div>
+                        <h1 className="text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
+                            Pengaturan Studio
+                        </h1>
                     </div>
                 </div>
 
                 {/* Flash Messages */}
                 {flash?.success && (
-                    <div className="flex items-center gap-2.5 rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">
-                        <CheckCircle2 className="size-4 shrink-0" />
+                    <div className="flex items-center gap-2.5 rounded-[18px] border border-emerald-200/80 bg-emerald-50/90 px-4 py-3 text-xs font-medium text-emerald-800 shadow-sm">
+                        <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
                         <span>{flash.success}</span>
                     </div>
                 )}
                 {(flash?.error || logoError) && (
-                    <div className="flex items-center gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                        <AlertTriangle className="size-4 shrink-0" />
+                    <div className="flex items-center gap-2.5 rounded-[18px] border border-rose-200/80 bg-rose-50/90 px-4 py-3 text-xs font-medium text-rose-700 shadow-sm">
+                        <AlertTriangle className="size-4 shrink-0 text-rose-600" />
                         <span>{logoError ?? flash?.error}</span>
                     </div>
                 )}
 
                 {/* Foto / Logo Perusahaan */}
-                <section className="rounded-2xl border bg-card p-5 sm:p-6">
+                <section className="rounded-[22px] border border-slate-200/70 bg-white p-5 shadow-sm sm:p-6">
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                         <div className="flex items-center gap-4">
-                            <div className="flex h-16 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-background p-2">
+                            <div className="flex h-16 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200/80 bg-[#F8FAFB] p-2">
                                 <img
                                     src={setting.company_logo_url || '/rim-projects-logo.png'}
                                     alt={setting.office_name || 'Logo Perusahaan'}
@@ -340,11 +334,11 @@ export default function SettingsIndex({ auth, setting, portfolios = [] }: Props)
                                 />
                             </div>
                             <div>
-                                <h2 className="flex items-center gap-2 text-base font-semibold">
-                                    <Building2 className="size-4 text-primary" />
+                                <h2 className="flex items-center gap-2 text-[15px] font-semibold text-[#151A1C]">
+                                    <Building2 className="size-4 text-[#46797B]" />
                                     Foto / Logo Perusahaan
                                 </h2>
-                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                <p className="mt-0.5 text-xs text-slate-400">
                                     Foto ini akan tampil sebagai identitas perusahaan di Sidebar dan Halaman Login (PNG/JPG/WebP maks. 2MB).
                                 </p>
                             </div>
@@ -362,7 +356,7 @@ export default function SettingsIndex({ auth, setting, portfolios = [] }: Props)
                                 type="button"
                                 disabled={uploadingLogo}
                                 onClick={() => logoInputRef.current?.click()}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-110 disabled:opacity-50"
                             >
                                 <Camera className="size-3.5" />
                                 {uploadingLogo
@@ -376,7 +370,7 @@ export default function SettingsIndex({ auth, setting, portfolios = [] }: Props)
                                     type="button"
                                     disabled={uploadingLogo}
                                     onClick={handleDeleteLogo}
-                                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border bg-background px-3 text-xs font-medium text-muted-foreground transition hover:bg-muted disabled:opacity-50"
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-4 text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
                                 >
                                     <Trash2 className="size-3.5" />
                                     Reset Default
@@ -386,17 +380,17 @@ export default function SettingsIndex({ auth, setting, portfolios = [] }: Props)
                     </div>
                 </section>
 
-                <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-5 lg:grid-cols-12">
                     {/* Left Column: GPS & Office Location */}
                     <div className="flex flex-col gap-5 lg:col-span-7">
-                        <section className="rounded-2xl border bg-card p-5 sm:p-6">
-                            <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
+                        <section className="rounded-[22px] border border-slate-200/70 bg-white p-5 shadow-sm sm:p-6">
+                            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
                                 <div>
-                                    <h2 className="flex items-center gap-2 text-base font-semibold">
-                                        <MapPin className="size-4 text-primary" />
-                                        Lokasi Kantor & Radius GPS Absensi
+                                    <h2 className="flex items-center gap-2 text-[15px] font-semibold text-[#151A1C]">
+                                        <MapPin className="size-4 text-[#46797B]" />
+                                        Lokasi Kantor &amp; Radius GPS Absensi
                                     </h2>
-                                    <p className="mt-0.5 text-xs text-muted-foreground">
+                                    <p className="mt-0.5 text-xs text-slate-400">
                                         Titik koordinat ini dipakai untuk validasi jarak check-in mode
                                         Kantor secara real-time.
                                     </p>
@@ -405,7 +399,7 @@ export default function SettingsIndex({ auth, setting, portfolios = [] }: Props)
                                     type="button"
                                     onClick={handleDetectCurrentLocation}
                                     disabled={gpsLoading}
-                                    className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-xs transition hover:bg-primary/90 disabled:opacity-60"
+                                    className="inline-flex h-9 items-center gap-2 rounded-full bg-[#46797B] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#3A6567] disabled:opacity-60"
                                 >
                                     <LocateFixed className={cn('size-4', gpsLoading && 'animate-spin')} />
                                     <span>

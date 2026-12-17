@@ -307,36 +307,31 @@ export default function PayrollIndex({
         <AppShell initialRole={initialRole} initialActive="payroll">
             <Head title="Payroll Gaji" />
 
-            <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
-                {/* Header */}
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
+                {/* Editorial Header */}
+                <div className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between">
                     <div className="flex flex-col gap-1">
-                        <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                            Penggajian Bulanan & Slip Gaji Otomatis
+                        <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
+                            Penggajian Bulanan &amp; Slip Gaji Otomatis
                         </p>
-                        <div className="flex items-center gap-2.5">
-                            <span className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                                <Banknote className="size-5" />
-                            </span>
-                            <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
-                                Payroll Gaji Tim
-                            </h1>
-                        </div>
+                        <h1 className="text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
+                            Payroll Gaji Tim
+                        </h1>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
                         <button
                             type="button"
                             onClick={() => openGenerateModal('thr')}
-                            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border bg-background px-4 text-sm font-medium text-foreground shadow-xs transition hover:bg-muted"
+                            className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-slate-200/80 bg-white px-4 text-xs font-semibold text-[#151A1C] shadow-sm transition hover:bg-[#EAF2F3] hover:text-[#24494B]"
                         >
-                            <Plus className="size-4 text-primary" />
+                            <Plus className="size-4 text-[#46797B]" />
                             <span>Generate THR (Kemnaker)</span>
                         </button>
                         <button
                             type="button"
                             onClick={() => openGenerateModal('regular')}
-                            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs transition hover:bg-primary/90"
+                            className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-110"
                         >
                             <Plus className="size-4" />
                             <span>Generate Gaji Bulanan</span>
@@ -383,12 +378,12 @@ export default function PayrollIndex({
                 ) : (
                     <>
                         {/* Period Switcher & Action Bar */}
-                        <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="flex flex-col gap-3 rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between">
                             <div className="flex flex-wrap items-center gap-3">
                                 <select
                                     value={selectedPayroll.id}
                                     onChange={(e) => handleSelectPeriod(Number(e.target.value))}
-                                    className="h-9 rounded-lg border bg-background px-3 text-xs font-semibold focus:border-foreground focus:outline-none"
+                                    className="h-9 rounded-full border border-slate-200/80 bg-[#F6F8F9] px-3.5 text-xs font-semibold text-[#151A1C] focus:border-[#46797B] focus:outline-none"
                                 >
                                     {payrolls.map((p) => (
                                         <option key={p.id} value={p.id}>
@@ -399,14 +394,14 @@ export default function PayrollIndex({
 
                                 <span
                                     className={cn(
-                                        'rounded-full px-2.5 py-0.5 text-xs font-medium',
+                                        'rounded-full px-2.5 py-0.5 text-xs font-semibold',
                                         statusConfig[selectedPayroll.status].className,
                                     )}
                                 >
                                     {statusConfig[selectedPayroll.status].label}
                                 </span>
 
-                                <span className="text-xs text-muted-foreground">
+                                <span className="text-xs text-slate-400">
                                     Cut-off: {selectedPayroll.start_date_formatted} –{' '}
                                     {selectedPayroll.end_date_formatted}
                                 </span>
@@ -415,9 +410,9 @@ export default function PayrollIndex({
                             <div className="flex flex-wrap items-center gap-2">
                                 <a
                                     href={route('payroll.export-bank', selectedPayroll.id)}
-                                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-background px-3 text-xs font-semibold text-foreground hover:bg-muted"
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-4 text-xs font-semibold text-[#151A1C] transition hover:bg-[#EAF2F3] hover:text-[#24494B]"
                                 >
-                                    <Download className="size-3.5" />
+                                    <Download className="size-3.5 text-[#46797B]" />
                                     <span>Export CSV Transfer BCA/BNI</span>
                                 </a>
 
@@ -441,7 +436,7 @@ export default function PayrollIndex({
                                                     { preserveScroll: true },
                                                 );
                                             }}
-                                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-background px-3 text-xs font-semibold text-foreground hover:bg-muted"
+                                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-4 text-xs font-semibold text-[#151A1C] transition hover:bg-[#EAF2F3] hover:text-[#24494B]"
                                         >
                                             <RefreshCw className="size-3.5" />
                                             <span>Hitung Ulang Absensi</span>
@@ -450,7 +445,7 @@ export default function PayrollIndex({
                                         <button
                                             type="button"
                                             onClick={handleFinalize}
-                                            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-foreground px-3.5 text-xs font-semibold text-background hover:bg-foreground/90"
+                                            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#162328] px-4 text-xs font-semibold text-white transition hover:bg-[#1E3B42]"
                                         >
                                             <Lock className="size-3.5" />
                                             <span>Finalisasi Payroll</span>
@@ -459,7 +454,7 @@ export default function PayrollIndex({
                                         <button
                                             type="button"
                                             onClick={handleDeleteDraft}
-                                            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
                                         >
                                             <Trash2 className="size-3.5" />
                                             <span>Hapus Draft</span>
@@ -471,7 +466,7 @@ export default function PayrollIndex({
                                     <button
                                         type="button"
                                         onClick={handleMarkPaid}
-                                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-success px-3.5 text-xs font-semibold text-white hover:bg-success/90"
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-emerald-600 px-4 text-xs font-semibold text-white transition hover:bg-emerald-700"
                                     >
                                         <CheckCircle2 className="size-3.5" />
                                         <span>Tandai Sudah Dibayar (Paid)</span>
@@ -481,65 +476,70 @@ export default function PayrollIndex({
                         </div>
 
                         {/* 4 Summary Metrics */}
-                        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                            <div className="rounded-xl border bg-card p-4">
-                                <p className="text-xs font-medium text-muted-foreground">
-                                    Total Net Payroll
-                                </p>
-                                <p className="mt-2 font-mono text-xl font-bold tracking-tight tabular-nums md:text-2xl">
+                        <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+                            <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                                <div className="flex items-start justify-between gap-2">
+                                    <p className="text-[12px] font-medium text-slate-500">
+                                        Total Net Payroll
+                                    </p>
+                                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                        <Banknote className="size-4" />
+                                    </span>
+                                </div>
+                                <p className="mt-2 font-mono text-xl font-semibold tracking-tight text-[#151A1C] tabular-nums md:text-2xl">
                                     {formatRp(selectedPayroll.total_amount)}
                                 </p>
-                                <p className="mt-1 text-[11px] text-muted-foreground">
+                                <p className="mt-1 text-[11px] text-slate-400">
                                     {selectedPayroll.items_count} penerima gaji aktif
                                 </p>
                             </div>
 
-                            <div className="rounded-xl border bg-card p-4">
-                                <p className="text-xs font-medium text-muted-foreground">
+                            <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                                <p className="text-[12px] font-medium text-slate-500">
                                     Total Lembur Disetujui
                                 </p>
-                                <p className="mt-2 font-mono text-xl font-bold tracking-tight text-primary tabular-nums md:text-2xl">
+                                <p className="mt-2 font-mono text-xl font-semibold tracking-tight text-[#46797B] tabular-nums md:text-2xl">
                                     {formatRp(selectedPayroll.total_overtime_amount)}
                                 </p>
-                                <p className="mt-1 text-[11px] text-muted-foreground">
+                                <p className="mt-1 text-[11px] text-slate-400">
                                     Otomatis dari modul Lembur
                                 </p>
                             </div>
 
-                            <div className="rounded-xl border bg-card p-4">
-                                <p className="text-xs font-medium text-muted-foreground">
+                            <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                                <p className="text-[12px] font-medium text-slate-500">
                                     {selectedPayroll.type === 'thr'
                                         ? 'Total THR & Insentif'
                                         : 'Total Insentif / Bonus'}
                                 </p>
-                                <p className="mt-2 font-mono text-xl font-bold tracking-tight text-emerald-700 tabular-nums md:text-2xl">
+                                <p className="mt-2 font-mono text-xl font-semibold tracking-tight text-emerald-700 tabular-nums md:text-2xl">
                                     {formatRp(selectedPayroll.total_bonus_thr)}
                                 </p>
-                                <p className="mt-1 text-[11px] text-muted-foreground">
+                                <p className="mt-1 text-[11px] text-slate-400">
                                     {selectedPayroll.type === 'thr'
                                         ? 'Sesuai Permenaker No. 6 Tahun 2016'
                                         : 'Insentif proyek & bonus kinerja'}
                                 </p>
                             </div>
 
-                            <div className="rounded-xl border bg-card p-4">
-                                <p className="text-xs font-medium text-muted-foreground">
+                            <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                                <p className="text-[12px] font-medium text-slate-500">
                                     Total Potongan
                                 </p>
-                                <p className="mt-2 font-mono text-xl font-bold tracking-tight text-rose-700 tabular-nums md:text-2xl">
+                                <p className="mt-2 font-mono text-xl font-semibold tracking-tight text-rose-700 tabular-nums md:text-2xl">
                                     {formatRp(selectedPayroll.total_deduction)}
                                 </p>
-                                <p className="mt-1 text-[11px] text-muted-foreground">
+                                <p className="mt-1 text-[11px] text-slate-400">
                                     Alpha &amp; kasbon / potongan lainnya
                                 </p>
                             </div>
                         </div>
 
                         {/* Employee Payroll Table */}
-                        <div className="overflow-hidden rounded-xl border bg-card">
+                        <div className="overflow-hidden rounded-[22px] border border-slate-200/70 bg-white shadow-sm">
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left text-xs">
-                                    <thead className="border-b bg-muted/40 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                                    <thead className="border-b border-slate-100 bg-[#F6F8F9] text-[10.5px] font-semibold tracking-wider text-slate-500 uppercase">
                                         <tr>
                                             <th className="px-4 py-3">Karyawan</th>
                                             <th className="px-4 py-3">Rekening Bank</th>

@@ -170,63 +170,66 @@ export default function MyProfile({ profile, kpi, slips }: Props) {
         <AppShell initialRole={initialRole} initialActive="profil">
             <Head title="Profil Saya" />
 
-            <div className="space-y-6 pb-10">
+            <div className="mx-auto max-w-[1400px] space-y-5 pb-10">
                 <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-stone-900">
+                    <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
+                        Akun &amp; Kinerja Pribadi
+                    </p>
+                    <h1 className="mt-0.5 text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
                         Profil Saya
                     </h1>
-                    <p className="mt-0.5 text-sm text-stone-500">
+                    <p className="mt-1 text-xs text-slate-500">
                         Informasi kepegawaian, ringkasan kinerja pribadi, serta
                         akses privat slip gaji Anda.
                     </p>
                 </div>
 
                 {flash?.success && (
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                    <div className="rounded-[18px] border border-emerald-200/80 bg-emerald-50/90 px-4 py-3 text-xs font-medium text-emerald-800 shadow-sm">
                         {flash.success}
                     </div>
                 )}
                 {(flash?.error || photoError) && (
-                    <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                    <div className="rounded-[18px] border border-rose-200/80 bg-rose-50/90 px-4 py-3 text-xs font-medium text-rose-700 shadow-sm">
                         {photoError ?? flash?.error}
                     </div>
                 )}
 
                 {/* Header Profil & Upload Foto */}
-                <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+                <div className="rounded-[22px] border border-slate-200/70 bg-white p-6 shadow-sm">
                     <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
                         <div className="flex items-center gap-4">
                             <div className="relative">
                                 <MemberAvatar
                                     id={profile.id}
                                     name={profile.name}
-                                    photoUrl={profile.photo_url}
-                                    className="h-20 w-20 text-xl ring-4 ring-stone-100"
+                                    photoUrl={profile.photo_url || auth?.portraitUrl}
+                                    className="h-20 w-20 text-xl ring-4 ring-[#EAF2F3]"
                                 />
                             </div>
                             <div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <h2 className="text-xl font-bold text-stone-900">
+                                    <h2 className="text-xl font-semibold text-[#151A1C]">
                                         {profile.name}
                                     </h2>
-                                    <span className="inline-flex items-center rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-700">
+                                    <span className="inline-flex items-center rounded-full bg-[#EAF2F3] px-2.5 py-0.5 font-mono text-xs font-semibold text-[#24494B]">
                                         {profile.employee_code}
                                     </span>
-                                    <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                                    <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
                                         {profile.employment_status}
                                     </span>
                                 </div>
-                                <p className="mt-1 text-sm font-medium text-stone-700">
+                                <p className="mt-1 text-sm font-medium text-slate-600">
                                     {profile.position} · {profile.department}
                                 </p>
-                                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-stone-500">
+                                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
                                     <span className="inline-flex items-center gap-1.5">
-                                        <Mail className="h-3.5 w-3.5" />
+                                        <Mail className="h-3.5 w-3.5 text-[#46797B]" />
                                         {profile.email}
                                     </span>
                                     {profile.phone && (
                                         <span className="inline-flex items-center gap-1.5">
-                                            <Phone className="h-3.5 w-3.5" />
+                                            <Phone className="h-3.5 w-3.5 text-[#46797B]" />
                                             {profile.phone}
                                         </span>
                                     )}
@@ -246,7 +249,7 @@ export default function MyProfile({ profile, kpi, slips }: Props) {
                                 type="button"
                                 disabled={uploadingPhoto}
                                 onClick={() => fileInputRef.current?.click()}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-stone-800 disabled:opacity-50"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-110 disabled:opacity-50"
                             >
                                 <Camera className="h-3.5 w-3.5" />
                                 {uploadingPhoto
@@ -260,7 +263,7 @@ export default function MyProfile({ profile, kpi, slips }: Props) {
                                     type="button"
                                     disabled={uploadingPhoto}
                                     onClick={handleDeletePhoto}
-                                    className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-medium text-stone-600 transition hover:bg-stone-50 disabled:opacity-50"
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-4 text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
                                 >
                                     <Trash2 className="h-3.5 w-3.5" />
                                     Reset Default
@@ -273,65 +276,73 @@ export default function MyProfile({ profile, kpi, slips }: Props) {
                 {/* KPI & Kinerja Pribadi */}
                 <div className="space-y-3">
                     <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-semibold tracking-wide text-stone-700 uppercase">
-                            Ringkasan KPI & Kinerja Pribadi
+                        <h3 className="text-[11px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
+                            Ringkasan KPI &amp; Kinerja Pribadi
                         </h3>
-                        <span className="text-xs text-stone-400">
-                            Data realtime dari absensi, project, & lembur
+                        <span className="text-xs text-slate-400">
+                            Data realtime dari absensi, project, &amp; lembur
                         </span>
                     </div>
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-                            <div className="flex items-center justify-between text-xs font-medium text-stone-500">
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+                        <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                            <div className="flex items-start justify-between gap-2 text-[12px] font-medium text-slate-500">
                                 <span>Kehadiran Bulan Ini</span>
-                                <CalendarCheck2 className="h-4 w-4 text-emerald-600" />
+                                <span className="flex size-8 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                                    <CalendarCheck2 className="h-4 w-4" />
+                                </span>
                             </div>
-                            <p className="mt-2 text-2xl font-bold text-stone-900">
-                                {kpi.present_days_month} Hari
+                            <p className="mt-2 text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
+                                {kpi.present_days_month} <span className="text-sm font-normal text-slate-400">Hari</span>
                             </p>
-                            <p className="mt-1 text-xs text-stone-500">
+                            <p className="mt-1 text-[11px] text-slate-400">
                                 Tercatat hadir / terlambat bulan berjalan
                             </p>
                         </div>
 
-                        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-                            <div className="flex items-center justify-between text-xs font-medium text-stone-500">
+                        <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                            <div className="flex items-start justify-between gap-2 text-[12px] font-medium text-slate-500">
                                 <span>Proyek Aktif</span>
-                                <FolderKanban className="h-4 w-4 text-amber-600" />
+                                <span className="flex size-8 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                    <FolderKanban className="h-4 w-4" />
+                                </span>
                             </div>
-                            <p className="mt-2 text-2xl font-bold text-stone-900">
-                                {kpi.active_projects_count} Proyek
+                            <p className="mt-2 text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
+                                {kpi.active_projects_count} <span className="text-sm font-normal text-slate-400">Proyek</span>
                             </p>
-                            <p className="mt-1 text-xs text-stone-500">
+                            <p className="mt-1 text-[11px] text-slate-400">
                                 Proyek yang Anda ikuti saat ini
                             </p>
                         </div>
 
-                        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-                            <div className="flex items-center justify-between text-xs font-medium text-stone-500">
+                        <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                            <div className="flex items-start justify-between gap-2 text-[12px] font-medium text-slate-500">
                                 <span>Tugas Kanban Selesai</span>
-                                <CheckCircle2 className="h-4 w-4 text-blue-600" />
+                                <span className="flex size-8 items-center justify-center rounded-full bg-[#EAF2F3] text-[#24494B]">
+                                    <CheckCircle2 className="h-4 w-4" />
+                                </span>
                             </div>
-                            <p className="mt-2 text-2xl font-bold text-stone-900">
+                            <p className="mt-2 text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
                                 {kpi.done_tasks}/{kpi.total_tasks}
-                                <span className="ml-2 text-sm font-semibold text-blue-600">
-                                    ({kpi.task_completion_rate}%)
+                                <span className="ml-2 rounded-full bg-[#EAF2F3] px-2 py-0.5 text-xs font-semibold text-[#24494B]">
+                                    {kpi.task_completion_rate}%
                                 </span>
                             </p>
-                            <p className="mt-1 text-xs text-stone-500">
+                            <p className="mt-1 text-[11px] text-slate-400">
                                 Tingkat penyelesaian tugas yang ditugaskan
                             </p>
                         </div>
 
-                        <div className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-                            <div className="flex items-center justify-between text-xs font-medium text-stone-500">
+                        <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                            <div className="flex items-start justify-between gap-2 text-[12px] font-medium text-slate-500">
                                 <span>Jam Lembur Disetujui</span>
-                                <Clock className="h-4 w-4 text-purple-600" />
+                                <span className="flex size-8 items-center justify-center rounded-full bg-violet-50 text-violet-600">
+                                    <Clock className="h-4 w-4" />
+                                </span>
                             </div>
-                            <p className="mt-2 text-2xl font-bold text-stone-900">
-                                {kpi.overtime_hours_month} Jam
+                            <p className="mt-2 text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
+                                {kpi.overtime_hours_month} <span className="text-sm font-normal text-slate-400">Jam</span>
                             </p>
-                            <p className="mt-1 text-xs text-stone-500">
+                            <p className="mt-1 text-[11px] text-slate-400">
                                 Akumulasi lembur disetujui bulan ini
                             </p>
                         </div>
@@ -339,11 +350,13 @@ export default function MyProfile({ profile, kpi, slips }: Props) {
                 </div>
 
                 {/* Informasi Kepegawaian & Rekening (Read-Only, Tanpa Nominal Gaji) */}
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                    <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-                        <div className="mb-4 flex items-center gap-2 border-b border-stone-100 pb-3">
-                            <Briefcase className="h-4 w-4 text-stone-700" />
-                            <h3 className="text-sm font-semibold text-stone-900">
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                    <div className="rounded-[22px] border border-slate-200/70 bg-white p-5 shadow-sm">
+                        <div className="mb-4 flex items-center gap-2.5 border-b border-slate-100 pb-3">
+                            <span className="flex size-8 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                <Briefcase className="h-4 w-4" />
+                            </span>
+                            <h3 className="text-[14.5px] font-semibold text-[#151A1C]">
                                 Informasi Kepegawaian
                             </h3>
                         </div>
@@ -401,15 +414,17 @@ export default function MyProfile({ profile, kpi, slips }: Props) {
                         </dl>
                     </div>
 
-                    <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-                        <div className="mb-4 flex items-center justify-between border-b border-stone-100 pb-3">
-                            <div className="flex items-center gap-2">
-                                <CreditCard className="h-4 w-4 text-stone-700" />
-                                <h3 className="text-sm font-semibold text-stone-900">
+                    <div className="rounded-[22px] border border-slate-200/70 bg-white p-5 shadow-sm">
+                        <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+                            <div className="flex items-center gap-2.5">
+                                <span className="flex size-8 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                    <CreditCard className="h-4 w-4" />
+                                </span>
+                                <h3 className="text-[14.5px] font-semibold text-[#151A1C]">
                                     Rekening Penerima Payroll
                                 </h3>
                             </div>
-                            <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-600">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#F6F8F9] px-2.5 py-0.5 text-[11px] font-medium text-slate-500">
                                 <Lock className="h-3 w-3" />
                                 Hanya Admin
                             </span>

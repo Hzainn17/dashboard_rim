@@ -146,7 +146,7 @@ class DailyTaskController extends Controller
             return [
                 'id' => $staff->id,
                 'name' => $staff->name,
-                'photo_url' => $staff->photo_url,
+                'photo_url' => $staff->photo_url ?: $staff->resolvedPortraitUrl(),
                 'position' => $staff->employee?->position ?? 'Staf Studio',
                 'department' => $staff->employee?->department ?? 'Perencanaan',
                 'is_lead' => $staff->isDivisionLead(),

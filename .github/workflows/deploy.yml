@@ -112,7 +112,7 @@ jobs:
             set -e
             umask 0002
             cd "${{ secrets.VPS_PATH }}"
-            mkdir -p bootstrap/cache storage/framework/{cache,sessions,views} storage/logs public/uploads/{avatars,company,portfolios,project-covers,site-visits,client-briefs}
+            mkdir -p bootstrap/cache storage/framework/{cache,sessions,views} storage/logs public/uploads/{avatars,portraits,company,portfolios,project-covers,site-visits,client-briefs,brief-references}
             composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
             php artisan migrate --force
             php artisan optimize:clear

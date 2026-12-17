@@ -634,15 +634,15 @@ export default function AttendanceMonitoring({
         <>
             <Head title="Rekap & Monitoring" />
             <AppShell initialRole={initialRole} initialActive="presensi-rekap">
-                <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
-                    {/* Header */}
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
+                    {/* Editorial Header */}
+                    <div className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between">
                         <div className="flex flex-col gap-1">
-                            <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-                                Live Tracker & Rekap Bulanan Payroll
+                            <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
+                                Live Tracker &amp; Rekap Bulanan Payroll
                             </p>
-                            <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
-                                Rekap & Monitoring Tim
+                            <h1 className="text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
+                                Rekap &amp; Monitoring Tim
                             </h1>
                         </div>
 
@@ -650,23 +650,23 @@ export default function AttendanceMonitoring({
                             <button
                                 type="button"
                                 onClick={() => openAttendanceAdjust()}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-4 text-xs font-semibold text-[#151A1C] shadow-sm transition-colors hover:bg-[#EAF2F3] hover:text-[#24494B]"
                             >
-                                <PencilLine className="size-3.5" />
-                                Koreksi Absen Manual
+                                <PencilLine className="size-3.5 text-[#46797B]" />
+                                Koreksi Absen
                             </button>
                             <button
                                 type="button"
                                 onClick={() => openOvertimeAdjust()}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-4 text-xs font-semibold text-[#151A1C] shadow-sm transition-colors hover:bg-[#EAF2F3] hover:text-[#24494B]"
                             >
-                                <Timer className="size-3.5 text-primary" />
-                                Koreksi / Input Lembur Manual
+                                <Timer className="size-3.5 text-[#46797B]" />
+                                Input Lembur
                             </button>
                             <button
                                 type="button"
                                 onClick={() => openWaOvertimeModal()}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-4 text-xs font-semibold text-emerald-800 shadow-sm transition-colors hover:bg-emerald-100"
                             >
                                 <MessageCircle className="size-3.5 text-emerald-700" />
                                 Rekap WA Lembur
@@ -676,49 +676,51 @@ export default function AttendanceMonitoring({
                                     month: filters.month,
                                     year: filters.year,
                                 })}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-110"
                             >
                                 <Download className="size-3.5" />
-                                Ekspor CSV Rekap
+                                Ekspor CSV
                             </a>
                         </div>
                     </div>
 
                     {flash?.success && (
-                        <div className="flex items-center gap-2.5 rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">
-                            <CheckCircle2 className="size-4 shrink-0" />
+                        <div className="flex items-center gap-2.5 rounded-[18px] border border-emerald-200/80 bg-emerald-50/90 px-4 py-3 text-xs font-medium text-emerald-800 shadow-sm">
+                            <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
                             <span>{flash.success}</span>
                         </div>
                     )}
 
                     {/* 4 Live Tracker Cards */}
-                    <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <section className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
                         {trackerCards.map((m) => {
                             const Icon = m.icon;
                             return (
                                 <div
                                     key={m.label}
-                                    className="flex flex-col gap-3 rounded-xl border bg-card p-4"
+                                    className="flex flex-col gap-2.5 rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5"
                                 >
-                                    <div className="flex items-center justify-between gap-2">
-                                        <p className="text-xs font-medium text-muted-foreground">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <p className="text-[12px] font-medium text-slate-500">
                                             {m.label}
                                         </p>
-                                        <Icon className="size-4 text-muted-foreground" />
+                                        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                            <Icon className="size-4" />
+                                        </span>
                                     </div>
-                                    <p className="flex items-baseline gap-1">
-                                        <span className="text-2xl font-semibold tracking-tight tabular-nums md:text-3xl">
+                                    <p className="flex items-baseline gap-1.5">
+                                        <span className="text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
                                             {m.value}
                                         </span>
-                                        <span className="text-sm text-muted-foreground">{m.suffix}</span>
+                                        <span className="text-xs text-slate-400">{m.suffix}</span>
                                     </p>
-                                    <div className="h-1 overflow-hidden rounded-full bg-muted">
+                                    <div className="h-1.5 overflow-hidden rounded-full bg-[#EAF2F3]">
                                         <div
-                                            className="h-full rounded-full bg-foreground/80"
+                                            className="h-full rounded-full bg-gradient-to-r from-[#1E3B42] to-[#46797B]"
                                             style={{ width: `${Math.min(100, m.ratio * 100)}%` }}
                                         />
                                     </div>
-                                    <p className="text-[11px] text-muted-foreground">{m.hint}</p>
+                                    <p className="text-[11px] text-slate-400">{m.hint}</p>
                                 </div>
                             );
                         })}
@@ -777,25 +779,25 @@ export default function AttendanceMonitoring({
                     )}
 
                     {/* Monthly Recap Table */}
-                    <section className="flex flex-col rounded-xl border bg-card">
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
+                    <section className="flex flex-col overflow-hidden rounded-[22px] border border-slate-200/70 bg-white shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
                             <div>
-                                <h2 className="text-sm font-semibold">
-                                    Tabel Rekapitulasi Kehadiran & Lembur Bulanan
+                                <h2 className="text-[14.5px] font-semibold text-[#151A1C]">
+                                    Tabel Rekapitulasi Kehadiran &amp; Lembur Bulanan
                                 </h2>
-                                <p className="text-xs text-muted-foreground">
+                                <p className="mt-0.5 text-xs text-slate-400">
                                     Data kehadiran dan jam lembur ini otomatis ditarik saat kalkulasi Payroll Gaji
                                 </p>
                             </div>
 
                             <div className="flex items-center gap-2">
-                                <SlidersHorizontal className="size-3.5 text-muted-foreground" />
+                                <SlidersHorizontal className="size-3.5 text-slate-400" />
                                 <select
                                     value={filters.month}
                                     onChange={(e) =>
                                         handleFilterChange(Number(e.target.value), filters.year)
                                     }
-                                    className="h-8 rounded-lg border bg-background px-2.5 text-xs font-medium outline-none"
+                                    className="h-8 rounded-full border border-slate-200/80 bg-[#F6F8F9] px-3 text-xs font-medium text-[#151A1C] outline-none focus:border-[#46797B]"
                                 >
                                     {monthNames.map((name, idx) => (
                                         <option key={name} value={idx + 1}>
@@ -808,7 +810,7 @@ export default function AttendanceMonitoring({
                                     onChange={(e) =>
                                         handleFilterChange(filters.month, Number(e.target.value))
                                     }
-                                    className="h-8 rounded-lg border bg-background px-2.5 text-xs font-medium outline-none"
+                                    className="h-8 rounded-full border border-slate-200/80 bg-[#F6F8F9] px-3 text-xs font-medium text-[#151A1C] outline-none focus:border-[#46797B]"
                                 >
                                     {[2025, 2026, 2027].map((yr) => (
                                         <option key={yr} value={yr}>
@@ -951,19 +953,19 @@ export default function AttendanceMonitoring({
                     </section>
 
                     {/* Logs Section: Tabs for Daily Attendance Logs vs Overtime Logs */}
-                    <section className="flex flex-col rounded-xl border bg-card">
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5">
-                            <div role="tablist" className="flex gap-1 rounded-lg border bg-muted/50 p-1">
+                    <section className="flex flex-col overflow-hidden rounded-[22px] border border-slate-200/70 bg-white shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+                            <div role="tablist" className="inline-flex gap-1 rounded-full border border-slate-200/80 bg-[#F6F8F9] p-1">
                                 <button
                                     type="button"
                                     role="tab"
                                     aria-selected={logTab === 'attendance'}
                                     onClick={() => setLogTab('attendance')}
                                     className={cn(
-                                        'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                                        'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors',
                                         logTab === 'attendance'
-                                            ? 'bg-card text-foreground shadow-xs'
-                                            : 'text-muted-foreground hover:text-foreground',
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-slate-500 hover:text-[#151A1C]',
                                     )}
                                 >
                                     <CalendarDays className="size-3.5" />
@@ -975,10 +977,10 @@ export default function AttendanceMonitoring({
                                     aria-selected={logTab === 'overtime'}
                                     onClick={() => setLogTab('overtime')}
                                     className={cn(
-                                        'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                                        'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors',
                                         logTab === 'overtime'
-                                            ? 'bg-card text-foreground shadow-xs'
-                                            : 'text-muted-foreground hover:text-foreground',
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-slate-500 hover:text-[#151A1C]',
                                     )}
                                 >
                                     <Timer className="size-3.5" />
@@ -987,15 +989,15 @@ export default function AttendanceMonitoring({
                             </div>
 
                             {logTab === 'attendance' && (
-                                <div className="flex items-center gap-1 rounded-lg border bg-muted/40 p-0.5 text-[11px]">
+                                <div className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 bg-[#F6F8F9] p-0.5 text-[11px]">
                                     <button
                                         type="button"
                                         onClick={() => setAttendanceView('calendar')}
                                         className={cn(
-                                            'inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors',
+                                            'inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold transition-colors',
                                             attendanceView === 'calendar'
-                                                ? 'bg-card text-foreground shadow-2xs'
-                                                : 'text-muted-foreground hover:text-foreground',
+                                                ? 'bg-white text-[#151A1C] shadow-sm'
+                                                : 'text-slate-500 hover:text-[#151A1C]',
                                         )}
                                     >
                                         <CalendarDays className="size-3" />
@@ -1005,10 +1007,10 @@ export default function AttendanceMonitoring({
                                         type="button"
                                         onClick={() => setAttendanceView('table')}
                                         className={cn(
-                                            'inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors',
+                                            'inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold transition-colors',
                                             attendanceView === 'table'
-                                                ? 'bg-card text-foreground shadow-2xs'
-                                                : 'text-muted-foreground hover:text-foreground',
+                                                ? 'bg-white text-[#151A1C] shadow-sm'
+                                                : 'text-slate-500 hover:text-[#151A1C]',
                                         )}
                                     >
                                         <List className="size-3" />

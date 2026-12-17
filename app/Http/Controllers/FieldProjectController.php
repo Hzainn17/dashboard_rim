@@ -94,7 +94,7 @@ class FieldProjectController extends Controller
                 'members' => $p->members->map(fn (User $m): array => [
                     'id' => $m->id,
                     'name' => $m->name,
-                    'photo_url' => $m->photo_url,
+                    'photo_url' => $m->photo_url ?: $m->resolvedPortraitUrl(),
                     'role_in_project' => $m->pivot->role_in_project ?? 'Tim Lapangan',
                 ])->values()->all(),
             ];
@@ -151,7 +151,7 @@ class FieldProjectController extends Controller
                 'participants' => $e->participants->map(fn (User $u): array => [
                     'id' => $u->id,
                     'name' => $u->name,
-                    'photo_url' => $u->photo_url,
+                    'photo_url' => $u->photo_url ?: $u->resolvedPortraitUrl(),
                     'position' => $u->employee?->position ?? 'Tim Lapangan',
                 ])->values()->all(),
             ])
@@ -411,7 +411,7 @@ class FieldProjectController extends Controller
                 'members' => $project->members->map(fn (User $m): array => [
                     'id' => $m->id,
                     'name' => $m->name,
-                    'photo_url' => $m->photo_url,
+                    'photo_url' => $m->photo_url ?: $m->resolvedPortraitUrl(),
                     'position' => $m->employee?->position ?? 'Tim Lapangan',
                     'role_in_project' => $m->pivot->role_in_project ?? 'Tim Lapangan',
                 ])->values()->all(),

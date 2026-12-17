@@ -44,6 +44,8 @@ class EmployeeController extends Controller
                 'role' => $user->role->value,
                 'is_active' => $user->is_active,
                 'photo_url' => $user->photo_url,
+                'portrait_url' => $user->portrait_url,
+                'resolved_portrait_url' => $user->resolvedPortraitUrl(),
                 'employee_code' => $emp?->employee_code ?? sprintf('RIM-%03d', $user->id),
                 'position' => $emp?->position ?? ($user->isAdmin() ? 'Principal Architect' : 'Staf Studio'),
                 'department' => $emp?->department ?? 'Perencanaan',
@@ -86,6 +88,7 @@ class EmployeeController extends Controller
             'employees' => $employees->values(),
             'stats' => $stats,
             'nextEmployeeCode' => $nextCode,
+            'teamPortraits' => User::availableTeamPortraits(),
         ]);
     }
 
@@ -219,6 +222,92 @@ class EmployeeController extends Controller
     }
 
     /**
+     * Assign a bundled studio cutout portrait or upload a new portrait image for an employee (Super Admin only).
+     */
+    public function updatePortrait(Request $request, User $employee): RedirectResponse
+    {
+        if (! $request->user()?->isSuperAdmin()) {
+            abort(403);
+        }
+
+        $allowedPresetUrls = collect(User::availableTeamPortraits())->pluck('url')->all();
+
+        $validated = $request->validate([
+            'preset_url' => ['nullable', 'string'],
+            'portrait' => ['nullable', 'image', 'mimes:png,webp,jpg,jpeg', 'max:5120'],
+        ]);
+
+        if (! $request->hasFile('portrait') && empty($validated['preset_url'])) {
+            return redirect()->back()->with('error', 'Pilih foto dari galeri tim atau upload file PNG/JPG baru.');
+        }
+
+        $previousPortrait = $employee->portrait_url;
+        $newPortraitUrl = null;
+
+        if ($request->hasFile('portrait')) {
+            $file = $request->file('portrait');
+            $dir = public_path('uploads/portraits');
+            if (! File::isDirectory($dir)) {
+                File::makeDirectory($dir, 0755, true);
+            }
+
+            $ext = strtolower($file->getClientOriginalExtension() ?: 'png');
+            $filename = "portrait_{$employee->id}_".time().'.'.$ext;
+            $file->move($dir, $filename);
+            $newPortraitUrl = "/uploads/portraits/{$filename}";
+        } else {
+            $presetUrl = (string) $validated['preset_url'];
+            if (! in_array($presetUrl, $allowedPresetUrls, true)) {
+                return redirect()->back()->with('error', 'Pilihan foto tim tidak valid.');
+            }
+            $newPortraitUrl = $presetUrl;
+        }
+
+        if (
+            $previousPortrait
+            && $previousPortrait !== $newPortraitUrl
+            && str_starts_with($previousPortrait, '/uploads/portraits/')
+        ) {
+            $oldPath = public_path(ltrim($previousPortrait, '/'));
+            if (File::exists($oldPath)) {
+                File::delete($oldPath);
+            }
+        }
+
+        $employee->update(['portrait_url' => $newPortraitUrl]);
+
+        ActivityLog::record(
+            action: 'employee.updated',
+            description: "{$request->user()->name} memperbarui foto portrait dashboard {$employee->name}",
+            reference: $employee,
+            user: $request->user(),
+        );
+
+        return redirect()->route('employees.index')->with('success', "Foto portrait {$employee->name} berhasil diperbarui.");
+    }
+
+    /**
+     * Remove a custom portrait image assigned to an employee (Super Admin only).
+     */
+    public function deletePortrait(Request $request, User $employee): RedirectResponse
+    {
+        if (! $request->user()?->isSuperAdmin()) {
+            abort(403);
+        }
+
+        if ($employee->portrait_url && str_starts_with($employee->portrait_url, '/uploads/portraits/')) {
+            $oldPath = public_path(ltrim($employee->portrait_url, '/'));
+            if (File::exists($oldPath)) {
+                File::delete($oldPath);
+            }
+        }
+
+        $employee->update(['portrait_url' => null]);
+
+        return redirect()->route('employees.index')->with('success', "Foto portrait kustom {$employee->name} direset.");
+    }
+
+    /**
      * Permanently delete an employee account and reassign/clean up restricted references.
      */
     public function destroy(Request $request, User $employee): RedirectResponse
@@ -254,6 +343,13 @@ class EmployeeController extends Controller
                 $photoPath = public_path(ltrim($employee->photo_url, '/'));
                 if (File::exists($photoPath)) {
                     File::delete($photoPath);
+                }
+            }
+
+            if ($employee->portrait_url && str_starts_with($employee->portrait_url, '/uploads/portraits/')) {
+                $portraitPath = public_path(ltrim($employee->portrait_url, '/'));
+                if (File::exists($portraitPath)) {
+                    File::delete($portraitPath);
                 }
             }
 

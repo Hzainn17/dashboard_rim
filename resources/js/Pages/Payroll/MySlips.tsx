@@ -53,30 +53,25 @@ export default function MySlips({ auth, slips }: Props) {
         <AppShell initialRole={initialRole} initialActive="slip">
             <Head title="Slip Gaji Saya" />
 
-            <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
+            <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
                 <div className="flex flex-col gap-1">
-                    <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                    <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
                         Dokumen Penghasilan Resmi
                     </p>
-                    <div className="flex items-center gap-2.5">
-                        <span className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                            <FileText className="size-5" />
-                        </span>
-                        <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
-                            Slip Gaji Saya
-                        </h1>
-                    </div>
+                    <h1 className="text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
+                        Slip Gaji Saya
+                    </h1>
                 </div>
 
                 {slips.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed bg-card px-6 py-16 text-center">
-                        <div className="flex size-14 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+                    <div className="flex flex-col items-center justify-center rounded-[22px] border border-dashed border-slate-300/80 bg-white px-6 py-16 text-center shadow-sm">
+                        <div className="flex size-14 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
                             <Banknote className="size-7" />
                         </div>
-                        <h2 className="mt-4 text-base font-semibold">
+                        <h2 className="mt-4 text-base font-semibold text-[#151A1C]">
                             Belum Ada Slip Gaji Resmi
                         </h2>
-                        <p className="mt-1 max-w-md text-xs text-muted-foreground">
+                        <p className="mt-1 max-w-md text-xs text-slate-400">
                             Slip gaji bulanan akan muncul otomatis di sini setelah Admin / Finance
                             memfinalisasi periode payroll.
                         </p>
@@ -86,18 +81,23 @@ export default function MySlips({ auth, slips }: Props) {
                         {slips.map((slip) => (
                             <article
                                 key={slip.id}
-                                className="flex flex-col justify-between rounded-2xl border bg-card p-5 shadow-xs"
+                                className="flex flex-col justify-between rounded-[22px] border border-slate-200/70 bg-white p-5 shadow-sm"
                             >
                                 <div>
-                                    <div className="flex flex-wrap items-start justify-between gap-2 border-b pb-4">
-                                        <div>
-                                            <h2 className="text-base font-bold text-foreground">
-                                                {slip.period_name}
-                                            </h2>
-                                            <p className="text-xs text-muted-foreground">
-                                                Cut-off: {slip.start_date_formatted} –{' '}
-                                                {slip.end_date_formatted}
-                                            </p>
+                                    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-4">
+                                        <div className="flex items-center gap-3">
+                                            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                                <FileText className="size-4" />
+                                            </span>
+                                            <div>
+                                                <h2 className="text-[15px] font-semibold text-[#151A1C]">
+                                                    {slip.period_name}
+                                                </h2>
+                                                <p className="text-xs text-slate-400">
+                                                    Cut-off: {slip.start_date_formatted} –{' '}
+                                                    {slip.end_date_formatted}
+                                                </p>
+                                            </div>
                                         </div>
 
                                         <span
@@ -205,7 +205,7 @@ export default function MySlips({ auth, slips }: Props) {
                                         href={route('payroll.slip', slip.id)}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="inline-flex h-9 items-center gap-2 rounded-lg bg-foreground px-4 text-xs font-semibold text-background shadow-xs hover:bg-foreground/90"
+                                        className="inline-flex h-9 items-center gap-2 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-110"
                                     >
                                         <Printer className="size-3.5" />
                                         <span>Cetak / Simpan PDF</span>

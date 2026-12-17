@@ -37,6 +37,7 @@ import {
     groupBriefFields,
     isDesignStyleField,
     isImageUrl,
+    isStudioRefFile,
     mapsEmbedUrl,
     mapsOpenUrl,
 } from '@/Components/client-brief/types';
@@ -117,8 +118,11 @@ export function ProjectBriefTab({
     };
     const [isBuilderOpen, setIsBuilderOpen] = useState(false);
     const [draftFields, setDraftFields] = useState<BriefField[]>(brief.fields);
+    const [applyReferencesGlobally, setApplyReferencesGlobally] = useState(true);
     const [savingFields, setSavingFields] = useState(false);
     const [uploadingRefIdx, setUploadingRefIdx] = useState<number | null>(null);
+    const [replacingRefKey, setReplacingRefKey] = useState<string | null>(null);
+    const [uploadingOptionKey, setUploadingOptionKey] = useState<string | null>(null);
 
     // Manual response editor state (for Admin / Survey team interview entry)
     const [isEditingResponses, setIsEditingResponses] = useState(false);
@@ -198,6 +202,26 @@ export function ProjectBriefTab({
         }));
     };
 
+    const toggleManualStudioRef = (field: BriefField, refImg: BriefFile) => {
+        const current = Array.isArray(manualAnswers[field.key])
+            ? (manualAnswers[field.key] as BriefFile[])
+            : [];
+        const exists = current.some((f) => f.url === refImg.url);
+        setManualAnswer(
+            field.key,
+            exists
+                ? current.filter((f) => f.url !== refImg.url)
+                : [
+                      ...current,
+                      {
+                          url: refImg.url,
+                          name: refImg.name || 'Referensi Studio',
+                          source: 'studio_ref',
+                      },
+                  ]
+        );
+    };
+
     const handleSaveManualResponses = (e: React.FormEvent) => {
         e.preventDefault();
         setSavingResponses(true);
@@ -210,7 +234,11 @@ export function ProjectBriefTab({
             if (field.type === 'files') {
                 const existing = Array.isArray(val) ? (val as BriefFile[]) : [];
                 existing.forEach((file) => {
-                    formData.append(`existing[${field.key}][]`, file.url);
+                    if (isStudioRefFile(file, field)) {
+                        formData.append(`selected_refs[${field.key}][]`, file.url);
+                    } else {
+                        formData.append(`existing[${field.key}][]`, file.url);
+                    }
                 });
                 const added = manualNewFiles[field.key] || [];
                 added.forEach((file) => {
@@ -326,10 +354,29 @@ export function ProjectBriefTab({
             brief.fields.map((f) => ({
                 ...f,
                 options: f.options ? [...f.options] : [],
-                reference_images: f.reference_images ? [...f.reference_images] : [],
+                reference_images: f.reference_images ? f.reference_images.map((img) => ({ ...img })) : [],
+                option_images: f.option_images ? { ...f.option_images } : {},
             }))
         );
         setIsBuilderOpen(true);
+    };
+
+    const uploadSingleStudioImage = async (rawFile: File): Promise<BriefFile | null> => {
+        const { file: optimizedFile } = await prepareWebImage(rawFile, {
+            maxWidth: 1400,
+            maxHeight: 1400,
+            maxBytes: 5 * 1024 * 1024,
+            quality: 0.8,
+        });
+        const fd = new FormData();
+        fd.append('image', optimizedFile);
+        fd.append('stage_key', currentStageKey);
+        const res = await axios.post<BriefFile>(
+            route('projects.brief.reference-image', projectId),
+            fd,
+            { headers: { 'Content-Type': 'multipart/form-data' } }
+        );
+        return res.data?.url ? res.data : null;
     };
 
     const handleUploadReferenceImages = async (idx: number, fileList: FileList | null) => {
@@ -338,23 +385,8 @@ export function ProjectBriefTab({
         try {
             const uploaded: BriefFile[] = [];
             for (const rawFile of Array.from(fileList)) {
-                const { file: optimizedFile } = await prepareWebImage(rawFile, {
-                    maxWidth: 1400,
-                    maxHeight: 1400,
-                    maxBytes: 5 * 1024 * 1024,
-                    quality: 0.8,
-                });
-                const fd = new FormData();
-                fd.append('image', optimizedFile);
-                fd.append('stage_key', currentStageKey);
-                const res = await axios.post<BriefFile>(
-                    route('projects.brief.reference-image', projectId),
-                    fd,
-                    { headers: { 'Content-Type': 'multipart/form-data' } }
-                );
-                if (res.data?.url) {
-                    uploaded.push(res.data);
-                }
+                const item = await uploadSingleStudioImage(rawFile);
+                if (item) uploaded.push(item);
             }
             if (uploaded.length > 0) {
                 setDraftFields((prev) =>
@@ -365,7 +397,7 @@ export function ProjectBriefTab({
                                   reference_images: [
                                       ...(item.reference_images || []),
                                       ...uploaded,
-                                  ].slice(0, 6),
+                                  ].slice(0, 12),
                               }
                             : item
                     )
@@ -376,6 +408,95 @@ export function ProjectBriefTab({
         } finally {
             setUploadingRefIdx(null);
         }
+    };
+
+    const handleReplaceReferenceImage = async (
+        fieldIdx: number,
+        imgIdx: number,
+        fileList: FileList | null
+    ) => {
+        const rawFile = fileList?.[0];
+        if (!rawFile) return;
+        const key = `${fieldIdx}:${imgIdx}`;
+        setReplacingRefKey(key);
+        try {
+            const uploaded = await uploadSingleStudioImage(rawFile);
+            if (uploaded) {
+                setDraftFields((prev) =>
+                    prev.map((item, i) => {
+                        if (i !== fieldIdx) return item;
+                        const nextRefs = [...(item.reference_images || [])];
+                        const existingName = nextRefs[imgIdx]?.name;
+                        nextRefs[imgIdx] = {
+                            url: uploaded.url,
+                            name: existingName || uploaded.name,
+                        };
+                        return { ...item, reference_images: nextRefs };
+                    })
+                );
+            }
+        } catch {
+            window.alert('Gagal mengganti gambar referensi. Pastikan format JPG/PNG/WebP maksimal 5MB.');
+        } finally {
+            setReplacingRefKey(null);
+        }
+    };
+
+    const updateReferenceImageName = (fieldIdx: number, imgIdx: number, name: string) => {
+        setDraftFields((prev) =>
+            prev.map((item, i) => {
+                if (i !== fieldIdx) return item;
+                const nextRefs = [...(item.reference_images || [])];
+                if (nextRefs[imgIdx]) {
+                    nextRefs[imgIdx] = { ...nextRefs[imgIdx], name };
+                }
+                return { ...item, reference_images: nextRefs };
+            })
+        );
+    };
+
+    const handleUploadOptionImage = async (
+        fieldIdx: number,
+        optionLabel: string,
+        fileList: FileList | null
+    ) => {
+        const rawFile = fileList?.[0];
+        if (!rawFile) return;
+        const key = `${fieldIdx}:${optionLabel}`;
+        setUploadingOptionKey(key);
+        try {
+            const uploaded = await uploadSingleStudioImage(rawFile);
+            if (uploaded) {
+                setDraftFields((prev) =>
+                    prev.map((item, i) =>
+                        i === fieldIdx
+                            ? {
+                                  ...item,
+                                  option_images: {
+                                      ...(item.option_images || {}),
+                                      [optionLabel]: uploaded.url,
+                                  },
+                              }
+                            : item
+                    )
+                );
+            }
+        } catch {
+            window.alert('Gagal mengunggah foto gaya. Pastikan format JPG/PNG/WebP maksimal 5MB.');
+        } finally {
+            setUploadingOptionKey(null);
+        }
+    };
+
+    const resetOptionImage = (fieldIdx: number, optionLabel: string) => {
+        setDraftFields((prev) =>
+            prev.map((item, i) => {
+                if (i !== fieldIdx) return item;
+                const nextMap = { ...(item.option_images || {}) };
+                delete nextMap[optionLabel];
+                return { ...item, option_images: nextMap };
+            })
+        );
     };
 
     const removeReferenceImage = (fieldIdx: number, imgIdx: number) => {
@@ -455,12 +576,17 @@ export function ProjectBriefTab({
                     url: img.url,
                     name: img.name,
                 })),
+                option_images: f.option_images || {},
             };
         });
 
         router.put(
             route('projects.brief.update', projectId),
-            { stage_key: currentStageKey, fields: normalized },
+            {
+                stage_key: currentStageKey,
+                fields: normalized,
+                apply_references_globally: applyReferencesGlobally,
+            },
             {
                 preserveScroll: true,
                 onSuccess: () => setIsBuilderOpen(false),
@@ -925,7 +1051,10 @@ export function ProjectBriefTab({
                                                                 (val as string[]).includes(opt);
                                                             const preview = getDesignStylePreview(
                                                                 opt,
-                                                                brief.building_type
+                                                                field.key === 'gaya_interior'
+                                                                    ? 'interior'
+                                                                    : brief.building_type,
+                                                                field.option_images
                                                             );
                                                             return (
                                                                 <button
@@ -950,6 +1079,17 @@ export function ProjectBriefTab({
                                                                                 src={preview.image}
                                                                                 alt={opt}
                                                                                 loading="lazy"
+                                                                                onError={(e) => {
+                                                                                    if (
+                                                                                        preview.fallbackImage &&
+                                                                                        e.currentTarget.src !==
+                                                                                            window.location.origin +
+                                                                                                preview.fallbackImage
+                                                                                    ) {
+                                                                                        e.currentTarget.src =
+                                                                                            preview.fallbackImage;
+                                                                                    }
+                                                                                }}
                                                                                 className="h-full w-full object-cover"
                                                                             />
                                                                             {checked && (
@@ -1021,15 +1161,70 @@ export function ProjectBriefTab({
                                             })()}
 
                                             {field.type === 'files' && (() => {
-                                                const existingFiles = Array.isArray(val)
+                                                const allManualFiles = Array.isArray(val)
                                                     ? (val as BriefFile[])
                                                     : [];
+                                                const selectedRefUrls = new Set(
+                                                    allManualFiles
+                                                        .filter((f) => isStudioRefFile(f, field))
+                                                        .map((f) => f.url)
+                                                );
+                                                const existingFiles = allManualFiles.filter(
+                                                    (f) => !isStudioRefFile(f, field)
+                                                );
                                                 const addedFiles = manualNewFiles[field.key] || [];
+                                                const studioRefs = field.reference_images || [];
                                                 return (
-                                                    <div className="flex flex-col gap-2">
+                                                    <div className="flex flex-col gap-2.5">
+                                                        {studioRefs.length > 0 && (
+                                                            <div className="rounded-xl border border-[#dce8e8] bg-[#f7fbfb] p-2.5">
+                                                                <p className="mb-2 text-[11px] font-semibold text-[#2f5456]">
+                                                                    Pilih dari Referensi Tim RIM ({selectedRefUrls.size} dipilih)
+                                                                </p>
+                                                                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                                                                    {studioRefs.map((refImg, rIdx) => {
+                                                                        const picked = selectedRefUrls.has(refImg.url);
+                                                                        return (
+                                                                            <button
+                                                                                key={`${refImg.url}-${rIdx}`}
+                                                                                type="button"
+                                                                                onClick={() =>
+                                                                                    toggleManualStudioRef(field, refImg)
+                                                                                }
+                                                                                className={cn(
+                                                                                    'relative overflow-hidden rounded-lg border bg-white text-left transition',
+                                                                                    picked
+                                                                                        ? 'border-[#46797b] ring-2 ring-[#46797b]'
+                                                                                        : 'border-slate-200 hover:border-[#46797b]/50'
+                                                                                )}
+                                                                            >
+                                                                                <img
+                                                                                    src={refImg.url}
+                                                                                    alt={refImg.name || 'Referensi'}
+                                                                                    className="h-20 w-full object-cover"
+                                                                                />
+                                                                                {picked && (
+                                                                                    <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-[#46797b] text-white">
+                                                                                        <Check className="size-3" />
+                                                                                    </span>
+                                                                                )}
+                                                                                <p className="truncate px-2 py-1 text-[10.5px] font-medium text-foreground">
+                                                                                    {refImg.name || 'Referensi Studio'}
+                                                                                </p>
+                                                                            </button>
+                                                                        );
+                                                                    })}
+                                                                </div>
+                                                            </div>
+                                                        )}
+
                                                         <label className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border bg-background px-3 py-1.5 text-xs font-semibold hover:bg-muted">
                                                             <ImagePlus className="size-3.5 text-[#46797b]" />
-                                                            <span>Unggah Foto / Dokumen</span>
+                                                            <span>
+                                                                {studioRefs.length > 0
+                                                                    ? 'Atau Unggah Foto / Dokumen Klien'
+                                                                    : 'Unggah Foto / Dokumen'}
+                                                            </span>
                                                             <input
                                                                 type="file"
                                                                 multiple
@@ -1059,7 +1254,7 @@ export function ProjectBriefTab({
                                                                             onClick={() =>
                                                                                 setManualAnswer(
                                                                                     field.key,
-                                                                                    existingFiles.filter(
+                                                                                    allManualFiles.filter(
                                                                                         (ef) =>
                                                                                             ef.url !==
                                                                                             f.url
@@ -1191,7 +1386,18 @@ export function ProjectBriefTab({
                                         >
                                             <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[#2f5456]">
                                                 {field.type === 'files'
-                                                    ? `Lampiran dari Klien / Owner${Array.isArray(val) && val.length > 0 ? ` (${val.length} file)` : ''}`
+                                                    ? (() => {
+                                                          const list = Array.isArray(val) ? (val as BriefFile[]) : [];
+                                                          const refCnt = list.filter((f) => isStudioRefFile(f, field)).length;
+                                                          const upCnt = list.length - refCnt;
+                                                          if (refCnt > 0 && upCnt > 0) {
+                                                              return `Pilihan Klien (${refCnt} Referensi RIM · ${upCnt} Upload Klien)`;
+                                                          }
+                                                          if (refCnt > 0) {
+                                                              return `Dipilih dari Referensi RIM (${refCnt} gambar)`;
+                                                          }
+                                                          return `Lampiran dari Klien / Owner${upCnt > 0 ? ` (${upCnt} file)` : ''}`;
+                                                      })()
                                                     : 'Jawaban Klien'}
                                             </p>
 
@@ -1256,14 +1462,24 @@ export function ProjectBriefTab({
                                                         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                                                             {(val as string[]).map((item) => {
                                                                 const preview =
-                                                                    getDesignStylePreview(item);
+                                                                    getDesignStylePreview(
+                                                                        item,
+                                                                        field.key === 'gaya_interior'
+                                                                            ? 'interior'
+                                                                            : brief.building_type,
+                                                                        field.option_images
+                                                                    );
                                                                 const styleImages = (
                                                                     val as string[]
                                                                 )
                                                                     .map((s) => {
                                                                         const p =
                                                                             getDesignStylePreview(
-                                                                                s
+                                                                                s,
+                                                                                field.key === 'gaya_interior'
+                                                                                    ? 'interior'
+                                                                                    : brief.building_type,
+                                                                                field.option_images
                                                                             );
                                                                         return p
                                                                             ? {
@@ -1305,6 +1521,17 @@ export function ProjectBriefTab({
                                                                             alt={item}
                                                                             loading="lazy"
                                                                             decoding="async"
+                                                                            onError={(e) => {
+                                                                                if (
+                                                                                    preview.fallbackImage &&
+                                                                                    e.currentTarget.src !==
+                                                                                        window.location.origin +
+                                                                                            preview.fallbackImage
+                                                                                ) {
+                                                                                    e.currentTarget.src =
+                                                                                        preview.fallbackImage;
+                                                                                }
+                                                                            }}
                                                                             className="h-10 w-12 shrink-0 object-cover transition-transform group-hover:scale-105"
                                                                         />
                                                                         <span className="truncate py-1.5 pl-1 text-[11px] font-semibold text-foreground group-hover:text-[#46797b]">
@@ -1345,86 +1572,140 @@ export function ProjectBriefTab({
                                                 Array.isArray(val) && val.length > 0 ? (
                                                     (() => {
                                                         const files = val as BriefFile[];
-                                                        const imageFiles = files.filter((item) =>
+                                                        const selectedStudioRefs = files.filter((f) =>
+                                                            isStudioRefFile(f, field)
+                                                        );
+                                                        const clientUploads = files.filter(
+                                                            (f) => !isStudioRefFile(f, field)
+                                                        );
+                                                        const orderedFiles = [
+                                                            ...selectedStudioRefs,
+                                                            ...clientUploads,
+                                                        ];
+                                                        const imageFiles = orderedFiles.filter((item) =>
                                                             isImageUrl(item.url)
                                                         );
 
-                                                        return (
-                                                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                                                                {files.map((f) => {
-                                                                    const isImg = isImageUrl(f.url);
-                                                                    const imgIdx =
-                                                                        imageFiles.findIndex(
-                                                                            (item) =>
-                                                                                item.url === f.url
-                                                                        );
+                                                        const renderFileCard = (
+                                                            f: BriefFile,
+                                                            sourceKind: 'studio_ref' | 'client_upload'
+                                                        ) => {
+                                                            const isImg = isImageUrl(f.url);
+                                                            const imgIdx = imageFiles.findIndex(
+                                                                (item) => item.url === f.url
+                                                            );
+                                                            const isStudio = sourceKind === 'studio_ref';
 
-                                                                    if (isImg) {
-                                                                        return (
-                                                                            <button
-                                                                                key={f.url}
-                                                                                type="button"
-                                                                                onClick={() =>
-                                                                                    openLightbox(
-                                                                                        imageFiles.map(
-                                                                                            (
-                                                                                                item
-                                                                                            ) => ({
-                                                                                                url: item.url,
-                                                                                                name: item.name,
-                                                                                                badge: 'Lampiran Klien',
-                                                                                            })
-                                                                                        ),
-                                                                                        Math.max(
-                                                                                            0,
-                                                                                            imgIdx
-                                                                                        )
+                                                            if (isImg) {
+                                                                return (
+                                                                    <button
+                                                                        key={`${sourceKind}-${f.url}`}
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            openLightbox(
+                                                                                imageFiles.map((item) => ({
+                                                                                    url: item.url,
+                                                                                    name: item.name,
+                                                                                    badge: isStudioRefFile(
+                                                                                        item,
+                                                                                        field
                                                                                     )
-                                                                                }
-                                                                                className="group flex flex-col overflow-hidden rounded-lg border border-emerald-200 bg-white text-left transition hover:border-emerald-500"
+                                                                                        ? 'Dipilih dari Referensi RIM'
+                                                                                        : 'Di-upload Klien',
+                                                                                })),
+                                                                                Math.max(0, imgIdx)
+                                                                            )
+                                                                        }
+                                                                        className={cn(
+                                                                            'group flex flex-col overflow-hidden rounded-xl border bg-white text-left transition',
+                                                                            isStudio
+                                                                                ? 'border-[#46797b]/40 hover:border-[#46797b]'
+                                                                                : 'border-emerald-200 hover:border-emerald-500'
+                                                                        )}
+                                                                    >
+                                                                        <div className="relative overflow-hidden">
+                                                                            <img
+                                                                                src={f.url}
+                                                                                alt={f.name}
+                                                                                loading="lazy"
+                                                                                decoding="async"
+                                                                                className="h-24 w-full object-cover transition-transform group-hover:scale-105"
+                                                                            />
+                                                                            <span
+                                                                                className={cn(
+                                                                                    'absolute top-1.5 left-1.5 rounded-full px-2 py-0.5 text-[9.5px] font-bold shadow-sm',
+                                                                                    isStudio
+                                                                                        ? 'bg-[#162328]/85 text-white'
+                                                                                        : 'bg-emerald-600/90 text-white'
+                                                                                )}
                                                                             >
-                                                                                <div className="relative overflow-hidden">
-                                                                                    <img
-                                                                                        src={f.url}
-                                                                                        alt={f.name}
-                                                                                        loading="lazy"
-                                                                                        decoding="async"
-                                                                                        className="h-24 w-full object-cover transition-transform group-hover:scale-105"
-                                                                                    />
-                                                                                    <span className="absolute right-1.5 bottom-1.5 inline-flex size-6 items-center justify-center rounded-full bg-black/55 text-white opacity-0 transition group-hover:opacity-100">
-                                                                                        <ZoomIn className="size-3.5" />
-                                                                                    </span>
-                                                                                </div>
-                                                                                <span className="truncate px-2 py-1.5 text-[10.5px] font-medium text-foreground group-hover:underline">
-                                                                                    {f.name}
-                                                                                </span>
-                                                                            </button>
-                                                                        );
-                                                                    }
-
-                                                                    return (
-                                                                        <a
-                                                                            key={f.url}
-                                                                            href={f.url}
-                                                                            target="_blank"
-                                                                            rel="noreferrer"
-                                                                            className="group flex flex-col overflow-hidden rounded-lg border border-emerald-200 bg-white transition hover:border-emerald-500"
-                                                                        >
-                                                                            <div className="flex h-24 w-full items-center justify-center bg-slate-50">
-                                                                                <FileText className="size-7 text-slate-400" />
-                                                                            </div>
-                                                                            <span className="truncate px-2 py-1.5 text-[10.5px] font-medium text-foreground group-hover:underline">
-                                                                                {f.name}
+                                                                                {isStudio
+                                                                                    ? 'Referensi RIM'
+                                                                                    : 'Upload Klien'}
                                                                             </span>
-                                                                        </a>
-                                                                    );
-                                                                })}
+                                                                            <span className="absolute right-1.5 bottom-1.5 inline-flex size-6 items-center justify-center rounded-full bg-black/55 text-white opacity-0 transition group-hover:opacity-100">
+                                                                                <ZoomIn className="size-3.5" />
+                                                                            </span>
+                                                                        </div>
+                                                                        <span className="truncate px-2 py-1.5 text-[10.5px] font-medium text-foreground group-hover:underline">
+                                                                            {f.name}
+                                                                        </span>
+                                                                    </button>
+                                                                );
+                                                            }
+
+                                                            return (
+                                                                <a
+                                                                    key={`${sourceKind}-${f.url}`}
+                                                                    href={f.url}
+                                                                    target="_blank"
+                                                                    rel="noreferrer"
+                                                                    className="group flex flex-col overflow-hidden rounded-xl border border-emerald-200 bg-white transition hover:border-emerald-500"
+                                                                >
+                                                                    <div className="flex h-24 w-full items-center justify-center bg-slate-50">
+                                                                        <FileText className="size-7 text-slate-400" />
+                                                                    </div>
+                                                                    <span className="truncate px-2 py-1.5 text-[10.5px] font-medium text-foreground group-hover:underline">
+                                                                        {f.name}
+                                                                    </span>
+                                                                </a>
+                                                            );
+                                                        };
+
+                                                        return (
+                                                            <div className="flex flex-col gap-3">
+                                                                {selectedStudioRefs.length > 0 && (
+                                                                    <div>
+                                                                        <p className="mb-1.5 text-[10.5px] font-semibold text-[#24494B]">
+                                                                            Dipilih dari Referensi Tim RIM ({selectedStudioRefs.length})
+                                                                        </p>
+                                                                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                                                                            {selectedStudioRefs.map((f) =>
+                                                                                renderFileCard(f, 'studio_ref')
+                                                                            )}
+                                                                        </div>
+                                                                    </div>
+                                                                )}
+                                                                {clientUploads.length > 0 && (
+                                                                    <div>
+                                                                        {selectedStudioRefs.length > 0 && (
+                                                                            <p className="mb-1.5 text-[10.5px] font-semibold text-emerald-700">
+                                                                                Di-upload oleh Klien ({clientUploads.length})
+                                                                            </p>
+                                                                        )}
+                                                                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                                                                            {clientUploads.map((f) =>
+                                                                                renderFileCard(f, 'client_upload')
+                                                                            )}
+                                                                        </div>
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                         );
                                                     })()
                                                 ) : (
                                                     <span className="text-xs italic text-muted-foreground">
-                                                        Belum ada lampiran dari klien
+                                                        Belum ada pilihan referensi atau lampiran dari klien
                                                     </span>
                                                 )
                                             ) : val !== undefined &&
@@ -1440,45 +1721,82 @@ export function ProjectBriefTab({
                                             )}
                                         </div>
 
-                                        {/* 3. REFERENSI GAMBAR DARI TIM RIM (Dipisah Jelas dari Lampiran Klien) */}
-                                        {hasRefImages && (
-                                            <div className="mt-2.5 rounded-lg border border-dashed border-amber-200 bg-amber-50/40 px-3 py-2">
-                                                <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                                                    Contoh / Referensi dari Tim RIM (
-                                                    {field.reference_images!.length} gambar)
-                                                </p>
-                                                <div className="flex flex-wrap gap-2">
-                                                    {field.reference_images!.map((refImg, rIdx) => (
-                                                        <button
-                                                            key={`${refImg.url}-${rIdx}`}
-                                                            type="button"
-                                                            onClick={() =>
-                                                                openLightbox(
-                                                                    field.reference_images!.map(
-                                                                        (img) => ({
-                                                                            url: img.url,
-                                                                            name: img.name,
-                                                                            badge: 'Referensi Tim RIM',
-                                                                        })
-                                                                    ),
-                                                                    rIdx
-                                                                )
-                                                            }
-                                                            className="group relative overflow-hidden rounded-lg border border-amber-200 bg-white transition hover:border-amber-500"
-                                                            title={`Referensi Tim RIM: ${refImg.name}`}
-                                                        >
-                                                            <img
-                                                                src={refImg.url}
-                                                                alt={refImg.name || 'Referensi'}
-                                                                loading="lazy"
-                                                                decoding="async"
-                                                                className="h-14 w-20 object-cover transition-transform group-hover:scale-105"
-                                                            />
-                                                        </button>
-                                                    ))}
+                                        {/* 3. REFERENSI GAMBAR DARI TIM RIM (Untuk files yg sudah dijawab, dilipat agar fokus ke pilihan klien) */}
+                                        {hasRefImages &&
+                                            (field.type === 'files' && isAnswered ? (
+                                                <details className="mt-2 rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-3 py-2 text-[11px]">
+                                                    <summary className="cursor-pointer font-semibold text-slate-500 hover:text-[#24494B]">
+                                                        Lihat semua opsi referensi yang disediakan Tim RIM ({field.reference_images!.length} gambar)
+                                                    </summary>
+                                                    <div className="mt-2 flex flex-wrap gap-2">
+                                                        {field.reference_images!.map((refImg, rIdx) => (
+                                                            <button
+                                                                key={`${refImg.url}-${rIdx}`}
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    openLightbox(
+                                                                        field.reference_images!.map(
+                                                                            (img) => ({
+                                                                                url: img.url,
+                                                                                name: img.name,
+                                                                                badge: 'Referensi Tim RIM',
+                                                                            })
+                                                                        ),
+                                                                        rIdx
+                                                                    )
+                                                                }
+                                                                className="group relative overflow-hidden rounded-lg border border-slate-200 bg-white transition hover:border-[#46797b]"
+                                                                title={`Referensi Tim RIM: ${refImg.name}`}
+                                                            >
+                                                                <img
+                                                                    src={refImg.url}
+                                                                    alt={refImg.name || 'Referensi'}
+                                                                    loading="lazy"
+                                                                    decoding="async"
+                                                                    className="h-14 w-20 object-cover transition-transform group-hover:scale-105"
+                                                                />
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </details>
+                                            ) : (
+                                                <div className="mt-2.5 rounded-lg border border-dashed border-amber-200 bg-amber-50/40 px-3 py-2">
+                                                    <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                                                        Contoh / Referensi dari Tim RIM (
+                                                        {field.reference_images!.length} gambar)
+                                                    </p>
+                                                    <div className="flex flex-wrap gap-2">
+                                                        {field.reference_images!.map((refImg, rIdx) => (
+                                                            <button
+                                                                key={`${refImg.url}-${rIdx}`}
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    openLightbox(
+                                                                        field.reference_images!.map(
+                                                                            (img) => ({
+                                                                                url: img.url,
+                                                                                name: img.name,
+                                                                                badge: 'Referensi Tim RIM',
+                                                                            })
+                                                                        ),
+                                                                        rIdx
+                                                                    )
+                                                                }
+                                                                className="group relative overflow-hidden rounded-lg border border-amber-200 bg-white transition hover:border-amber-500"
+                                                                title={`Referensi Tim RIM: ${refImg.name}`}
+                                                            >
+                                                                <img
+                                                                    src={refImg.url}
+                                                                    alt={refImg.name || 'Referensi'}
+                                                                    loading="lazy"
+                                                                    decoding="async"
+                                                                    className="h-14 w-20 object-cover transition-transform group-hover:scale-105"
+                                                                />
+                                                            </button>
+                                                        ))}
+                                                    </div>
                                                 </div>
-                                            </div>
-                                        )}
+                                            ))}
                                     </div>
                                 );
                             })}
@@ -1638,38 +1956,165 @@ export function ProjectBriefTab({
                                         </div>
 
                                         {(field.type === 'select' || field.type === 'multiselect') && (
-                                            <div>
-                                                <label className="text-[11px] font-semibold text-foreground">
-                                                    Pilihan Jawaban (pisahkan dengan koma)
-                                                </label>
-                                                <input
-                                                    type="text"
-                                                    value={(field.options || []).join(', ')}
-                                                    onChange={(e) =>
-                                                        updateDraftField(idx, {
-                                                            options: e.target.value
-                                                                .split(',')
-                                                                .map((s) => s.trim()),
-                                                        })
-                                                    }
-                                                    placeholder="Pilihan 1, Pilihan 2, Pilihan 3"
-                                                    className="mt-1 h-8 w-full rounded-lg border bg-background px-2.5 text-xs focus:border-foreground focus:outline-none"
-                                                />
+                                            <div className="flex flex-col gap-2.5">
+                                                <div>
+                                                    <label className="text-[11px] font-semibold text-foreground">
+                                                        Pilihan Jawaban (pisahkan dengan koma)
+                                                    </label>
+                                                    <input
+                                                        type="text"
+                                                        value={(field.options || []).join(', ')}
+                                                        onChange={(e) =>
+                                                            updateDraftField(idx, {
+                                                                options: e.target.value
+                                                                    .split(',')
+                                                                    .map((s) => s.trim()),
+                                                            })
+                                                        }
+                                                        placeholder="Pilihan 1, Pilihan 2, Pilihan 3"
+                                                        className="mt-1 h-8 w-full rounded-lg border bg-background px-2.5 text-xs focus:border-foreground focus:outline-none"
+                                                    />
+                                                </div>
+
+                                                {/* Visual Style Cards Photo Manager (View, Replace, or Upload photo per option) */}
+                                                {isDesignStyleField(field) &&
+                                                    (field.options || []).filter(Boolean).length > 0 && (
+                                                        <div className="rounded-xl border border-[#46797b]/25 bg-[#f5fafa] p-3">
+                                                            <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
+                                                                <span className="text-[11px] font-semibold text-[#24494B]">
+                                                                    Foto Kartu Pilihan Gaya (tampil otomatis ke klien — bisa diganti per gaya)
+                                                                </span>
+                                                                <span className="text-[10px] text-slate-400">
+                                                                    Tambah opsi baru di kolom atas untuk menambah kartu
+                                                                </span>
+                                                            </div>
+                                                            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                                                                {(field.options || [])
+                                                                    .map((o) => o.trim())
+                                                                    .filter(Boolean)
+                                                                    .map((opt) => {
+                                                                        const preview = getDesignStylePreview(
+                                                                            opt,
+                                                                            field.key === 'gaya_interior'
+                                                                                ? 'interior'
+                                                                                : brief.building_type,
+                                                                            field.option_images
+                                                                        );
+                                                                        const hasCustom = Boolean(
+                                                                            field.option_images?.[opt]
+                                                                        );
+                                                                        const optKey = `${idx}:${opt}`;
+                                                                        return (
+                                                                            <div
+                                                                                key={opt}
+                                                                                className="flex flex-col overflow-hidden rounded-lg border border-slate-200/80 bg-white"
+                                                                            >
+                                                                                <div className="relative h-20 w-full bg-slate-100">
+                                                                                    {preview ? (
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            onClick={() =>
+                                                                                                openLightbox(
+                                                                                                    [
+                                                                                                        {
+                                                                                                            url: preview.image,
+                                                                                                            name: opt,
+                                                                                                            badge: hasCustom
+                                                                                                                ? 'Foto Custom Studio'
+                                                                                                                : 'Foto Default Gaya',
+                                                                                                        },
+                                                                                                    ],
+                                                                                                    0
+                                                                                                )
+                                                                                            }
+                                                                                            className="block h-full w-full"
+                                                                                            title="Klik untuk perbesar"
+                                                                                        >
+                                                                                            <img
+                                                                                                src={preview.image}
+                                                                                                alt={opt}
+                                                                                                className="h-full w-full object-cover"
+                                                                                            />
+                                                                                        </button>
+                                                                                    ) : (
+                                                                                        <div className="flex h-full w-full items-center justify-center text-[10px] text-slate-400">
+                                                                                            Belum ada foto
+                                                                                        </div>
+                                                                                    )}
+                                                                                    {hasCustom && (
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            onClick={() =>
+                                                                                                resetOptionImage(idx, opt)
+                                                                                            }
+                                                                                            title="Kembalikan ke foto default"
+                                                                                            className="absolute top-1 right-1 rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-semibold text-white hover:bg-rose-600"
+                                                                                        >
+                                                                                            Reset
+                                                                                        </button>
+                                                                                    )}
+                                                                                </div>
+                                                                                <div className="flex items-center justify-between gap-1 px-2 py-1.5">
+                                                                                    <span className="truncate text-[10.5px] font-semibold text-[#151A1C]">
+                                                                                        {opt}
+                                                                                    </span>
+                                                                                    <label className="shrink-0 cursor-pointer rounded-md border border-slate-200 bg-[#F6F8F9] px-1.5 py-0.5 text-[10px] font-semibold text-[#24494B] hover:bg-[#EAF2F3]">
+                                                                                        {uploadingOptionKey === optKey
+                                                                                            ? '...'
+                                                                                            : preview
+                                                                                              ? 'Ganti'
+                                                                                              : '+ Foto'}
+                                                                                        <input
+                                                                                            type="file"
+                                                                                            accept="image/jpeg,image/png,image/webp"
+                                                                                            disabled={
+                                                                                                uploadingOptionKey ===
+                                                                                                optKey
+                                                                                            }
+                                                                                            onChange={(e) => {
+                                                                                                handleUploadOptionImage(
+                                                                                                    idx,
+                                                                                                    opt,
+                                                                                                    e.target.files
+                                                                                                );
+                                                                                                e.target.value = '';
+                                                                                            }}
+                                                                                            className="hidden"
+                                                                                        />
+                                                                                    </label>
+                                                                                </div>
+                                                                            </div>
+                                                                        );
+                                                                    })}
+                                                            </div>
+                                                        </div>
+                                                    )}
                                             </div>
                                         )}
 
-                                        {/* Upload Gambar Referensi Pertanyaan (tampil ke klien & owner) */}
-                                        <div className="rounded-lg border border-dashed bg-muted/15 p-2.5">
+                                        {/* Upload Gambar Referensi Pertanyaan (tampil ke klien & owner — bisa diganti, rename, atau tambah) */}
+                                        <div className="rounded-xl border border-dashed border-slate-300/80 bg-[#F8FAFB] p-3">
                                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                                <span className="text-[11px] font-semibold text-muted-foreground">
-                                                    Gambar Referensi Pertanyaan (tampil ke Klien &amp; Owner)
-                                                </span>
-                                                <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border bg-background px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-muted">
+                                                <div>
+                                                    <span className="text-[11px] font-semibold text-[#151A1C]">
+                                                        Gambar Referensi Pertanyaan{' '}
+                                                        {field.reference_images &&
+                                                        field.reference_images.length > 0
+                                                            ? `(${field.reference_images.length}/12)`
+                                                            : ''}
+                                                    </span>
+                                                    <p className="text-[10px] text-slate-400">
+                                                        {field.type === 'files'
+                                                            ? 'Klien bisa langsung memilih dari gambar di sini, upload sendiri, atau keduanya'
+                                                            : 'Tampil sebagai panduan visual bagi klien saat mengisi form'}
+                                                    </p>
+                                                </div>
+                                                <label className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-[#24494B] shadow-sm transition hover:bg-[#EAF2F3]">
                                                     <ImagePlus className="size-3.5 text-[#46797b]" />
                                                     <span>
                                                         {uploadingRefIdx === idx
                                                             ? 'Mengunggah...'
-                                                            : '+ Upload Gambar'}
+                                                            : '+ Tambah Gambar'}
                                                     </span>
                                                     <input
                                                         type="file"
@@ -1689,47 +2134,91 @@ export function ProjectBriefTab({
                                             </div>
                                             {field.reference_images &&
                                                 field.reference_images.length > 0 && (
-                                                    <div className="mt-2 flex flex-wrap gap-2">
-                                                        {field.reference_images.map((img, rIdx) => (
-                                                            <div
-                                                                key={`${img.url}-${rIdx}`}
-                                                                className="relative overflow-hidden rounded-lg border bg-background"
-                                                            >
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() =>
-                                                                        openLightbox(
-                                                                            field.reference_images!.map(
-                                                                                (item) => ({
-                                                                                    url: item.url,
-                                                                                    name: item.name,
-                                                                                    badge: 'Referensi Tim RIM',
-                                                                                })
-                                                                            ),
-                                                                            rIdx
-                                                                        )
-                                                                    }
-                                                                    className="block"
-                                                                    title="Klik untuk perbesar"
+                                                    <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                                                        {field.reference_images.map((img, rIdx) => {
+                                                            const repKey = `${idx}:${rIdx}`;
+                                                            return (
+                                                                <div
+                                                                    key={`${img.url}-${rIdx}`}
+                                                                    className="flex flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white"
                                                                 >
-                                                                    <img
-                                                                        src={img.url}
-                                                                        alt={img.name || 'Referensi'}
-                                                                        className="h-16 w-24 object-cover transition hover:opacity-90"
+                                                                    <div className="relative h-20 w-full bg-slate-100">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                openLightbox(
+                                                                                    field.reference_images!.map(
+                                                                                        (item) => ({
+                                                                                            url: item.url,
+                                                                                            name: item.name,
+                                                                                            badge: 'Referensi Tim RIM',
+                                                                                        })
+                                                                                    ),
+                                                                                    rIdx
+                                                                                )
+                                                                            }
+                                                                            className="block h-full w-full"
+                                                                            title="Klik untuk perbesar"
+                                                                        >
+                                                                            <img
+                                                                                src={img.url}
+                                                                                alt={img.name || 'Referensi'}
+                                                                                className="h-full w-full object-cover transition hover:opacity-90"
+                                                                            />
+                                                                        </button>
+                                                                        <div className="absolute top-1 right-1 flex items-center gap-1">
+                                                                            <label
+                                                                                className="cursor-pointer rounded-full bg-black/70 px-2 py-0.5 text-[9.5px] font-semibold text-white hover:bg-[#46797b]"
+                                                                                title="Ganti foto ini"
+                                                                            >
+                                                                                {replacingRefKey === repKey
+                                                                                    ? '...'
+                                                                                    : 'Ganti'}
+                                                                                <input
+                                                                                    type="file"
+                                                                                    accept="image/jpeg,image/png,image/webp"
+                                                                                    disabled={
+                                                                                        replacingRefKey === repKey
+                                                                                    }
+                                                                                    onChange={(e) => {
+                                                                                        handleReplaceReferenceImage(
+                                                                                            idx,
+                                                                                            rIdx,
+                                                                                            e.target.files
+                                                                                        );
+                                                                                        e.target.value = '';
+                                                                                    }}
+                                                                                    className="hidden"
+                                                                                />
+                                                                            </label>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() =>
+                                                                                    removeReferenceImage(idx, rIdx)
+                                                                                }
+                                                                                className="rounded-full bg-black/70 p-0.5 text-white hover:bg-rose-600"
+                                                                                title="Hapus gambar referensi"
+                                                                            >
+                                                                                <X className="size-3" />
+                                                                            </button>
+                                                                        </div>
+                                                                    </div>
+                                                                    <input
+                                                                        type="text"
+                                                                        value={img.name || ''}
+                                                                        onChange={(e) =>
+                                                                            updateReferenceImageName(
+                                                                                idx,
+                                                                                rIdx,
+                                                                                e.target.value
+                                                                            )
+                                                                        }
+                                                                        placeholder="Label / nama referensi..."
+                                                                        className="h-7 w-full border-t border-slate-100 bg-white px-2 text-[10.5px] text-slate-700 outline-none focus:bg-[#F8FAFB]"
                                                                     />
-                                                                </button>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() =>
-                                                                        removeReferenceImage(idx, rIdx)
-                                                                    }
-                                                                    className="absolute top-1 right-1 rounded-full bg-black/70 p-0.5 text-white hover:bg-rose-600"
-                                                                    title="Hapus gambar referensi"
-                                                                >
-                                                                    <X className="size-3" />
-                                                                </button>
-                                                            </div>
-                                                        ))}
+                                                                </div>
+                                                            );
+                                                        })}
                                                     </div>
                                                 )}
                                         </div>
@@ -1746,22 +2235,41 @@ export function ProjectBriefTab({
                                 </button>
                             </div>
 
-                            <div className="flex items-center justify-end gap-2 border-t p-4">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsBuilderOpen(false)}
-                                    className="rounded-lg border px-4 py-1.5 text-xs font-semibold hover:bg-muted"
-                                >
-                                    Batal
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={savingFields}
-                                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#46797b] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#3a6668] disabled:opacity-50"
-                                >
-                                    <CheckCircle2 className="size-3.5" />
-                                    <span>{savingFields ? 'Menyimpan...' : 'Simpan Form'}</span>
-                                </button>
+                            <div className="flex flex-col gap-3 border-t p-4 sm:flex-row sm:items-center sm:justify-between">
+                                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600">
+                                    <input
+                                        type="checkbox"
+                                        checked={applyReferencesGlobally}
+                                        onChange={(e) =>
+                                            setApplyReferencesGlobally(e.target.checked)
+                                        }
+                                        className="rounded border-slate-300 text-[#46797b] focus:ring-[#46797b]"
+                                    />
+                                    <span>
+                                        Terapkan gambar referensi ke{' '}
+                                        <strong className="font-semibold text-[#151A1C]">
+                                            semua proyek
+                                        </strong>{' '}
+                                        (otomatis ikut di proyek baru)
+                                    </span>
+                                </label>
+                                <div className="flex items-center justify-end gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsBuilderOpen(false)}
+                                        className="rounded-full border border-slate-200 px-4 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                                    >
+                                        Batal
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={savingFields}
+                                        className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-5 py-1.5 text-xs font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-50"
+                                    >
+                                        <CheckCircle2 className="size-3.5" />
+                                        <span>{savingFields ? 'Menyimpan...' : 'Simpan Form'}</span>
+                                    </button>
+                                </div>
                             </div>
                         </form>
                     </div>

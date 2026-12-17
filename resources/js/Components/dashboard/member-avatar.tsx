@@ -39,13 +39,15 @@ export function MemberAvatar({
         <span
             title={title || displayName}
             className={cn(
-                'inline-flex size-7 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ring-2 ring-card overflow-hidden',
-                tone,
+                'inline-flex size-7 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ring-2 ring-white overflow-hidden',
+                photoUrl
+                    ? 'bg-gradient-to-br from-[#EFF5F5] via-[#D9E7E8] to-[#B7CFD1]'
+                    : tone,
                 className,
             )}
         >
             {photoUrl ? (
-                <img src={photoUrl} alt={displayName} className="h-full w-full object-cover" />
+                <img src={photoUrl} alt={displayName} className="h-full w-full object-cover object-top" />
             ) : (
                 <span aria-hidden="true">{initials}</span>
             )}

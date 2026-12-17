@@ -69,11 +69,11 @@ interface Props {
 }
 
 const presenceBadgeStyle: Record<TeamMemberBoard['presence_status'], string> = {
-    hadir: 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200',
-    site_visit: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
-    izin: 'bg-purple-50 text-purple-800 ring-1 ring-purple-200',
-    freelance: 'bg-indigo-50 text-indigo-800 ring-1 ring-indigo-200',
-    belum_absen: 'bg-stone-100 text-stone-600 ring-1 ring-stone-200',
+    hadir: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80',
+    site_visit: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/80',
+    izin: 'bg-violet-50 text-violet-700 ring-1 ring-violet-200/80',
+    freelance: 'bg-[#EAF2F3] text-[#24494B] ring-1 ring-[#46797B]/20',
+    belum_absen: 'bg-slate-100 text-slate-500 ring-1 ring-slate-200/80',
 };
 
 const statusConfig: Record<
@@ -82,21 +82,46 @@ const statusConfig: Record<
 > = {
     in_progress: {
         label: 'Dikerjakan',
-        badge: 'bg-sky-50 text-sky-800 ring-1 ring-sky-200',
+        badge: 'bg-[#EAF2F3] text-[#24494B] ring-1 ring-[#46797B]/20',
     },
     review: {
         label: 'Minta Review',
-        badge: 'bg-purple-50 text-purple-800 ring-1 ring-purple-200',
+        badge: 'bg-violet-50 text-violet-700 ring-1 ring-violet-200/80',
     },
     done: {
         label: 'Selesai',
-        badge: 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200',
+        badge: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80',
     },
     carried_over: {
         label: 'Lanjut Besok',
-        badge: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
+        badge: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/80',
     },
 };
+
+function MiniSegmentBar({
+    ratio,
+    activeClass = 'bg-[#46797B]',
+    totalBars = 18,
+}: {
+    ratio: number;
+    activeClass?: string;
+    totalBars?: number;
+}) {
+    const filled = Math.round(Math.max(0, Math.min(1, ratio)) * totalBars);
+    return (
+        <div className="mt-3 flex items-center gap-[3px]" aria-hidden="true">
+            {Array.from({ length: totalBars }).map((_, idx) => (
+                <span
+                    key={idx}
+                    className={cn(
+                        'h-2.5 flex-1 rounded-full transition-colors',
+                        idx < filled ? activeClass : 'bg-slate-100',
+                    )}
+                />
+            ))}
+        </div>
+    );
+}
 
 export default function DailyTasksIndex({
     selectedDate,
@@ -363,36 +388,38 @@ export default function DailyTasksIndex({
         <>
             <Head title="Kerja Tim" />
             <AppShell initialRole={initialRole} initialActive="daily-tasks">
-                <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
-                    {/* Header */}
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
+                    {/* Editorial Header */}
+                    <div className="flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between">
                         <div className="flex flex-col gap-1">
-                            <p className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+                            <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
                                 {canFilterAllDepartments
-                                    ? 'Pantauan Aktivitas Harian & Sub-task Proyek Seluruh Divisi'
-                                    : `Aktivitas Harian Divisi ${selectedDepartment} & PM`}
+                                    ? 'Aktivitas Harian · Seluruh Divisi'
+                                    : `Aktivitas Harian · Divisi ${selectedDepartment}`}
                             </p>
-                            <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
-                                {canFilterAllDepartments
-                                    ? 'Kerja Tim Harian'
-                                    : `Kerja Tim ${selectedDepartment}`}{' '}
-                                <span className="font-normal text-muted-foreground">
-                                    · {selectedDateFormatted}
+                            <div className="flex flex-wrap items-center gap-2.5">
+                                <h1 className="text-[24px] font-medium tracking-tight text-[#151A1C] sm:text-[28px]">
+                                    {canFilterAllDepartments
+                                        ? 'Kerja Tim Harian'
+                                        : `Kerja Tim ${selectedDepartment}`}
+                                </h1>
+                                <span className="inline-flex items-center rounded-full border border-slate-200/80 bg-white px-3 py-1 text-[12px] font-medium text-slate-600 shadow-sm">
+                                    {selectedDateFormatted}
                                 </span>
-                            </h1>
+                            </div>
                         </div>
 
                         {/* Date Controls + Copy WA Recap */}
                         <div className="flex flex-wrap items-center gap-2">
-                            <div className="inline-flex rounded-lg border bg-card p-0.5 text-xs">
+                            <div className="inline-flex rounded-full border border-slate-200/80 bg-white p-1 text-xs shadow-sm">
                                 <button
                                     type="button"
                                     onClick={() => applyFilter({ date: yesterdayDate })}
                                     className={cn(
-                                        'rounded-md px-2.5 py-1.5 font-medium transition-colors',
+                                        'rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors',
                                         selectedDate === yesterdayDate
-                                            ? 'bg-primary text-primary-foreground'
-                                            : 'text-muted-foreground hover:text-foreground',
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-slate-500 hover:text-[#151A1C]',
                                     )}
                                 >
                                     Kemarin
@@ -401,10 +428,10 @@ export default function DailyTasksIndex({
                                     type="button"
                                     onClick={() => applyFilter({ date: todayDate })}
                                     className={cn(
-                                        'rounded-md px-2.5 py-1.5 font-medium transition-colors',
+                                        'rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors',
                                         selectedDate === todayDate
-                                            ? 'bg-primary text-primary-foreground'
-                                            : 'text-muted-foreground hover:text-foreground',
+                                            ? 'bg-[#162328] text-white shadow-sm'
+                                            : 'text-slate-500 hover:text-[#151A1C]',
                                     )}
                                 >
                                     Hari Ini
@@ -412,12 +439,12 @@ export default function DailyTasksIndex({
                             </div>
 
                             <div className="relative flex items-center">
-                                <CalendarDays className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
+                                <CalendarDays className="pointer-events-none absolute left-3 size-3.5 text-[#46797B]" />
                                 <input
                                     type="date"
                                     value={selectedDate}
                                     onChange={(e) => applyFilter({ date: e.target.value })}
-                                    className="h-9 rounded-lg border bg-card pr-2.5 pl-8 text-xs font-medium outline-none focus-visible:border-ring"
+                                    className="h-9 rounded-full border border-slate-200/80 bg-white pr-3 pl-9 text-xs font-medium text-[#151A1C] shadow-sm outline-none transition focus-visible:border-[#46797B]"
                                 />
                             </div>
 
@@ -425,16 +452,21 @@ export default function DailyTasksIndex({
                                 <button
                                     type="button"
                                     onClick={handleCopyWhatsAppRecap}
-                                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100"
+                                    className={cn(
+                                        'inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold text-white shadow-sm transition',
+                                        copiedWa
+                                            ? 'bg-emerald-600'
+                                            : 'bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] hover:brightness-110',
+                                    )}
                                 >
                                     {copiedWa ? (
                                         <>
-                                            <Check className="size-3.5 text-emerald-700" />
-                                            Tersalin ke Clipboard!
+                                            <Check className="size-3.5" />
+                                            Tersalin!
                                         </>
                                     ) : (
                                         <>
-                                            <Copy className="size-3.5 text-emerald-700" />
+                                            <Copy className="size-3.5" />
                                             Salin Rekap WA
                                         </>
                                     )}
@@ -445,29 +477,29 @@ export default function DailyTasksIndex({
 
                     {/* Flash Messages */}
                     {flash?.success && (
-                        <div className="flex items-center gap-2 rounded-xl border border-success/30 bg-success/10 px-4 py-3 text-xs font-medium text-success">
-                            <CheckCircle2 className="size-4 shrink-0" />
+                        <div className="flex items-center gap-2.5 rounded-[18px] border border-emerald-200/80 bg-emerald-50/90 px-4 py-3 text-xs font-medium text-emerald-800 shadow-sm">
+                            <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
                             <span>{flash.success}</span>
                         </div>
                     )}
                     {flash?.error && (
-                        <div className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs font-medium text-destructive">
-                            <X className="size-4 shrink-0" />
+                        <div className="flex items-center gap-2.5 rounded-[18px] border border-red-200/80 bg-red-50/90 px-4 py-3 text-xs font-medium text-red-700 shadow-sm">
+                            <X className="size-4 shrink-0 text-red-600" />
                             <span>{flash.error}</span>
                         </div>
                     )}
 
                     {/* Tab Switcher: Pantauan Tim Divisi vs Fokus Saya */}
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="inline-flex rounded-lg border bg-muted/40 p-1">
+                        <div className="inline-flex rounded-full border border-slate-200/80 bg-white p-1 shadow-sm">
                             <button
                                 type="button"
                                 onClick={() => setActiveTab('team')}
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors',
+                                    'inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all',
                                     activeTab === 'team'
-                                        ? 'bg-background text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground',
+                                        ? 'bg-[#162328] text-white shadow-sm'
+                                        : 'text-slate-500 hover:text-[#151A1C]',
                                 )}
                             >
                                 <Users className="size-3.5" />
@@ -479,10 +511,10 @@ export default function DailyTasksIndex({
                                 type="button"
                                 onClick={() => setActiveTab('mine')}
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors',
+                                    'inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all',
                                     activeTab === 'mine'
-                                        ? 'bg-background text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground',
+                                        ? 'bg-[#162328] text-white shadow-sm'
+                                        : 'text-slate-500 hover:text-[#151A1C]',
                                 )}
                             >
                                 <ListTodo className="size-3.5" />
@@ -494,51 +526,98 @@ export default function DailyTasksIndex({
                     {/* ==================== TAB 1: PANTAUAN TIM (PER DIVISI / ALL FOR SUPER ADMIN) ==================== */}
                     {activeTab === 'team' && (
                         <div className="flex flex-col gap-5">
-                            {/* Summary Metrics */}
-                            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                                <div className="rounded-xl border bg-card p-4">
-                                    <p className="text-xs text-muted-foreground">Staf Mengisi Target</p>
-                                    <p className="mt-1 text-2xl font-bold tabular-nums">
-                                        {summary.staff_with_plan}
-                                        <span className="text-sm font-normal text-muted-foreground">
-                                            /{summary.total_staff}
+                            {/* Summary Metrics — Nuvio Architectural Cards */}
+                            <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+                                <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <p className="text-[12px] font-medium text-slate-500">Staf Mengisi Target</p>
+                                        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                            <Users className="size-4" />
                                         </span>
-                                    </p>
-                                    <p className="mt-1 text-[11px] text-muted-foreground">
-                                        Personel aktif di divisi terpilih
-                                    </p>
+                                    </div>
+                                    <div className="mt-2 flex items-baseline gap-1.5">
+                                        <p className="text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
+                                            {summary.staff_with_plan}
+                                            <span className="text-sm font-normal text-slate-400">
+                                                /{summary.total_staff}
+                                            </span>
+                                        </p>
+                                        <span className="rounded-full bg-[#EAF2F3] px-2 py-0.5 text-[10.5px] font-semibold text-[#24494B] tabular-nums">
+                                            {summary.total_staff > 0
+                                                ? `${Math.round((summary.staff_with_plan / summary.total_staff) * 100)}%`
+                                                : '0%'}
+                                        </span>
+                                    </div>
+                                    <MiniSegmentBar
+                                        ratio={summary.total_staff > 0 ? summary.staff_with_plan / summary.total_staff : 0}
+                                        activeClass="bg-[#46797B]"
+                                    />
                                 </div>
-                                <div className="rounded-xl border bg-card p-4">
-                                    <p className="text-xs text-muted-foreground">Total Aktivitas Hari Ini</p>
-                                    <p className="mt-1 text-2xl font-bold tabular-nums">
-                                        {summary.total_tasks}
-                                    </p>
-                                    <p className="mt-1 text-[11px] text-muted-foreground">
-                                        Gabungan sub-task proyek &amp; umum
-                                    </p>
+
+                                <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <p className="text-[12px] font-medium text-slate-500">Total Aktivitas</p>
+                                        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[#151A1C]">
+                                            <ListTodo className="size-4" />
+                                        </span>
+                                    </div>
+                                    <div className="mt-2 flex items-baseline gap-1.5">
+                                        <p className="text-[26px] font-semibold tracking-tight text-[#151A1C] tabular-nums">
+                                            {summary.total_tasks}
+                                        </p>
+                                        <span className="text-[11px] text-slate-400">item kerja</span>
+                                    </div>
+                                    <MiniSegmentBar
+                                        ratio={summary.total_tasks > 0 ? Math.min(1, summary.total_tasks / Math.max(summary.total_staff * 3, 6)) : 0}
+                                        activeClass="bg-[#1B353C]"
+                                    />
                                 </div>
-                                <div className="rounded-xl border bg-card p-4">
-                                    <p className="text-xs text-muted-foreground">Menunggu Review PM</p>
-                                    <p className="mt-1 text-2xl font-bold text-purple-700 tabular-nums">
-                                        {summary.in_review_count}
-                                    </p>
-                                    <p className="mt-1 text-[11px] text-muted-foreground">
-                                        Siap diperiksa &amp; di-ACC selesai
-                                    </p>
+
+                                <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <p className="text-[12px] font-medium text-slate-500">Menunggu Review</p>
+                                        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-violet-50 text-violet-600">
+                                            <Clock className="size-4" />
+                                        </span>
+                                    </div>
+                                    <div className="mt-2 flex items-baseline gap-1.5">
+                                        <p className="text-[26px] font-semibold tracking-tight text-violet-700 tabular-nums">
+                                            {summary.in_review_count}
+                                        </p>
+                                        <span className="text-[11px] text-slate-400">siap di-ACC</span>
+                                    </div>
+                                    <MiniSegmentBar
+                                        ratio={summary.total_tasks > 0 ? summary.in_review_count / summary.total_tasks : 0}
+                                        activeClass="bg-violet-500"
+                                    />
                                 </div>
-                                <div className="rounded-xl border bg-card p-4">
-                                    <p className="text-xs text-muted-foreground">Tugas Tuntas</p>
-                                    <p className="mt-1 text-2xl font-bold text-success tabular-nums">
-                                        {summary.done_count}
-                                    </p>
-                                    <p className="mt-1 text-[11px] text-muted-foreground">
-                                        Selesai pada {selectedDateFormatted}
-                                    </p>
+
+                                <div className="rounded-[20px] border border-slate-200/70 bg-white p-4 shadow-sm sm:p-5">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <p className="text-[12px] font-medium text-slate-500">Tugas Tuntas</p>
+                                        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                                            <CheckCircle2 className="size-4" />
+                                        </span>
+                                    </div>
+                                    <div className="mt-2 flex items-baseline gap-1.5">
+                                        <p className="text-[26px] font-semibold tracking-tight text-emerald-700 tabular-nums">
+                                            {summary.done_count}
+                                        </p>
+                                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 tabular-nums">
+                                            {summary.total_tasks > 0
+                                                ? `${Math.round((summary.done_count / summary.total_tasks) * 100)}%`
+                                                : '0%'}
+                                        </span>
+                                    </div>
+                                    <MiniSegmentBar
+                                        ratio={summary.total_tasks > 0 ? summary.done_count / summary.total_tasks : 0}
+                                        activeClass="bg-emerald-500"
+                                    />
                                 </div>
                             </div>
 
                             {/* Division & Status Filters */}
-                            <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex flex-col gap-3 rounded-[20px] border border-slate-200/70 bg-white p-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-4">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                     {canFilterAllDepartments ? (
                                         departments.map((dept) => (
@@ -547,31 +626,31 @@ export default function DailyTasksIndex({
                                                 type="button"
                                                 onClick={() => applyFilter({ department: dept })}
                                                 className={cn(
-                                                    'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                                                    'rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all',
                                                     selectedDepartment === dept
-                                                        ? 'border-foreground bg-foreground text-background'
-                                                        : 'bg-background text-muted-foreground hover:text-foreground',
+                                                        ? 'border-[#162328] bg-[#162328] text-white shadow-sm'
+                                                        : 'border-slate-200/80 bg-[#F6F8F9] text-slate-600 hover:bg-[#EAF2F3] hover:text-[#24494B]',
                                                 )}
                                             >
                                                 {dept === 'Semua' ? 'Semua Divisi' : dept}
                                             </button>
                                         ))
                                     ) : (
-                                        <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+                                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EAF2F3] px-3.5 py-1.5 text-xs font-semibold text-[#24494B]">
                                             Divisi {selectedDepartment}
                                         </span>
                                     )}
                                 </div>
 
-                                <div className="flex items-center gap-1.5 text-xs">
+                                <div className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 bg-[#F6F8F9] p-0.5 text-xs">
                                     <button
                                         type="button"
                                         onClick={() => setTeamFilter('all')}
                                         className={cn(
-                                            'rounded-md px-2.5 py-1 font-medium',
+                                            'rounded-full px-3 py-1 text-[11.5px] font-medium transition-colors',
                                             teamFilter === 'all'
-                                                ? 'bg-accent text-accent-foreground'
-                                                : 'text-muted-foreground hover:bg-muted',
+                                                ? 'bg-white text-[#151A1C] shadow-sm'
+                                                : 'text-slate-500 hover:text-[#151A1C]',
                                         )}
                                     >
                                         Semua
@@ -580,10 +659,10 @@ export default function DailyTasksIndex({
                                         type="button"
                                         onClick={() => setTeamFilter('review')}
                                         className={cn(
-                                            'rounded-md px-2.5 py-1 font-medium',
+                                            'rounded-full px-3 py-1 text-[11.5px] font-medium transition-colors',
                                             teamFilter === 'review'
-                                                ? 'bg-purple-100 text-purple-900'
-                                                : 'text-muted-foreground hover:bg-muted',
+                                                ? 'bg-violet-600 text-white shadow-sm'
+                                                : 'text-slate-500 hover:text-[#151A1C]',
                                         )}
                                     >
                                         Minta Review
@@ -592,20 +671,20 @@ export default function DailyTasksIndex({
                                         type="button"
                                         onClick={() => setTeamFilter('empty')}
                                         className={cn(
-                                            'rounded-md px-2.5 py-1 font-medium',
+                                            'rounded-full px-3 py-1 text-[11.5px] font-medium transition-colors',
                                             teamFilter === 'empty'
-                                                ? 'bg-amber-100 text-amber-900'
-                                                : 'text-muted-foreground hover:bg-muted',
+                                                ? 'bg-amber-500 text-white shadow-sm'
+                                                : 'text-slate-500 hover:text-[#151A1C]',
                                         )}
                                     >
-                                        Belum Isi Target
+                                        Belum Isi
                                     </button>
                                 </div>
                             </div>
 
                             {/* Per-Employee Cards Grid */}
                             {filteredTeamBoard.length === 0 ? (
-                                <div className="rounded-xl border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
+                                <div className="rounded-[22px] border border-dashed border-slate-300/80 bg-white p-12 text-center text-sm text-slate-400">
                                     Tidak ada personel yang cocok dengan filter saat ini.
                                 </div>
                             ) : (
@@ -618,36 +697,36 @@ export default function DailyTasksIndex({
                                         return (
                                             <div
                                                 key={member.id}
-                                                className="flex flex-col rounded-xl border bg-card shadow-2xs"
+                                                className="flex flex-col rounded-[22px] border border-slate-200/70 bg-white shadow-sm transition-shadow hover:shadow-md"
                                             >
                                                 {/* Member Header */}
-                                                <div className="flex items-start justify-between gap-2 border-b px-4 py-3.5">
-                                                    <div className="flex min-w-0 items-center gap-2.5">
+                                                <div className="flex items-start justify-between gap-2.5 border-b border-slate-100 px-4 py-4">
+                                                    <div className="flex min-w-0 items-center gap-3">
                                                         <MemberAvatar
                                                             id={member.id}
                                                             name={member.name}
                                                             photoUrl={member.photo_url}
-                                                            className="size-9 shrink-0 text-xs ring-0"
+                                                            className="size-10 shrink-0 text-xs ring-2 ring-[#EAF2F3]"
                                                         />
                                                         <div className="min-w-0">
                                                             <div className="flex items-center gap-1.5">
-                                                                <p className="truncate text-sm font-semibold">
+                                                                <p className="truncate text-[13.5px] font-semibold text-[#151A1C]">
                                                                     {member.name}
                                                                 </p>
                                                                 {member.is_lead && (
-                                                                    <span className="shrink-0 rounded bg-primary/15 px-1.5 py-px text-[9px] font-bold text-primary uppercase">
-                                                                        PM / Lead
+                                                                    <span className="shrink-0 rounded-full bg-[#EAF2F3] px-2 py-0.5 text-[9.5px] font-semibold text-[#24494B]">
+                                                                        PM
                                                                     </span>
                                                                 )}
                                                             </div>
-                                                            <p className="truncate text-[11px] text-muted-foreground">
+                                                            <p className="truncate text-[11px] text-slate-400">
                                                                 {member.position} · {member.department}
                                                             </p>
                                                         </div>
                                                     </div>
                                                     <span
                                                         className={cn(
-                                                            'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                                                            'shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold',
                                                             presenceBadgeStyle[member.presence_status],
                                                         )}
                                                     >
@@ -656,9 +735,9 @@ export default function DailyTasksIndex({
                                                 </div>
 
                                                 {/* Member Task List (Compact 3 items default + internal scroll when expanded) */}
-                                                <div className="flex flex-1 flex-col gap-2 p-4">
+                                                <div className="flex flex-1 flex-col gap-2.5 p-4">
                                                     {member.tasks.length === 0 ? (
-                                                        <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed bg-muted/20 px-3 py-6 text-center text-xs text-muted-foreground">
+                                                        <div className="flex flex-1 items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-[#F8FAFB] px-4 py-7 text-center text-xs text-slate-400">
                                                             Belum mengisi target kerja hari ini.
                                                         </div>
                                                     ) : (
@@ -700,25 +779,25 @@ export default function DailyTasksIndex({
                                                                             return (
                                                                                 <li
                                                                                     key={task.id}
-                                                                                    className="rounded-lg border bg-background/60 p-2.5 text-xs"
+                                                                                    className="rounded-2xl border border-slate-200/60 bg-[#F8FAFB] p-3 text-xs transition-colors hover:border-[#46797B]/30"
                                                                                 >
                                                                                     <div className="flex items-start justify-between gap-2">
                                                                                         <p
                                                                                             className={cn(
-                                                                                                'font-medium leading-snug',
+                                                                                                'font-medium leading-snug text-[#151A1C]',
                                                                                                 task.status === 'done' &&
-                                                                                                    'text-muted-foreground line-through',
+                                                                                                    'text-slate-400 line-through',
                                                                                             )}
                                                                                         >
                                                                                             {task.title}
                                                                                         </p>
                                                                                         <span
                                                                                             className={cn(
-                                                                                                'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold',
+                                                                                                'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold',
                                                                                                 task.status === 'review' &&
                                                                                                     task.review_target ===
                                                                                                         'owner'
-                                                                                                    ? 'bg-indigo-100 text-indigo-900 ring-1 ring-indigo-200'
+                                                                                                    ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/80'
                                                                                                     : st.badge,
                                                                                             )}
                                                                                         >
@@ -731,25 +810,24 @@ export default function DailyTasksIndex({
                                                                                         </span>
                                                                                     </div>
 
-                                                                                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                                                                                    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-500">
                                                                                         {task.project_name ? (
-                                                                                            <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-1.5 py-px font-medium text-primary">
+                                                                                            <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF2F3] px-2 py-0.5 font-medium text-[#24494B]">
                                                                                                 <FolderKanban className="size-2.5" />
                                                                                                 {task.project_name}
                                                                                             </span>
                                                                                         ) : (
-                                                                                            <span className="rounded bg-muted px-1.5 py-px">
+                                                                                            <span className="rounded-full bg-slate-200/70 px-2 py-0.5 text-slate-600">
                                                                                                 Umum
                                                                                             </span>
                                                                                         )}
                                                                                         {task.project_task_title && (
-                                                                                            <span className="rounded bg-accent px-1.5 py-px text-accent-foreground">
-                                                                                                Kanban:{' '}
-                                                                                                {task.project_task_title}
+                                                                                            <span className="rounded-full bg-white px-2 py-0.5 text-slate-600 ring-1 ring-slate-200/80">
+                                                                                                Kanban: {task.project_task_title}
                                                                                             </span>
                                                                                         )}
                                                                                         {task.is_carried_over && (
-                                                                                            <span className="inline-flex items-center gap-0.5 rounded bg-amber-100 px-1.5 py-px text-amber-800">
+                                                                                            <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-2 py-0.5 text-amber-700 ring-1 ring-amber-200/80">
                                                                                                 <Repeat className="size-2.5" />
                                                                                                 Lanjutan
                                                                                             </span>
@@ -760,7 +838,7 @@ export default function DailyTasksIndex({
                                                                                         <p
                                                                                             title={task.notes}
                                                                                             className={cn(
-                                                                                                'mt-1.5 rounded bg-muted/50 px-2 py-1 text-[11px] text-muted-foreground italic',
+                                                                                                'mt-2 rounded-xl bg-white px-2.5 py-1.5 text-[11px] text-slate-500 italic ring-1 ring-slate-200/60',
                                                                                                 !isExpanded && 'line-clamp-2',
                                                                                             )}
                                                                                         >
@@ -772,7 +850,7 @@ export default function DailyTasksIndex({
                                                                                         task.status === 'review' &&
                                                                                         (task.review_target !== 'owner' ||
                                                                                             isSuperAdmin) && (
-                                                                                            <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t pt-2">
+                                                                                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-slate-200/60 pt-2">
                                                                                                 <button
                                                                                                     type="button"
                                                                                                     onClick={() =>
@@ -784,7 +862,7 @@ export default function DailyTasksIndex({
                                                                                                                 : undefined,
                                                                                                         )
                                                                                                     }
-                                                                                                    className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                                                                                                    className="inline-flex items-center gap-1 rounded-full bg-[#46797B] px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-[#3A6567]"
                                                                                                 >
                                                                                                     <Check className="size-3" />
                                                                                                     ACC Selesai
@@ -800,7 +878,7 @@ export default function DailyTasksIndex({
                                                                                                             'in_progress',
                                                                                                         )
                                                                                                     }
-                                                                                                    className="inline-flex items-center gap-1 rounded-md border bg-card px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted"
+                                                                                                    className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50"
                                                                                                 >
                                                                                                     Revisi Lagi
                                                                                                 </button>
@@ -810,9 +888,8 @@ export default function DailyTasksIndex({
                                                                                         task.status === 'review' &&
                                                                                         task.review_target === 'owner' &&
                                                                                         !isSuperAdmin && (
-                                                                                            <p className="mt-2 border-t pt-1.5 text-[10px] font-medium text-indigo-700">
-                                                                                                Menunggu ACC langsung dari Owner
-                                                                                                (Super Admin)
+                                                                                            <p className="mt-2 border-t border-slate-200/60 pt-1.5 text-[10px] font-medium text-indigo-700">
+                                                                                                Menunggu ACC langsung dari Owner (Super Admin)
                                                                                             </p>
                                                                                         )}
                                                                                 </li>
@@ -829,7 +906,7 @@ export default function DailyTasksIndex({
                                                                                     [member.id]: !prev[member.id],
                                                                                 }))
                                                                             }
-                                                                            className="mt-0.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed bg-muted/30 py-1.5 text-[11px] font-semibold text-primary transition-colors hover:bg-accent/60"
+                                                                            className="mt-0.5 inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-dashed border-slate-200 bg-[#F6F8F9] py-1.5 text-[11px] font-semibold text-[#46797B] transition-colors hover:bg-[#EAF2F3]"
                                                                         >
                                                                             {isExpanded ? (
                                                                                 <>
@@ -851,15 +928,15 @@ export default function DailyTasksIndex({
                                                 </div>
 
                                                 {/* Card Footer */}
-                                                <div className="flex items-center justify-between border-t px-4 py-2.5 text-xs">
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="font-mono text-[11px] text-muted-foreground">
+                                                <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs">
+                                                    <div className="flex items-center gap-2.5">
+                                                        <span className="font-mono text-[11px] font-medium text-slate-500">
                                                             {member.done_count}/{member.total_count} selesai
                                                         </span>
                                                         {member.total_count > 0 && (
-                                                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
+                                                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-[#EAF2F3]">
                                                                 <div
-                                                                    className="h-full rounded-full bg-primary"
+                                                                    className="h-full rounded-full bg-gradient-to-r from-[#1E3B42] to-[#46797B]"
                                                                     style={{ width: `${pct}%` }}
                                                                 />
                                                             </div>
@@ -869,7 +946,7 @@ export default function DailyTasksIndex({
                                                         <button
                                                             type="button"
                                                             onClick={() => setAssignTarget(member)}
-                                                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/10"
+                                                            className="inline-flex items-center gap-1 rounded-full bg-[#EAF2F3] px-3 py-1 text-[11px] font-semibold text-[#24494B] transition hover:bg-[#DCE9EA]"
                                                         >
                                                             <Plus className="size-3" />
                                                             Titip Tugas
@@ -889,9 +966,11 @@ export default function DailyTasksIndex({
                         <div className="flex flex-col gap-5">
                             {/* Pull Unfinished Yesterday Banner */}
                             {unfinishedPreviousCount > 0 && selectedDate === todayDate && (
-                                <div className="flex flex-col gap-2 rounded-xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-xs text-amber-950 sm:flex-row sm:items-center sm:justify-between">
-                                    <div className="flex items-center gap-2">
-                                        <History className="size-4 shrink-0 text-amber-700" />
+                                <div className="flex flex-col gap-2.5 rounded-[20px] border border-amber-200/80 bg-amber-50/90 px-5 py-3.5 text-xs text-amber-950 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+                                    <div className="flex items-center gap-2.5">
+                                        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                                            <History className="size-4" />
+                                        </span>
                                         <span>
                                             Ada <strong>{unfinishedPreviousCount} tugas dari hari sebelumnya</strong>{' '}
                                             yang belum selesai. Ingin langsung dilanjutkan hari ini?
@@ -900,7 +979,7 @@ export default function DailyTasksIndex({
                                     <button
                                         type="button"
                                         onClick={handlePullPrevious}
-                                        className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white hover:bg-amber-700"
+                                        className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full bg-amber-600 px-4 text-xs font-semibold text-white transition hover:bg-amber-700"
                                     >
                                         <Repeat className="size-3.5" />
                                         Tarik ke Hari Ini
@@ -911,13 +990,18 @@ export default function DailyTasksIndex({
                             {/* Quick-Add Bar (WA-speed) */}
                             <form
                                 onSubmit={handleQuickAdd}
-                                className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-2xs"
+                                className="flex flex-col gap-3.5 rounded-[22px] border border-slate-200/70 bg-white p-5 shadow-sm"
                             >
-                                <div className="flex items-center justify-between">
-                                    <h2 className="text-sm font-semibold">
-                                        Tambah Rencana Kerja ({selectedDateFormatted})
-                                    </h2>
-                                    <span className="text-[11px] text-muted-foreground">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2.5">
+                                        <span className="flex size-8 items-center justify-center rounded-full bg-[#EAF2F3] text-[#46797B]">
+                                            <Plus className="size-4" />
+                                        </span>
+                                        <h2 className="text-[14.5px] font-semibold text-[#151A1C]">
+                                            Tambah Rencana Kerja ({selectedDateFormatted})
+                                        </h2>
+                                    </div>
+                                    <span className="text-[11px] text-slate-400">
                                         Sub-task harian tidak membuat kotak duplikat di Kanban proyek
                                     </span>
                                 </div>
@@ -931,7 +1015,7 @@ export default function DailyTasksIndex({
                                                 setNewKanbanTaskId('');
                                             }}
                                             aria-label="Pilih Proyek atau Umum"
-                                            className="h-9 w-full rounded-lg border bg-background px-2.5 text-xs outline-none focus-visible:border-ring"
+                                            className="h-10 w-full rounded-xl border border-slate-200/80 bg-[#F8FAFB] px-3 text-xs text-[#151A1C] outline-none transition focus-visible:border-[#46797B] focus-visible:bg-white"
                                         >
                                             <option value="">Umum / Internal Divisi</option>
                                             {accessibleProjects.map((p) => (
@@ -948,7 +1032,7 @@ export default function DailyTasksIndex({
                                                 value={newKanbanTaskId}
                                                 onChange={(e) => setNewKanbanTaskId(e.target.value)}
                                                 aria-label="Pilih Kartu Kanban Induk (Opsional)"
-                                                className="h-9 w-full rounded-lg border bg-background px-2.5 text-xs outline-none focus-visible:border-ring"
+                                                className="h-10 w-full rounded-xl border border-slate-200/80 bg-[#F8FAFB] px-3 text-xs text-[#151A1C] outline-none transition focus-visible:border-[#46797B] focus-visible:bg-white"
                                             >
                                                 <option value="">Sub-task Kanban (Opsional)</option>
                                                 {selectedProjectObj.tasks.map((t) => (
@@ -973,7 +1057,7 @@ export default function DailyTasksIndex({
                                             value={newTitle}
                                             onChange={(e) => setNewTitle(e.target.value)}
                                             placeholder="Ketik aktivitas hari ini (misal: Konseptual V2 Pak Rudy, cek draft DED)..."
-                                            className="h-9 w-full rounded-lg border bg-background px-3 text-xs outline-none focus-visible:border-ring"
+                                            className="h-10 w-full rounded-xl border border-slate-200/80 bg-[#F8FAFB] px-3.5 text-xs text-[#151A1C] outline-none transition focus-visible:border-[#46797B] focus-visible:bg-white"
                                         />
                                     </div>
 
@@ -981,7 +1065,7 @@ export default function DailyTasksIndex({
                                         <button
                                             type="submit"
                                             disabled={addingTask || !newTitle.trim()}
-                                            className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                                            className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-110 disabled:opacity-50"
                                         >
                                             <Plus className="size-3.5" />
                                             Tambah
@@ -994,18 +1078,18 @@ export default function DailyTasksIndex({
                                     value={newNotes}
                                     onChange={(e) => setNewNotes(e.target.value)}
                                     placeholder="Catatan singkat / kendala (opsional, misal: Menunggu revisi ukuran dari klien)"
-                                    className="h-8 w-full rounded-lg border border-dashed bg-muted/20 px-3 text-xs outline-none focus-visible:border-ring"
+                                    className="h-9 w-full rounded-xl border border-dashed border-slate-200 bg-[#F8FAFB] px-3.5 text-xs text-[#151A1C] outline-none transition focus-visible:border-[#46797B] focus-visible:bg-white"
                                 />
                             </form>
 
                             {/* My Tasks List */}
-                            <div className="rounded-xl border bg-card">
-                                <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3.5">
+                            <div className="rounded-[22px] border border-slate-200/70 bg-white shadow-sm">
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
                                     <div>
-                                        <h2 className="text-sm font-semibold">
+                                        <h2 className="text-[14.5px] font-semibold text-[#151A1C]">
                                             Daftar To-Do Saya ({myTasks.length})
                                         </h2>
-                                        <p className="text-xs text-muted-foreground">
+                                        <p className="mt-0.5 text-xs text-slate-400">
                                             {myTasks.filter((t) => t.status === 'done').length} selesai ·{' '}
                                             {myTasks.filter((t) => t.status === 'in_progress').length} dikerjakan ·{' '}
                                             {myTasks.filter((t) => t.status === 'review').length} menunggu review
@@ -1016,7 +1100,7 @@ export default function DailyTasksIndex({
                                             value={myProjectFilter}
                                             onChange={(e) => setMyProjectFilter(e.target.value)}
                                             aria-label="Filter proyek to-do saya"
-                                            className="h-8 rounded-lg border bg-background px-2.5 text-xs font-medium outline-none focus-visible:border-ring"
+                                            className="h-8 rounded-full border border-slate-200/80 bg-[#F6F8F9] px-3 text-xs font-medium text-[#151A1C] outline-none focus-visible:border-[#46797B]"
                                         >
                                             <option value="all">Semua Proyek ({myTasks.length})</option>
                                             <option value="general">Umum / Internal</option>
@@ -1036,11 +1120,11 @@ export default function DailyTasksIndex({
                                 </div>
 
                                 {myTasks.length === 0 ? (
-                                    <div className="p-10 text-center text-xs text-muted-foreground">
+                                    <div className="p-12 text-center text-xs text-slate-400">
                                         Belum ada to-do yang dicatat pada tanggal {selectedDateFormatted}.
                                     </div>
                                 ) : (
-                                    <ul className="max-h-[520px] divide-y overflow-y-auto">
+                                    <ul className="max-h-[520px] divide-y divide-slate-100 overflow-y-auto">
                                         {myTasks
                                             .filter((task) => {
                                                 if (myProjectFilter === 'all') return true;
@@ -1053,17 +1137,17 @@ export default function DailyTasksIndex({
 
                                             if (editingTaskId === task.id) {
                                                 return (
-                                                    <li key={task.id} className="bg-muted/30 px-5 py-4">
+                                                    <li key={task.id} className="bg-[#F8FAFB] px-5 py-4">
                                                         <form
                                                             onSubmit={(e) => handleSaveTaskEdit(e, task.id)}
                                                             className="flex flex-col gap-2.5"
                                                         >
-                                                            <div className="flex items-center justify-between text-xs font-semibold text-foreground">
+                                                            <div className="flex items-center justify-between text-xs font-semibold text-[#151A1C]">
                                                                 <span>Edit To-Do Harian</span>
                                                                 <button
                                                                     type="button"
                                                                     onClick={cancelEditingTask}
-                                                                    className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                                                    className="rounded-full p-1 text-slate-400 hover:bg-slate-200/60 hover:text-[#151A1C]"
                                                                 >
                                                                     <X className="size-3.5" />
                                                                 </button>
@@ -1077,7 +1161,7 @@ export default function DailyTasksIndex({
                                                                             setEditTaskKanbanId('');
                                                                         }}
                                                                         aria-label="Ubah proyek"
-                                                                        className="h-9 w-full rounded-lg border bg-background px-2.5 text-xs outline-none focus-visible:border-ring"
+                                                                        className="h-9 w-full rounded-xl border border-slate-200/80 bg-white px-2.5 text-xs outline-none focus-visible:border-[#46797B]"
                                                                     >
                                                                         <option value="">Umum / Internal Divisi</option>
                                                                         {accessibleProjects.map((p) => (
@@ -1093,7 +1177,7 @@ export default function DailyTasksIndex({
                                                                             value={editTaskKanbanId}
                                                                             onChange={(e) => setEditTaskKanbanId(e.target.value)}
                                                                             aria-label="Ubah kartu Kanban induk"
-                                                                            className="h-9 w-full rounded-lg border bg-background px-2.5 text-xs outline-none focus-visible:border-ring"
+                                                                            className="h-9 w-full rounded-xl border border-slate-200/80 bg-white px-2.5 text-xs outline-none focus-visible:border-[#46797B]"
                                                                         >
                                                                             <option value="">Sub-task Kanban (Opsional)</option>
                                                                             {editTaskProjectObj.tasks.map((t) => (
@@ -1118,7 +1202,7 @@ export default function DailyTasksIndex({
                                                                         value={editTaskTitle}
                                                                         onChange={(e) => setEditTaskTitle(e.target.value)}
                                                                         placeholder="Perbaiki judul aktivitas hari ini..."
-                                                                        className="h-9 w-full rounded-lg border bg-background px-3 text-xs outline-none focus-visible:border-ring"
+                                                                        className="h-9 w-full rounded-xl border border-slate-200/80 bg-white px-3 text-xs outline-none focus-visible:border-[#46797B]"
                                                                     />
                                                                 </div>
                                                             </div>
@@ -1128,20 +1212,20 @@ export default function DailyTasksIndex({
                                                                     value={editTaskNotes}
                                                                     onChange={(e) => setEditTaskNotes(e.target.value)}
                                                                     placeholder="Catatan singkat / kendala (opsional)"
-                                                                    className="h-8 flex-1 rounded-lg border bg-background px-3 text-xs outline-none focus-visible:border-ring"
+                                                                    className="h-8 flex-1 rounded-xl border border-slate-200/80 bg-white px-3 text-xs outline-none focus-visible:border-[#46797B]"
                                                                 />
                                                                 <div className="flex items-center justify-end gap-1.5">
                                                                     <button
                                                                         type="button"
                                                                         onClick={cancelEditingTask}
-                                                                        className="h-8 rounded-lg border bg-background px-3 text-xs font-medium text-muted-foreground hover:bg-muted"
+                                                                        className="h-8 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
                                                                     >
                                                                         Batal
                                                                     </button>
                                                                     <button
                                                                         type="submit"
                                                                         disabled={savingTaskEdit || !editTaskTitle.trim()}
-                                                                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                                                                        className="inline-flex h-8 items-center gap-1 rounded-full bg-[#46797B] px-4 text-xs font-semibold text-white hover:bg-[#3A6567] disabled:opacity-50"
                                                                     >
                                                                         <Check className="size-3.5" />
                                                                         {savingTaskEdit ? 'Menyimpan...' : 'Simpan'}
@@ -1154,7 +1238,7 @@ export default function DailyTasksIndex({
                                             }
 
                                             return (
-                                                <li key={task.id} className="flex flex-col gap-2.5 px-5 py-4">
+                                                <li key={task.id} className="flex flex-col gap-2.5 px-5 py-4 transition-colors hover:bg-[#F8FAFB]/60">
                                                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                                                         <div className="flex min-w-0 flex-1 items-start gap-3">
                                                             <button
@@ -1165,10 +1249,10 @@ export default function DailyTasksIndex({
                                                                         isDone ? 'in_progress' : 'done',
                                                                     )
                                                                 }
-                                                                className="mt-0.5 shrink-0 text-muted-foreground hover:text-primary"
+                                                                className="mt-0.5 shrink-0 text-slate-400 transition hover:text-[#46797B]"
                                                             >
                                                                 {isDone ? (
-                                                                    <CheckCircle2 className="size-5 text-success" />
+                                                                    <CheckCircle2 className="size-5 text-emerald-600" />
                                                                 ) : (
                                                                     <Circle className="size-5" />
                                                                 )}
@@ -1176,38 +1260,38 @@ export default function DailyTasksIndex({
                                                             <div className="min-w-0 flex-1">
                                                                 <p
                                                                     className={cn(
-                                                                        'text-sm font-medium',
+                                                                        'text-sm font-medium text-[#151A1C]',
                                                                         isDone &&
-                                                                            'text-muted-foreground line-through',
+                                                                            'text-slate-400 line-through',
                                                                     )}
                                                                 >
                                                                     {task.title}
                                                                 </p>
-                                                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                                                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
                                                                     {task.project_name ? (
-                                                                        <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-0.5 font-medium text-primary">
+                                                                        <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF2F3] px-2.5 py-0.5 font-medium text-[#24494B]">
                                                                             <FolderKanban className="size-3" />
                                                                             {task.project_name}
                                                                         </span>
                                                                     ) : (
-                                                                        <span className="rounded bg-muted px-2 py-0.5">
+                                                                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-600">
                                                                             Umum / Internal
                                                                         </span>
                                                                     )}
                                                                     {task.project_task_title && (
-                                                                        <span className="rounded bg-accent px-2 py-0.5 text-accent-foreground">
+                                                                        <span className="rounded-full bg-white px-2.5 py-0.5 text-slate-600 ring-1 ring-slate-200/80">
                                                                             Induk Kanban: {task.project_task_title} (
                                                                             {task.project_task_status})
                                                                         </span>
                                                                     )}
                                                                     {task.is_carried_over && (
-                                                                        <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 font-medium text-amber-800">
+                                                                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 font-medium text-amber-700 ring-1 ring-amber-200/80">
                                                                             <Repeat className="size-3" />
                                                                             Lanjutan Kemarin
                                                                         </span>
                                                                     )}
                                                                     {task.assigned_by_name && (
-                                                                        <span className="rounded bg-stone-100 px-2 py-0.5 text-stone-700">
+                                                                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-600">
                                                                             Dititipkan oleh {task.assigned_by_name}
                                                                         </span>
                                                                     )}
@@ -1222,7 +1306,7 @@ export default function DailyTasksIndex({
                                                                     'rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
                                                                     task.status === 'review' &&
                                                                         task.review_target === 'owner'
-                                                                        ? 'bg-indigo-100 text-indigo-900 ring-1 ring-indigo-200'
+                                                                        ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/80'
                                                                         : st.badge,
                                                                 )}
                                                             >
@@ -1255,7 +1339,7 @@ export default function DailyTasksIndex({
                                                                     }
                                                                 }}
                                                                 aria-label="Ubah status to-do"
-                                                                className="h-8 rounded-lg border bg-background px-2 text-xs outline-none"
+                                                                className="h-8 rounded-full border border-slate-200/80 bg-[#F8FAFB] px-3 text-xs text-[#151A1C] outline-none focus-visible:border-[#46797B]"
                                                             >
                                                                 <option value="in_progress">Dikerjakan</option>
                                                                 <option value="review_pm">Minta Review ke PM / Lead</option>
@@ -1276,7 +1360,7 @@ export default function DailyTasksIndex({
                                                                             )
                                                                         }
                                                                         title="Ajukan kartu Kanban induk untuk di-review PM"
-                                                                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 px-2.5 text-[11px] font-semibold text-purple-800 hover:bg-purple-100"
+                                                                        className="inline-flex h-8 items-center gap-1 rounded-full border border-violet-200 bg-violet-50 px-3 text-[11px] font-semibold text-violet-700 transition hover:bg-violet-100"
                                                                     >
                                                                         <Send className="size-3" />
                                                                         Review Kanban
@@ -1287,7 +1371,7 @@ export default function DailyTasksIndex({
                                                                 type="button"
                                                                 onClick={() => startEditingTask(task)}
                                                                 title="Edit judul / proyek to-do"
-                                                                className="inline-flex h-8 items-center gap-1 rounded-lg border bg-card px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                                                                className="inline-flex size-8 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-500 transition hover:border-[#46797B]/40 hover:bg-[#EAF2F3] hover:text-[#24494B]"
                                                             >
                                                                 <Pencil className="size-3.5" />
                                                             </button>
@@ -1301,7 +1385,7 @@ export default function DailyTasksIndex({
                                                                     setEditingNoteText(task.notes ?? '');
                                                                 }}
                                                                 title="Tambah/edit catatan kendala"
-                                                                className="inline-flex h-8 items-center gap-1 rounded-lg border bg-card px-2 text-xs text-muted-foreground hover:bg-muted"
+                                                                className="inline-flex size-8 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-500 transition hover:border-[#46797B]/40 hover:bg-[#EAF2F3] hover:text-[#24494B]"
                                                             >
                                                                 <MessageSquare className="size-3.5" />
                                                             </button>
@@ -1310,7 +1394,7 @@ export default function DailyTasksIndex({
                                                                 type="button"
                                                                 onClick={() => handleDeleteTask(task)}
                                                                 title="Hapus to-do"
-                                                                className="inline-flex h-8 items-center rounded-lg border bg-card px-2 text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                                                                className="inline-flex size-8 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
                                                             >
                                                                 <Trash2 className="size-3.5" />
                                                             </button>
@@ -1325,19 +1409,19 @@ export default function DailyTasksIndex({
                                                                 value={editingNoteText}
                                                                 onChange={(e) => setEditingNoteText(e.target.value)}
                                                                 placeholder="Tulis progres atau kendala hari ini..."
-                                                                className="h-8 flex-1 rounded-lg border bg-background px-3 text-xs outline-none focus-visible:border-ring"
+                                                                className="h-8 flex-1 rounded-full border border-slate-200/80 bg-[#F8FAFB] px-3.5 text-xs outline-none focus-visible:border-[#46797B] focus-visible:bg-white"
                                                             />
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleSaveNote(task)}
-                                                                className="h-8 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground"
+                                                                className="h-8 rounded-full bg-[#46797B] px-4 text-xs font-semibold text-white transition hover:bg-[#3A6567]"
                                                             >
                                                                 Simpan
                                                             </button>
                                                         </div>
                                                     ) : (
                                                         task.notes && (
-                                                            <p className="pl-8 text-xs text-muted-foreground italic">
+                                                            <p className="pl-8 text-xs text-slate-500 italic">
                                                                 Catatan: “{task.notes}”
                                                             </p>
                                                         )
@@ -1356,34 +1440,37 @@ export default function DailyTasksIndex({
                 {assignTarget && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
                         <div
-                            className="fixed inset-0 bg-black/35 backdrop-blur-xs"
+                            className="fixed inset-0 bg-[#131C20]/40 backdrop-blur-sm"
                             onClick={() => setAssignTarget(null)}
                         />
                         <form
                             onSubmit={handleAssignSubmit}
-                            className="relative z-10 w-full max-w-md rounded-xl border bg-card p-6 shadow-xl"
+                            className="relative z-10 w-full max-w-md rounded-[24px] border border-slate-200/70 bg-white p-6 shadow-2xl"
                         >
                             <div className="flex items-start justify-between gap-2">
                                 <div>
-                                    <h3 className="text-base font-semibold">
+                                    <p className="text-[10px] font-semibold tracking-[0.14em] text-[#46797B] uppercase">
+                                        Penugasan Harian
+                                    </p>
+                                    <h3 className="mt-0.5 text-base font-semibold text-[#151A1C]">
                                         Titip Tugas ke {assignTarget.name}
                                     </h3>
-                                    <p className="mt-0.5 text-xs text-muted-foreground">
+                                    <p className="mt-0.5 text-xs text-slate-400">
                                         Akan langsung muncul di Fokus Hari Ini ({selectedDateFormatted}).
                                     </p>
                                 </div>
                                 <button
                                     type="button"
                                     onClick={() => setAssignTarget(null)}
-                                    className="rounded-md p-1 text-muted-foreground hover:bg-muted"
+                                    className="rounded-full p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-[#151A1C]"
                                 >
                                     <X className="size-4" />
                                 </button>
                             </div>
 
-                            <div className="mt-4 flex flex-col gap-3">
+                            <div className="mt-5 flex flex-col gap-3.5">
                                 <div>
-                                    <label className="mb-1 block text-xs font-medium">
+                                    <label className="mb-1.5 block text-xs font-medium text-slate-600">
                                         Proyek / Kategori
                                     </label>
                                     <select
@@ -1392,7 +1479,7 @@ export default function DailyTasksIndex({
                                             setAssignProjectId(e.target.value);
                                             setAssignKanbanId('');
                                         }}
-                                        className="h-9 w-full rounded-lg border bg-background px-2.5 text-xs outline-none"
+                                        className="h-10 w-full rounded-xl border border-slate-200/80 bg-[#F8FAFB] px-3 text-xs text-[#151A1C] outline-none focus-visible:border-[#46797B] focus-visible:bg-white"
                                     >
                                         <option value="">Umum / Internal Divisi</option>
                                         {accessibleProjects.map((p) => (
@@ -1405,13 +1492,13 @@ export default function DailyTasksIndex({
 
                                 {assignProjectObj && assignProjectObj.tasks.length > 0 && (
                                     <div>
-                                        <label className="mb-1 block text-xs font-medium">
+                                        <label className="mb-1.5 block text-xs font-medium text-slate-600">
                                             Kartu Kanban Induk (Opsional)
                                         </label>
                                         <select
                                             value={assignKanbanId}
                                             onChange={(e) => setAssignKanbanId(e.target.value)}
-                                            className="h-9 w-full rounded-lg border bg-background px-2.5 text-xs outline-none"
+                                            className="h-10 w-full rounded-xl border border-slate-200/80 bg-[#F8FAFB] px-3 text-xs text-[#151A1C] outline-none focus-visible:border-[#46797B] focus-visible:bg-white"
                                         >
                                             <option value="">Tanpa kartu induk spesifik</option>
                                             {assignProjectObj.tasks.map((t) => (
@@ -1424,7 +1511,7 @@ export default function DailyTasksIndex({
                                 )}
 
                                 <div>
-                                    <label className="mb-1 block text-xs font-medium">
+                                    <label className="mb-1.5 block text-xs font-medium text-slate-600">
                                         Judul Aktivitas / Tugas *
                                     </label>
                                     <input
@@ -1433,12 +1520,12 @@ export default function DailyTasksIndex({
                                         value={assignTitle}
                                         onChange={(e) => setAssignTitle(e.target.value)}
                                         placeholder="Contoh: Cek revisi potongan A-A Pak Rudy"
-                                        className="h-9 w-full rounded-lg border bg-background px-3 text-xs outline-none focus-visible:border-ring"
+                                        className="h-10 w-full rounded-xl border border-slate-200/80 bg-[#F8FAFB] px-3.5 text-xs text-[#151A1C] outline-none focus-visible:border-[#46797B] focus-visible:bg-white"
                                     />
                                 </div>
 
                                 <div>
-                                    <label className="mb-1 block text-xs font-medium">
+                                    <label className="mb-1.5 block text-xs font-medium text-slate-600">
                                         Catatan / Arahan (Opsional)
                                     </label>
                                     <textarea
@@ -1446,23 +1533,23 @@ export default function DailyTasksIndex({
                                         value={assignNotes}
                                         onChange={(e) => setAssignNotes(e.target.value)}
                                         placeholder="Arahan singkat dari PM..."
-                                        className="w-full rounded-lg border bg-background p-2.5 text-xs outline-none focus-visible:border-ring"
+                                        className="w-full rounded-xl border border-slate-200/80 bg-[#F8FAFB] p-3 text-xs text-[#151A1C] outline-none focus-visible:border-[#46797B] focus-visible:bg-white"
                                     />
                                 </div>
                             </div>
 
-                            <div className="mt-5 flex justify-end gap-2">
+                            <div className="mt-6 flex justify-end gap-2">
                                 <button
                                     type="button"
                                     onClick={() => setAssignTarget(null)}
-                                    className="h-9 rounded-lg border bg-card px-3.5 text-xs font-medium hover:bg-muted"
+                                    className="h-9 rounded-full border border-slate-200 bg-white px-4 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
                                 >
                                     Batal
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={assignSubmitting || !assignTitle.trim()}
-                                    className="h-9 rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                                    className="h-9 rounded-full bg-gradient-to-r from-[#131C20] via-[#1B353C] to-[#46797B] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-110 disabled:opacity-50"
                                 >
                                     {assignSubmitting ? 'Menyimpan…' : 'Titipkan Tugas'}
                                 </button>
