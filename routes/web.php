@@ -3,6 +3,7 @@
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\CalendarController;
 use App\Http\Controllers\ConstructionController;
+use App\Http\Controllers\ConstructionProjectController;
 use App\Http\Controllers\DailyTaskController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmployeeController;
@@ -55,6 +56,42 @@ Route::get('/survey-prospek/{token}/files/{filename}', [ProspectSurveyController
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/konstruksi', [ConstructionController::class, 'index'])->name('construction.index');
+    Route::prefix('konstruksi')->name('construction.')->group(function () {
+        Route::get('/proyek', [ConstructionController::class, 'projects'])->name('projects.index');
+        Route::post('/proyek', [ConstructionController::class, 'storeProject'])->name('projects.store');
+        Route::get('/proyek/{project}', [ConstructionProjectController::class, 'show'])->name('projects.show');
+        Route::put('/proyek/{project}/settings', [ConstructionProjectController::class, 'updateSettings'])->name('projects.settings');
+        Route::put('/proyek/{project}/terms', [ConstructionProjectController::class, 'syncTerms'])->name('projects.terms.sync');
+        Route::post('/proyek/{project}/payments', [ConstructionProjectController::class, 'storeClientPayment'])->name('projects.payments.store');
+        Route::delete('/proyek/{project}/payments/{payment}', [ConstructionProjectController::class, 'destroyClientPayment'])->name('projects.payments.destroy');
+        Route::get('/proyek/{project}/payments/{payment}/receipt', [ConstructionProjectController::class, 'pdfClientPaymentReceipt'])->name('projects.payments.receipt');
+
+        Route::get('/pembelian', [ConstructionController::class, 'purchases'])->name('purchases.index');
+        Route::post('/pembelian', [ConstructionController::class, 'storePurchase'])->name('purchases.store');
+        Route::post('/pembelian/bulk', [ConstructionController::class, 'storeBulkPurchases'])->name('purchases.bulk');
+        Route::delete('/pembelian/{purchase}', [ConstructionController::class, 'destroyPurchase'])->name('purchases.destroy');
+
+        Route::get('/keuangan', [ConstructionController::class, 'finance'])->name('finance.index');
+        Route::post('/keuangan/transaksi', [ConstructionController::class, 'storeTransaction'])->name('transactions.store');
+        Route::delete('/keuangan/transaksi/{transaction}', [ConstructionController::class, 'destroyTransaction'])->name('transactions.destroy');
+
+        Route::get('/hutang', [ConstructionController::class, 'debts'])->name('debts.index');
+        Route::post('/hutang', [ConstructionController::class, 'storeDebt'])->name('debts.store');
+        Route::post('/hutang/{debt}/bayar', [ConstructionController::class, 'storeDebtPayment'])->name('debts.pay');
+        Route::delete('/hutang/{debt}', [ConstructionController::class, 'destroyDebt'])->name('debts.destroy');
+
+        Route::get('/master-data', [ConstructionController::class, 'masterData'])->name('master-data.index');
+        Route::post('/master-data/seed-defaults', [ConstructionController::class, 'seedDefaults'])->name('master-data.seed');
+        Route::post('/master-data/accounts', [ConstructionController::class, 'storeAccount'])->name('accounts.store');
+        Route::put('/master-data/accounts/{account}', [ConstructionController::class, 'updateAccount'])->name('accounts.update');
+        Route::delete('/master-data/accounts/{account}', [ConstructionController::class, 'destroyAccount'])->name('accounts.destroy');
+        Route::post('/master-data/suppliers', [ConstructionController::class, 'storeSupplier'])->name('suppliers.store');
+        Route::put('/master-data/suppliers/{supplier}', [ConstructionController::class, 'updateSupplier'])->name('suppliers.update');
+        Route::delete('/master-data/suppliers/{supplier}', [ConstructionController::class, 'destroySupplier'])->name('suppliers.destroy');
+        Route::post('/master-data/materials', [ConstructionController::class, 'storeMaterial'])->name('materials.store');
+        Route::put('/master-data/materials/{material}', [ConstructionController::class, 'updateMaterial'])->name('materials.update');
+        Route::delete('/master-data/materials/{material}', [ConstructionController::class, 'destroyMaterial'])->name('materials.destroy');
+    });
     Route::post('/notifications/mark-read', [NotificationController::class, 'markRead'])->name('notifications.mark-read');
 
     Route::get('/attendance', [AttendanceController::class, 'index'])->name('attendance.index');

@@ -90,3 +90,13 @@
     stroke-width: 1.65;
   }
 }
+
+@layer utilities {
+  /* Executive financial & KPI numeral style (Inter tabular lining figures, crisp tight tracking) */
+  .font-num {
+    font-family: 'Inter', 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1, "cv05" 1;
+    letter-spacing: -0.02em;
+  }
+}

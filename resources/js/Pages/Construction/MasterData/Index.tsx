@@ -1,0 +1,1481 @@
+import * as React from 'react';
+import { useMemo, useState } from 'react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
+import {
+    ArrowLeft,
+    ArrowRight,
+    Building2,
+    Edit3,
+    FolderKanban,
+    HardHat,
+    Landmark,
+    Package,
+    Plus,
+    Search,
+    Sparkles,
+    Trash2,
+    Truck,
+    Users,
+    Wrench,
+    X,
+} from 'lucide-react';
+import { ConstructionShell } from '@/Layouts/ConstructionShell';
+import { formatRp, PROJECT_STATUS_META } from '@/lib/construction';
+import { cn } from '@/lib/utils';
+import { PageProps } from '@/types';
+
+type MasterSection = 'hub' | 'accounts' | 'suppliers' | 'materials' | 'clients' | 'projects';
+
+interface AccountRow {
+    id: number;
+    code: string;
+    name: string;
+    account_type: 'bank' | 'petty_cash';
+    bank_name: string | null;
+    account_number: string | null;
+    account_holder: string | null;
+    opening_balance: number;
+    balance: number;
+    project_id: number | null;
+    project_name: string | null;
+    is_active: boolean;
+    notes: string | null;
+}
+
+interface SupplierRow {
+    id: number;
+    code: string;
+    name: string;
+    category: string;
+    contact_person: string | null;
+    phone: string | null;
+    address: string | null;
+    bank_name: string | null;
+    bank_account: string | null;
+    is_active: boolean;
+    notes: string | null;
+    purchases_count: number;
+    debts_count: number;
+}
+
+interface MaterialRow {
+    id: number;
+    code: string;
+    name: string;
+    category: string;
+    unit: string;
+    default_price: number;
+    is_active: boolean;
+    notes: string | null;
+}
+
+interface ClientRow {
+    name: string;
+    phone: string | null;
+    location: string | null;
+    projects_count: number;
+    total_contract: number;
+}
+
+interface ProjectRow {
+    id: number;
+    code: string;
+    name: string;
+    client_name: string;
+    location: string | null;
+    construction_type: string;
+    status: string;
+    estimated_budget: number;
+    due_date: string | null;
+}
+
+interface Props extends PageProps {
+    accounts: AccountRow[];
+    suppliers: SupplierRow[];
+    materials: MaterialRow[];
+    clients: ClientRow[];
+    projects: ProjectRow[];
+}
+
+const SUPPLIER_CATEGORY_LABELS: Record<string, string> = {
+    material: 'Toko Material',
+    subkon: 'Subkontraktor',
+    alat: 'Rental Alat',
+    logistik: 'Logistik & Angkutan',
+    lainnya: 'Lainnya',
+};
+
+export default function ConstructionMasterDataIndex({
+    accounts,
+    suppliers,
+    materials,
+    clients,
+    projects,
+}: Props) {
+    const [section, setSection] = useState<MasterSection>('hub');
+    const [searchQuery, setSearchQuery] = useState('');
+    const [categoryFilter, setCategoryFilter] = useState('all');
+
+    // Modals (Add & Edit)
+    const [accountModalOpen, setAccountModalOpen] = useState(false);
+    const [editingAccount, setEditingAccount] = useState<AccountRow | null>(null);
+
+    const [supplierModalOpen, setSupplierModalOpen] = useState(false);
+    const [editingSupplier, setEditingSupplier] = useState<SupplierRow | null>(null);
+
+    const [materialModalOpen, setMaterialModalOpen] = useState(false);
+    const [editingMaterial, setEditingMaterial] = useState<MaterialRow | null>(null);
+
+    const accountForm = useForm({
+        name: '',
+        account_type: 'bank' as 'bank' | 'petty_cash',
+        bank_name: '',
+        account_number: '',
+        account_holder: '',
+        opening_balance: 0,
+        project_id: '',
+        notes: '',
+    });
+
+    const supplierForm = useForm({
+        name: '',
+        category: 'material',
+        contact_person: '',
+        phone: '',
+        address: '',
+        bank_name: '',
+        bank_account: '',
+        notes: '',
+    });
+
+    const materialForm = useForm({
+        name: '',
+        category: 'Struktur',
+        unit: 'Sak',
+        default_price: 0,
+        notes: '',
+    });
+
+    const switchSection = (next: MasterSection) => {
+        setSection(next);
+        setSearchQuery('');
+        setCategoryFilter('all');
+    };
+
+    // Open Account Modal
+    const openCreateAccount = () => {
+        setEditingAccount(null);
+        accountForm.clearErrors();
+        accountForm.setData({
+            name: '',
+            account_type: 'bank',
+            bank_name: '',
+            account_number: '',
+            account_holder: '',
+            opening_balance: 0,
+            project_id: '',
+            notes: '',
+        });
+        setAccountModalOpen(true);
+    };
+
+    const openEditAccount = (acc: AccountRow) => {
+        setEditingAccount(acc);
+        accountForm.clearErrors();
+        accountForm.setData({
+            name: acc.name,
+            account_type: acc.account_type,
+            bank_name: acc.bank_name ?? '',
+            account_number: acc.account_number ?? '',
+            account_holder: acc.account_holder ?? '',
+            opening_balance: acc.opening_balance,
+            project_id: acc.project_id ? String(acc.project_id) : '',
+            notes: acc.notes ?? '',
+        });
+        setAccountModalOpen(true);
+    };
+
+    // Open Supplier Modal
+    const openCreateSupplier = () => {
+        setEditingSupplier(null);
+        supplierForm.clearErrors();
+        supplierForm.setData({
+            name: '',
+            category: 'material',
+            contact_person: '',
+            phone: '',
+            address: '',
+            bank_name: '',
+            bank_account: '',
+            notes: '',
+        });
+        setSupplierModalOpen(true);
+    };
+
+    const openEditSupplier = (s: SupplierRow) => {
+        setEditingSupplier(s);
+        supplierForm.clearErrors();
+        supplierForm.setData({
+            name: s.name,
+            category: s.category,
+            contact_person: s.contact_person ?? '',
+            phone: s.phone ?? '',
+            address: s.address ?? '',
+            bank_name: s.bank_name ?? '',
+            bank_account: s.bank_account ?? '',
+            notes: s.notes ?? '',
+        });
+        setSupplierModalOpen(true);
+    };
+
+    // Open Material Modal
+    const openCreateMaterial = () => {
+        setEditingMaterial(null);
+        materialForm.clearErrors();
+        materialForm.setData({
+            name: '',
+            category: 'Struktur',
+            unit: 'Sak',
+            default_price: 0,
+            notes: '',
+        });
+        setMaterialModalOpen(true);
+    };
+
+    const openEditMaterial = (m: MaterialRow) => {
+        setEditingMaterial(m);
+        materialForm.clearErrors();
+        materialForm.setData({
+            name: m.name,
+            category: m.category,
+            unit: m.unit,
+            default_price: m.default_price,
+            notes: m.notes ?? '',
+        });
+        setMaterialModalOpen(true);
+    };
+
+    // Submit handlers
+    const submitAccount = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (editingAccount) {
+            accountForm.put(route('construction.accounts.update', editingAccount.id), {
+                preserveScroll: true,
+                onSuccess: () => setAccountModalOpen(false),
+            });
+        } else {
+            accountForm.post(route('construction.accounts.store'), {
+                preserveScroll: true,
+                onSuccess: () => setAccountModalOpen(false),
+            });
+        }
+    };
+
+    const submitSupplier = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (editingSupplier) {
+            supplierForm.put(route('construction.suppliers.update', editingSupplier.id), {
+                preserveScroll: true,
+                onSuccess: () => setSupplierModalOpen(false),
+            });
+        } else {
+            supplierForm.post(route('construction.suppliers.store'), {
+                preserveScroll: true,
+                onSuccess: () => setSupplierModalOpen(false),
+            });
+        }
+    };
+
+    const submitMaterial = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (editingMaterial) {
+            materialForm.put(route('construction.materials.update', editingMaterial.id), {
+                preserveScroll: true,
+                onSuccess: () => setMaterialModalOpen(false),
+            });
+        } else {
+            materialForm.post(route('construction.materials.store'), {
+                preserveScroll: true,
+                onSuccess: () => setMaterialModalOpen(false),
+            });
+        }
+    };
+
+    // Filtered datasets
+    const materialCategories = useMemo(
+        () => Array.from(new Set(materials.map((m) => m.category))).sort(),
+        [materials],
+    );
+
+    const filteredAccounts = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return accounts.filter((a) => {
+            if (categoryFilter !== 'all' && a.account_type !== categoryFilter) return false;
+            if (!q) return true;
+            return (
+                a.name.toLowerCase().includes(q) ||
+                a.code.toLowerCase().includes(q) ||
+                (a.bank_name || '').toLowerCase().includes(q) ||
+                (a.account_number || '').toLowerCase().includes(q)
+            );
+        });
+    }, [accounts, searchQuery, categoryFilter]);
+
+    const filteredSuppliers = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return suppliers.filter((s) => {
+            if (categoryFilter !== 'all' && s.category !== categoryFilter) return false;
+            if (!q) return true;
+            return (
+                s.name.toLowerCase().includes(q) ||
+                s.code.toLowerCase().includes(q) ||
+                (s.contact_person || '').toLowerCase().includes(q) ||
+                (s.phone || '').toLowerCase().includes(q)
+            );
+        });
+    }, [suppliers, searchQuery, categoryFilter]);
+
+    const filteredMaterials = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return materials.filter((m) => {
+            if (categoryFilter !== 'all' && m.category !== categoryFilter) return false;
+            if (!q) return true;
+            return (
+                m.name.toLowerCase().includes(q) ||
+                m.code.toLowerCase().includes(q) ||
+                m.category.toLowerCase().includes(q) ||
+                m.unit.toLowerCase().includes(q)
+            );
+        });
+    }, [materials, searchQuery, categoryFilter]);
+
+    const filteredClients = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        if (!q) return clients;
+        return clients.filter(
+            (c) =>
+                c.name.toLowerCase().includes(q) ||
+                (c.phone || '').toLowerCase().includes(q) ||
+                (c.location || '').toLowerCase().includes(q),
+        );
+    }, [clients, searchQuery]);
+
+    const filteredProjects = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        if (!q) return projects;
+        return projects.filter(
+            (p) =>
+                p.name.toLowerCase().includes(q) ||
+                p.code.toLowerCase().includes(q) ||
+                p.client_name.toLowerCase().includes(q),
+        );
+    }, [projects, searchQuery]);
+
+    const hubCards: Array<{
+        id: MasterSection | 'workers_f2' | 'equipment_f3';
+        title: string;
+        description: string;
+        countLabel: string;
+        codeHint: string;
+        icon: typeof Truck;
+        iconBg: string;
+        iconText: string;
+        lockedLabel?: string;
+    }> = [
+        {
+            id: 'accounts',
+            title: 'Rekening Bank & Kas',
+            description: 'Rekening bank perusahaan & dompet kas lapangan (petty cash) dengan saldo awal.',
+            countLabel: `${accounts.length} Akun`,
+            codeHint: 'BNK / KAS',
+            icon: Landmark,
+            iconBg: 'bg-blue-50',
+            iconText: 'text-blue-700',
+        },
+        {
+            id: 'suppliers',
+            title: 'Suppliers & Vendor',
+            description: 'Direktori toko bangunan, vendor material, subkontraktor, & rental alat.',
+            countLabel: `${suppliers.length} Supplier`,
+            codeHint: 'SUP-NNN',
+            icon: Truck,
+            iconBg: 'bg-amber-50',
+            iconText: 'text-amber-700',
+        },
+        {
+            id: 'materials',
+            title: 'Material & Item',
+            description: 'Katalog standar material konstruksi, kategori, satuan, dan harga acuan.',
+            countLabel: `${materials.length} Item`,
+            codeHint: 'ITM-NNN',
+            icon: Package,
+            iconBg: 'bg-emerald-50',
+            iconText: 'text-emerald-700',
+        },
+        {
+            id: 'clients',
+            title: 'Direktori Klien',
+            description: 'Rekap pemilik proyek konstruksi, kontak WhatsApp, & total nilai kontrak.',
+            countLabel: `${clients.length} Klien`,
+            codeHint: 'OTOMATIS',
+            icon: Users,
+            iconBg: 'bg-indigo-50',
+            iconText: 'text-indigo-700',
+        },
+        {
+            id: 'projects',
+            title: 'Arsip Proyek',
+            description: 'Daftar master seluruh proyek konstruksi aktif, persiapan, maupun selesai.',
+            countLabel: `${projects.length} Proyek`,
+            codeHint: 'PRJ-NNN',
+            icon: FolderKanban,
+            iconBg: 'bg-slate-100',
+            iconText: 'text-slate-700',
+        },
+        {
+            id: 'workers_f2',
+            title: 'Pekerja & Tukang',
+            description: 'Master Mandor, Tukang, Kenek, tarif harian & tarif lembur per keahlian.',
+            countLabel: 'Fase 2',
+            codeHint: 'WRK-NNN',
+            icon: HardHat,
+            iconBg: 'bg-slate-100',
+            iconText: 'text-slate-400',
+            lockedLabel: 'Segera Hadir · Fase 2',
+        },
+        {
+            id: 'equipment_f3',
+            title: 'Alat & Equipment',
+            description: 'Katalog mesin, scaffolding, alat berat & daftar inventaris milik studio.',
+            countLabel: 'Fase 3',
+            codeHint: 'EQP-NNN',
+            icon: Wrench,
+            iconBg: 'bg-slate-100',
+            iconText: 'text-slate-400',
+            lockedLabel: 'Segera Hadir · Fase 3',
+        },
+    ];
+
+    const sectionMeta: Record<
+        Exclude<MasterSection, 'hub'>,
+        { title: string; subtitle: string; addLabel?: string; onAdd?: () => void }
+    > = {
+        accounts: {
+            title: 'Rekening Bank & Kas Lapangan',
+            subtitle: 'Sumber dana utama untuk penerimaan termin klien, belanja material, & top-up kas lapangan.',
+            addLabel: 'Tambah Rekening / Kas',
+            onAdd: openCreateAccount,
+        },
+        suppliers: {
+            title: 'Suppliers & Vendor',
+            subtitle: 'Kelola toko material, subkontraktor, & vendor sewa alat yang dipakai di proyek.',
+            addLabel: 'Tambah Supplier',
+            onAdd: openCreateSupplier,
+        },
+        materials: {
+            title: 'Material & Item',
+            subtitle: 'Katalog material standar agar input nota pembelian lebih cepat dan rapi.',
+            addLabel: 'Tambah Material',
+            onAdd: openCreateMaterial,
+        },
+        clients: {
+            title: 'Direktori Klien Konstruksi',
+            subtitle: 'Tersinkron otomatis dari daftar proyek konstruksi yang berjalan.',
+        },
+        projects: {
+            title: 'Arsip Master Proyek',
+            subtitle: 'Ringkasan seluruh proyek lapangan RIM Konstruksi.',
+        },
+    };
+
+    const needsStarterSeed = accounts.length === 0 || suppliers.length === 0 || materials.length === 0;
+
+    return (
+        <ConstructionShell
+            activeNav="master-data"
+            headerActions={
+                needsStarterSeed ? (
+                    <button
+                        type="button"
+                        onClick={() =>
+                            router.post(route('construction.master-data.seed'), {}, { preserveScroll: true })
+                        }
+                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#C97A1A] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#B26A14]"
+                    >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Isi Master Data Awal
+                    </button>
+                ) : null
+            }
+        >
+            <Head title="Master Data — RIM Konstruksi" />
+
+            {/* VIEW 1: HOLSITE-STYLE MASTER DATA HUB GRID */}
+            {section === 'hub' ? (
+                <div className="space-y-6">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                        <div>
+                            <p className="text-[11px] font-semibold tracking-[0.14em] text-[#C97A1A] uppercase">
+                                Data &amp; Referensi Utama
+                            </p>
+                            <h1 className="mt-0.5 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                                Master Data
+                            </h1>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                                Pilih salah satu kategori di bawah untuk melihat, mencari, menambah, atau mengedit data referensi konstruksi.
+                            </p>
+                        </div>
+                    </div>
+
+                    {/* Clean 3-Step Guide Strip for Admin */}
+                    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+                        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                            <div className="flex items-start gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#12203B] text-amber-300">
+                                    <Building2 className="h-4 w-4" />
+                                </span>
+                                <div>
+                                    <p className="text-xs font-bold text-slate-900">
+                                        Urutan Setup Awal untuk Admin Konstruksi
+                                    </p>
+                                    <p className="mt-0.5 text-[11.5px] text-slate-500">
+                                        <span className="font-semibold text-slate-700">1. Rekening Bank &amp; Kas</span>{' '}
+                                        →{' '}
+                                        <span className="font-semibold text-slate-700">2. Suppliers</span> →{' '}
+                                        <span className="font-semibold text-slate-700">3. Material &amp; Item</span>. Setelah terisi, input nota belanja &amp; termin klien tinggal pilih dari daftar.
+                                    </p>
+                                </div>
+                            </div>
+                            {needsStarterSeed && (
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        router.post(
+                                            route('construction.master-data.seed'),
+                                            {},
+                                            { preserveScroll: true },
+                                        )
+                                    }
+                                    className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#12203B] px-4 text-xs font-semibold text-white transition hover:bg-[#1B3158]"
+                                >
+                                    <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                                    Isi Otomatis Data Awal
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Master Data Card Grid (Holsite Pattern) */}
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {hubCards.map((card) => {
+                            const Icon = card.icon;
+                            const isLocked = Boolean(card.lockedLabel);
+                            return (
+                                <button
+                                    key={card.id}
+                                    type="button"
+                                    disabled={isLocked}
+                                    onClick={() => {
+                                        if (!isLocked) {
+                                            switchSection(card.id as MasterSection);
+                                        }
+                                    }}
+                                    className={cn(
+                                        'group flex flex-col justify-between rounded-2xl border p-5 text-left transition-all',
+                                        isLocked
+                                            ? 'cursor-not-allowed border-dashed border-slate-200 bg-slate-50/70 opacity-75'
+                                            : 'border-slate-200/80 bg-white shadow-sm hover:-translate-y-0.5 hover:border-[#1B3158]/40 hover:shadow-md',
+                                    )}
+                                >
+                                    <div>
+                                        <div className="flex items-start justify-between gap-3">
+                                            <span
+                                                className={cn(
+                                                    'flex h-11 w-11 items-center justify-center rounded-2xl',
+                                                    card.iconBg,
+                                                    card.iconText,
+                                                )}
+                                            >
+                                                <Icon className="h-5 w-5" />
+                                            </span>
+                                            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-500">
+                                                {card.codeHint}
+                                            </span>
+                                        </div>
+
+                                        <h2 className="mt-4 text-base font-bold text-slate-900 group-hover:text-[#1B3158]">
+                                            {card.title}
+                                        </h2>
+                                        <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                                            {card.description}
+                                        </p>
+                                    </div>
+
+                                    <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3.5">
+                                        {isLocked ? (
+                                            <span className="rounded-full bg-slate-200/80 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-600">
+                                                {card.lockedLabel}
+                                            </span>
+                                        ) : (
+                                            <>
+                                                <span className="font-num text-xs font-bold text-slate-800">
+                                                    {card.countLabel}
+                                                </span>
+                                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1B3158] transition group-hover:translate-x-0.5">
+                                                    Kelola <ArrowRight className="h-3.5 w-3.5" />
+                                                </span>
+                                            </>
+                                        )}
+                                    </div>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            ) : (
+                /* VIEW 2: DEDICATED FULL-WIDTH SUB-VIEW (HOLSITE DETAIL TABLE PATTERN) */
+                <div className="space-y-5">
+                    {/* Breadcrumb Back + Quick Sub-Module Switcher */}
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-center gap-3">
+                            <button
+                                type="button"
+                                onClick={() => switchSection('hub')}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
+                            >
+                                <ArrowLeft className="h-3.5 w-3.5" />
+                                Master Data
+                            </button>
+                            <div>
+                                <h1 className="text-lg font-bold tracking-tight text-slate-900">
+                                    {sectionMeta[section].title}
+                                </h1>
+                                <p className="text-xs text-slate-500">{sectionMeta[section].subtitle}</p>
+                            </div>
+                        </div>
+
+                        {sectionMeta[section].onAdd && (
+                            <button
+                                type="button"
+                                onClick={sectionMeta[section].onAdd}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#12203B] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#1B3158]"
+                            >
+                                <Plus className="h-3.5 w-3.5" />
+                                {sectionMeta[section].addLabel}
+                            </button>
+                        )}
+                    </div>
+
+                    {/* Quick Pills to jump between Master Data categories without going back */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            {(
+                                [
+                                    { key: 'accounts', label: `Rekening & Kas (${accounts.length})` },
+                                    { key: 'suppliers', label: `Suppliers (${suppliers.length})` },
+                                    { key: 'materials', label: `Material (${materials.length})` },
+                                    { key: 'clients', label: `Klien (${clients.length})` },
+                                    { key: 'projects', label: `Proyek (${projects.length})` },
+                                ] as Array<{ key: Exclude<MasterSection, 'hub'>; label: string }>
+                            ).map((pill) => (
+                                <button
+                                    key={pill.key}
+                                    type="button"
+                                    onClick={() => switchSection(pill.key)}
+                                    className={cn(
+                                        'rounded-full px-3 py-1.5 text-xs font-semibold transition',
+                                        section === pill.key
+                                            ? 'bg-[#12203B] text-white'
+                                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                                    )}
+                                >
+                                    {pill.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="relative">
+                                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    placeholder="Cari kode atau nama..."
+                                    className="h-8 w-52 rounded-full border border-slate-200 bg-slate-50/70 pr-3 pl-8 text-xs outline-none focus:border-[#1B3158] focus:bg-white"
+                                />
+                            </div>
+
+                            {section === 'accounts' && (
+                                <select
+                                    value={categoryFilter}
+                                    onChange={(e) => setCategoryFilter(e.target.value)}
+                                    className="h-8 rounded-full border border-slate-200 bg-white px-3 text-xs"
+                                >
+                                    <option value="all">Semua Tipe</option>
+                                    <option value="bank">Rekening Bank</option>
+                                    <option value="petty_cash">Kas Lapangan</option>
+                                </select>
+                            )}
+
+                            {section === 'suppliers' && (
+                                <select
+                                    value={categoryFilter}
+                                    onChange={(e) => setCategoryFilter(e.target.value)}
+                                    className="h-8 rounded-full border border-slate-200 bg-white px-3 text-xs"
+                                >
+                                    <option value="all">Semua Kategori</option>
+                                    {Object.entries(SUPPLIER_CATEGORY_LABELS).map(([k, label]) => (
+                                        <option key={k} value={k}>
+                                            {label}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+
+                            {section === 'materials' && (
+                                <select
+                                    value={categoryFilter}
+                                    onChange={(e) => setCategoryFilter(e.target.value)}
+                                    className="h-8 rounded-full border border-slate-200 bg-white px-3 text-xs"
+                                >
+                                    <option value="all">Semua Kategori</option>
+                                    {materialCategories.map((cat) => (
+                                        <option key={cat} value={cat}>
+                                            {cat}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* SUB-VIEW: ACCOUNTS */}
+                    {section === 'accounts' && (
+                        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                        <tr>
+                                            <th className="px-5 py-3">Kode</th>
+                                            <th className="px-4 py-3">Nama Rekening / Kas</th>
+                                            <th className="px-4 py-3">Tipe &amp; No. Rekening</th>
+                                            <th className="px-4 py-3 text-right">Saldo Awal</th>
+                                            <th className="px-4 py-3 text-right">Saldo Saat Ini</th>
+                                            <th className="px-5 py-3 text-right">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {filteredAccounts.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={6} className="px-5 py-12 text-center text-slate-400">
+                                                    Belum ada rekening atau kas. Klik <strong>+ Tambah Rekening / Kas</strong> di kanan atas.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            filteredAccounts.map((acc) => (
+                                                <tr key={acc.id} className="hover:bg-slate-50/70">
+                                                    <td className="px-5 py-3.5 font-mono text-[11px] font-bold text-[#12203B]">
+                                                        {acc.code}
+                                                    </td>
+                                                    <td className="px-4 py-3.5">
+                                                        <p className="font-semibold text-slate-900">{acc.name}</p>
+                                                        <p className="text-[11px] text-slate-400">
+                                                            {acc.project_name
+                                                                ? `Khusus Proyek: ${acc.project_name}`
+                                                                : 'Umum / Perusahaan (CMPNY)'}
+                                                        </p>
+                                                    </td>
+                                                    <td className="px-4 py-3.5">
+                                                        <span
+                                                            className={cn(
+                                                                'inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-semibold',
+                                                                acc.account_type === 'petty_cash'
+                                                                    ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
+                                                                    : 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
+                                                            )}
+                                                        >
+                                                            {acc.account_type === 'petty_cash'
+                                                                ? 'Kas Lapangan'
+                                                                : acc.bank_name || 'Bank'}
+                                                        </span>
+                                                        {acc.account_number && (
+                                                            <p className="mt-0.5 font-mono text-[10.5px] text-slate-500">
+                                                                {acc.account_number}
+                                                            </p>
+                                                        )}
+                                                    </td>
+                                                    <td className="font-num px-4 py-3.5 text-right text-slate-500">
+                                                        {formatRp(acc.opening_balance)}
+                                                    </td>
+                                                    <td className="font-num px-4 py-3.5 text-right font-bold text-slate-900">
+                                                        {formatRp(acc.balance)}
+                                                    </td>
+                                                    <td className="px-5 py-3.5 text-right">
+                                                        <div className="inline-flex items-center gap-1.5">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEditAccount(acc)}
+                                                                className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                                                                title="Edit Rekening"
+                                                            >
+                                                                <Edit3 className="h-3.5 w-3.5" />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    if (confirm(`Hapus rekening ${acc.code}?`)) {
+                                                                        router.delete(
+                                                                            route('construction.accounts.destroy', acc.id),
+                                                                            { preserveScroll: true },
+                                                                        );
+                                                                    }
+                                                                }}
+                                                                className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                                                                title="Hapus Rekening"
+                                                            >
+                                                                <Trash2 className="h-3.5 w-3.5" />
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* SUB-VIEW: SUPPLIERS */}
+                    {section === 'suppliers' && (
+                        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                        <tr>
+                                            <th className="px-5 py-3">Kode</th>
+                                            <th className="px-4 py-3">Nama Supplier / Vendor</th>
+                                            <th className="px-4 py-3">Kategori</th>
+                                            <th className="px-4 py-3">Contact Person</th>
+                                            <th className="px-4 py-3">Status</th>
+                                            <th className="px-5 py-3 text-right">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {filteredSuppliers.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={6} className="px-5 py-12 text-center text-slate-400">
+                                                    Belum ada supplier terdaftar. Klik <strong>+ Tambah Supplier</strong> di kanan atas.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            filteredSuppliers.map((s) => (
+                                                <tr key={s.id} className="hover:bg-slate-50/70">
+                                                    <td className="px-5 py-3.5 font-mono text-[11px] font-bold text-[#12203B]">
+                                                        {s.code}
+                                                    </td>
+                                                    <td className="px-4 py-3.5">
+                                                        <p className="font-semibold text-slate-900">{s.name}</p>
+                                                        {s.address && (
+                                                            <p className="text-[11px] text-slate-400">{s.address}</p>
+                                                        )}
+                                                    </td>
+                                                    <td className="px-4 py-3.5">
+                                                        <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-700">
+                                                            {SUPPLIER_CATEGORY_LABELS[s.category] ?? s.category}
+                                                        </span>
+                                                    </td>
+                                                    <td className="px-4 py-3.5 text-slate-600">
+                                                        <p className="font-medium text-slate-800">
+                                                            {s.contact_person || '—'}
+                                                        </p>
+                                                        {s.phone && (
+                                                            <p className="font-num text-[11px] text-slate-400">{s.phone}</p>
+                                                        )}
+                                                    </td>
+                                                    <td className="px-4 py-3.5">
+                                                        <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                                                            Aktif
+                                                        </span>
+                                                    </td>
+                                                    <td className="px-5 py-3.5 text-right">
+                                                        <div className="inline-flex items-center gap-1.5">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEditSupplier(s)}
+                                                                className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                                                                title="Edit Supplier"
+                                                            >
+                                                                <Edit3 className="h-3.5 w-3.5" />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    if (confirm(`Hapus supplier ${s.name}?`)) {
+                                                                        router.delete(
+                                                                            route('construction.suppliers.destroy', s.id),
+                                                                            { preserveScroll: true },
+                                                                        );
+                                                                    }
+                                                                }}
+                                                                className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                                                                title="Hapus Supplier"
+                                                            >
+                                                                <Trash2 className="h-3.5 w-3.5" />
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* SUB-VIEW: MATERIALS */}
+                    {section === 'materials' && (
+                        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                        <tr>
+                                            <th className="px-5 py-3">Kode</th>
+                                            <th className="px-4 py-3">Nama Material / Item</th>
+                                            <th className="px-4 py-3">Kategori</th>
+                                            <th className="px-4 py-3">Satuan</th>
+                                            <th className="px-4 py-3 text-right">Harga Acuan</th>
+                                            <th className="px-5 py-3 text-right">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {filteredMaterials.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={6} className="px-5 py-12 text-center text-slate-400">
+                                                    Belum ada item material. Klik <strong>+ Tambah Material</strong> di kanan atas.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            filteredMaterials.map((m) => (
+                                                <tr key={m.id} className="hover:bg-slate-50/70">
+                                                    <td className="px-5 py-3.5 font-mono text-[11px] font-bold text-[#12203B]">
+                                                        {m.code}
+                                                    </td>
+                                                    <td className="px-4 py-3.5 font-semibold text-slate-900">
+                                                        {m.name}
+                                                    </td>
+                                                    <td className="px-4 py-3.5">
+                                                        <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-700">
+                                                            {m.category}
+                                                        </span>
+                                                    </td>
+                                                    <td className="px-4 py-3.5 text-slate-600">{m.unit}</td>
+                                                    <td className="font-num px-4 py-3.5 text-right font-bold text-slate-900">
+                                                        {formatRp(m.default_price)}
+                                                    </td>
+                                                    <td className="px-5 py-3.5 text-right">
+                                                        <div className="inline-flex items-center gap-1.5">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEditMaterial(m)}
+                                                                className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                                                                title="Edit Material"
+                                                            >
+                                                                <Edit3 className="h-3.5 w-3.5" />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    if (confirm(`Hapus material ${m.name}?`)) {
+                                                                        router.delete(
+                                                                            route('construction.materials.destroy', m.id),
+                                                                            { preserveScroll: true },
+                                                                        );
+                                                                    }
+                                                                }}
+                                                                className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                                                                title="Hapus Material"
+                                                            >
+                                                                <Trash2 className="h-3.5 w-3.5" />
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* SUB-VIEW: CLIENTS */}
+                    {section === 'clients' && (
+                        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                        <tr>
+                                            <th className="px-5 py-3">Nama Klien</th>
+                                            <th className="px-4 py-3">Kontak &amp; Lokasi</th>
+                                            <th className="px-4 py-3 text-center">Jumlah Proyek</th>
+                                            <th className="px-5 py-3 text-right">Total Nilai Kontrak</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {filteredClients.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={4} className="px-5 py-12 text-center text-slate-400">
+                                                    Belum ada data klien konstruksi. Data klien otomatis muncul setelah proyek dibuat.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            filteredClients.map((c, i) => (
+                                                <tr key={i} className="hover:bg-slate-50/70">
+                                                    <td className="px-5 py-3.5 font-semibold text-slate-900">
+                                                        {c.name}
+                                                    </td>
+                                                    <td className="px-4 py-3.5 text-slate-600">
+                                                        <p className="font-num">{c.phone || '—'}</p>
+                                                        {c.location && (
+                                                            <p className="text-[11px] text-slate-400">{c.location}</p>
+                                                        )}
+                                                    </td>
+                                                    <td className="font-num px-4 py-3.5 text-center font-semibold text-slate-700">
+                                                        {c.projects_count} proyek
+                                                    </td>
+                                                    <td className="font-num px-5 py-3.5 text-right font-bold text-slate-900">
+                                                        {formatRp(c.total_contract)}
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* SUB-VIEW: PROJECTS ARCHIVE */}
+                    {section === 'projects' && (
+                        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                        <tr>
+                                            <th className="px-5 py-3">Kode</th>
+                                            <th className="px-4 py-3">Proyek &amp; Klien</th>
+                                            <th className="px-4 py-3">Tipe</th>
+                                            <th className="px-4 py-3">Status</th>
+                                            <th className="px-4 py-3 text-right">Nilai Kontrak</th>
+                                            <th className="px-5 py-3 text-right">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {filteredProjects.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={6} className="px-5 py-12 text-center text-slate-400">
+                                                    Belum ada proyek konstruksi.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            filteredProjects.map((p) => {
+                                                const sm =
+                                                    PROJECT_STATUS_META[p.status] ?? PROJECT_STATUS_META.ongoing;
+                                                return (
+                                                    <tr key={p.id} className="hover:bg-slate-50/70">
+                                                        <td className="px-5 py-3.5 font-mono text-[11px] font-bold text-[#12203B]">
+                                                            {p.code}
+                                                        </td>
+                                                        <td className="px-4 py-3.5">
+                                                            <p className="font-semibold text-slate-900">{p.name}</p>
+                                                            <p className="text-[11px] text-slate-400">
+                                                                {p.client_name}
+                                                                {p.location ? ` · ${p.location}` : ''}
+                                                            </p>
+                                                        </td>
+                                                        <td className="px-4 py-3.5 text-slate-600">
+                                                            {p.construction_type}
+                                                        </td>
+                                                        <td className="px-4 py-3.5">
+                                                            <span
+                                                                className={cn(
+                                                                    'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold',
+                                                                    sm.badgeClass,
+                                                                )}
+                                                            >
+                                                                <span className={cn('h-1.5 w-1.5 rounded-full', sm.dotClass)} />
+                                                                {sm.label}
+                                                            </span>
+                                                        </td>
+                                                        <td className="font-num px-4 py-3.5 text-right font-bold text-slate-900">
+                                                            {formatRp(p.estimated_budget)}
+                                                        </td>
+                                                        <td className="px-5 py-3.5 text-right">
+                                                            <Link
+                                                                href={route('construction.projects.show', p.id)}
+                                                                className="inline-flex items-center gap-1 rounded-full bg-[#12203B]/5 px-3 py-1 text-[11px] font-semibold text-[#12203B] hover:bg-[#12203B] hover:text-white"
+                                                            >
+                                                                Buka Hub
+                                                            </Link>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* MODAL: TAMBAH / EDIT REKENING & KAS */}
+            {accountModalOpen && (
+                <div
+                    onClick={() => setAccountModalOpen(false)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                    >
+                        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+                            <h2 className="text-sm font-bold text-slate-900">
+                                {editingAccount
+                                    ? `Edit Rekening (${editingAccount.code})`
+                                    : 'Tambah Rekening Bank / Kas Lapangan'}
+                            </h2>
+                            <button
+                                type="button"
+                                onClick={() => setAccountModalOpen(false)}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+                        <form onSubmit={submitAccount} className="space-y-3.5 p-6">
+                            {!editingAccount && (
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Tipe Akun *</label>
+                                    <select
+                                        value={accountForm.data.account_type}
+                                        onChange={(e) =>
+                                            accountForm.setData('account_type', e.target.value as 'bank' | 'petty_cash')
+                                        }
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold"
+                                    >
+                                        <option value="bank">Rekening Bank (BNK-XXXX)</option>
+                                        <option value="petty_cash">Kas Lapangan / Petty Cash (KAS-XXXX)</option>
+                                    </select>
+                                </div>
+                            )}
+                            <div>
+                                <label className="text-xs font-semibold text-slate-700">Nama Rekening / Dompet *</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={accountForm.data.name}
+                                    onChange={(e) => accountForm.setData('name', e.target.value)}
+                                    placeholder="Misal: Bank BNI CV RIM / Kas Lapangan Mandor"
+                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                />
+                            </div>
+                            {accountForm.data.account_type === 'bank' && (
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="text-xs font-semibold text-slate-700">Nama Bank</label>
+                                        <input
+                                            type="text"
+                                            value={accountForm.data.bank_name}
+                                            onChange={(e) => accountForm.setData('bank_name', e.target.value)}
+                                            placeholder="BNI / BCA / Mandiri"
+                                            className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="text-xs font-semibold text-slate-700">No. Rekening</label>
+                                        <input
+                                            type="text"
+                                            value={accountForm.data.account_number}
+                                            onChange={(e) => accountForm.setData('account_number', e.target.value)}
+                                            placeholder="1852963974"
+                                            className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 font-mono text-xs"
+                                        />
+                                    </div>
+                                </div>
+                            )}
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Saldo Awal (Rp)</label>
+                                    <input
+                                        type="number"
+                                        value={accountForm.data.opening_balance}
+                                        onChange={(e) =>
+                                            accountForm.setData('opening_balance', Number(e.target.value || 0))
+                                        }
+                                        className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Alokasi Default</label>
+                                    <select
+                                        value={accountForm.data.project_id}
+                                        onChange={(e) => accountForm.setData('project_id', e.target.value)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
+                                    >
+                                        <option value="">Umum / Kantor (CMPNY)</option>
+                                        {projects.map((p) => (
+                                            <option key={p.id} value={p.id}>
+                                                {p.code} · {p.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+                            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                                <button
+                                    type="button"
+                                    onClick={() => setAccountModalOpen(false)}
+                                    className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={accountForm.processing}
+                                    className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1B3158]"
+                                >
+                                    {editingAccount ? 'Simpan Perubahan' : 'Simpan Rekening'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: TAMBAH / EDIT SUPPLIER */}
+            {supplierModalOpen && (
+                <div
+                    onClick={() => setSupplierModalOpen(false)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                    >
+                        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+                            <h2 className="text-sm font-bold text-slate-900">
+                                {editingSupplier ? `Edit Supplier (${editingSupplier.code})` : 'Tambah Supplier / Vendor'}
+                            </h2>
+                            <button
+                                type="button"
+                                onClick={() => setSupplierModalOpen(false)}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+                        <form onSubmit={submitSupplier} className="space-y-3.5 p-6">
+                            <div>
+                                <label className="text-xs font-semibold text-slate-700">Nama Supplier / Toko *</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={supplierForm.data.name}
+                                    onChange={(e) => supplierForm.setData('name', e.target.value)}
+                                    placeholder="TB Sinar Jaya / CV Subkon Baja"
+                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                />
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Kategori *</label>
+                                    <select
+                                        value={supplierForm.data.category}
+                                        onChange={(e) => supplierForm.setData('category', e.target.value)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
+                                    >
+                                        {Object.entries(SUPPLIER_CATEGORY_LABELS).map(([k, label]) => (
+                                            <option key={k} value={k}>
+                                                {label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">No. Telepon / WA</label>
+                                    <input
+                                        type="text"
+                                        value={supplierForm.data.phone}
+                                        onChange={(e) => supplierForm.setData('phone', e.target.value)}
+                                        placeholder="08xxxxxxxxxx"
+                                        className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                    />
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Contact Person</label>
+                                    <input
+                                        type="text"
+                                        value={supplierForm.data.contact_person}
+                                        onChange={(e) => supplierForm.setData('contact_person', e.target.value)}
+                                        placeholder="Nama sales / pemilik"
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">No. Rekening (Opsional)</label>
+                                    <input
+                                        type="text"
+                                        value={supplierForm.data.bank_account}
+                                        onChange={(e) => supplierForm.setData('bank_account', e.target.value)}
+                                        placeholder="BCA 1234567890"
+                                        className="font-mono mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                    />
+                                </div>
+                            </div>
+                            <div>
+                                <label className="text-xs font-semibold text-slate-700">Alamat</label>
+                                <input
+                                    type="text"
+                                    value={supplierForm.data.address}
+                                    onChange={(e) => supplierForm.setData('address', e.target.value)}
+                                    placeholder="Alamat toko / gudang"
+                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                />
+                            </div>
+                            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                                <button
+                                    type="button"
+                                    onClick={() => setSupplierModalOpen(false)}
+                                    className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={supplierForm.processing}
+                                    className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1B3158]"
+                                >
+                                    {editingSupplier ? 'Simpan Perubahan' : 'Simpan Supplier'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: TAMBAH / EDIT MATERIAL */}
+            {materialModalOpen && (
+                <div
+                    onClick={() => setMaterialModalOpen(false)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                    >
+                        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+                            <h2 className="text-sm font-bold text-slate-900">
+                                {editingMaterial ? `Edit Material (${editingMaterial.code})` : 'Tambah Material & Item'}
+                            </h2>
+                            <button
+                                type="button"
+                                onClick={() => setMaterialModalOpen(false)}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+                        <form onSubmit={submitMaterial} className="space-y-3.5 p-6">
+                            <div>
+                                <label className="text-xs font-semibold text-slate-700">Nama Material / Item *</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={materialForm.data.name}
+                                    onChange={(e) => materialForm.setData('name', e.target.value)}
+                                    placeholder="Misal: Semen Portland 50kg / Besi 10mm SNI"
+                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                />
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Kategori *</label>
+                                    <input
+                                        type="text"
+                                        required
+                                        list="master-material-categories"
+                                        value={materialForm.data.category}
+                                        onChange={(e) => materialForm.setData('category', e.target.value)}
+                                        placeholder="Struktur / Dinding / Finishing"
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                    />
+                                    <datalist id="master-material-categories">
+                                        {['Struktur', 'Dinding', 'Atap', 'Finishing', 'Plumbing', 'Elektrikal', 'Lainnya'].map(
+                                            (c) => (
+                                                <option key={c} value={c} />
+                                            ),
+                                        )}
+                                    </datalist>
+                                </div>
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Satuan *</label>
+                                    <input
+                                        type="text"
+                                        required
+                                        list="master-material-units"
+                                        value={materialForm.data.unit}
+                                        onChange={(e) => materialForm.setData('unit', e.target.value)}
+                                        placeholder="Sak / m³ / Batang / Dus"
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                    />
+                                    <datalist id="master-material-units">
+                                        {['Sak', 'm³', 'm²', 'Batang', 'Lembar', 'Dus', 'Pail', 'Kg', 'Pcs', 'Set', 'Ls'].map(
+                                            (u) => (
+                                                <option key={u} value={u} />
+                                            ),
+                                        )}
+                                    </datalist>
+                                </div>
+                            </div>
+                            <div>
+                                <label className="text-xs font-semibold text-slate-700">Harga Acuan Standar (Rp)</label>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    value={materialForm.data.default_price}
+                                    onChange={(e) =>
+                                        materialForm.setData('default_price', Number(e.target.value || 0))
+                                    }
+                                    className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                />
+                            </div>
+                            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                                <button
+                                    type="button"
+                                    onClick={() => setMaterialModalOpen(false)}
+                                    className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={materialForm.processing}
+                                    className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1B3158]"
+                                >
+                                    {editingMaterial ? 'Simpan Perubahan' : 'Simpan Material'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+        </ConstructionShell>
+    );
+}

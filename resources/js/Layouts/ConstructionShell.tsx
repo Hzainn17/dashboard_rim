@@ -1,57 +1,66 @@
 import * as React from 'react';
 import { useState } from 'react';
-import { router, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import {
-    BarChart2,
+    AlertCircle,
+    ArrowLeft,
     Bell,
-    CheckSquare,
+    CheckCircle2,
     ChevronsLeft,
     ChevronsRight,
+    Database,
     Folder,
+    Landmark,
     LayoutGrid,
     LogOut,
     Menu,
+    Receipt,
     Search,
-    SlidersHorizontal,
-    Users,
+    ShoppingCart,
     X,
-    Zap,
 } from 'lucide-react';
 import { MemberAvatar } from '@/Components/dashboard/member-avatar';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 
-export type ConstructionTab =
+export type ConstructionNavId =
     | 'dashboard'
     | 'projects'
-    | 'materials'
-    | 'workers'
-    | 'cashflow'
-    | 'equipment';
+    | 'purchases'
+    | 'finance'
+    | 'debts'
+    | 'master-data';
 
 interface ConstructionShellProps {
-    activeTab: ConstructionTab;
-    onSelectTab: (tab: ConstructionTab) => void;
-    activeProjectsCount: number;
-    canViewFinancials: boolean;
-    searchQuery: string;
-    onSearchChange: (value: string) => void;
+    activeNav: ConstructionNavId;
+    activeProject?: {
+        id: number;
+        code: string;
+        name: string;
+    } | null;
+    searchQuery?: string;
+    onSearchChange?: (value: string) => void;
+    searchPlaceholder?: string;
+    headerActions?: React.ReactNode;
     children: React.ReactNode;
 }
 
 export function ConstructionShell({
-    activeTab,
-    onSelectTab,
-    activeProjectsCount,
-    canViewFinancials,
-    searchQuery,
+    activeNav,
+    activeProject = null,
+    searchQuery = '',
     onSearchChange,
+    searchPlaceholder = 'Cari proyek, material, atau transaksi...',
+    headerActions,
     children,
 }: ConstructionShellProps) {
-    const { auth, studio, notifications = [] } = usePage<PageProps>().props;
+    const { auth, studio, notifications = [], flash } = usePage<
+        PageProps & { flash?: { success?: string; error?: string } }
+    >().props;
     const [collapsed, setCollapsed] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
 
+    const isAdmin = auth?.user?.role === 'super_admin' || auth?.user?.role === 'admin';
     const logoUrl = studio?.logo_url || '/rim-projects-logo.png';
     const unreadCount = notifications.filter((n) => n.unread).length;
     const userName = auth?.user?.name || 'Tim Lapangan';
@@ -60,61 +69,93 @@ export function ConstructionShell({
         (auth?.user?.role === 'super_admin'
             ? 'Super Admin'
             : auth?.user?.role === 'admin'
-                ? 'Admin Project'
-                : 'Tim Lapangan');
+              ? 'Admin Project'
+              : 'Tim Lapangan');
 
-    const rawMenuItems: Array<{
-        id: ConstructionTab;
-        label: string;
-        icon: typeof LayoutGrid;
-        badge?: number;
-        phaseTag?: string;
-        hidden?: boolean;
+    const navGroups: Array<{
+        title: string;
+        items: Array<{
+            id: ConstructionNavId;
+            label: string;
+            href: string;
+            icon: typeof LayoutGrid;
+            hidden?: boolean;
+        }>;
     }> = [
-            { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
-            {
-                id: 'projects',
-                label: 'Proyek & RAB/RAP',
-                icon: Folder,
-                badge: activeProjectsCount > 0 ? activeProjectsCount : undefined,
-            },
-            { id: 'materials', label: 'Belanja Material', icon: CheckSquare },
-            { id: 'workers', label: 'Tukang & Upah', icon: Users },
-            {
-                id: 'cashflow',
-                label: 'Kas & Laba-Rugi',
-                icon: BarChart2,
-                hidden: !canViewFinancials,
-            },
-            {
-                id: 'equipment',
-                label: 'Alat & Hutang',
-                icon: Zap,
-                phaseTag: 'F2',
-            },
-        ];
-    const menuItems = rawMenuItems.filter((item) => !item.hidden);
+        {
+            title: 'UTAMA',
+            items: [
+                {
+                    id: 'dashboard',
+                    label: 'Dashboard',
+                    href: route('construction.index'),
+                    icon: LayoutGrid,
+                },
+                {
+                    id: 'projects',
+                    label: 'Proyek Konstruksi',
+                    href: route('construction.projects.index'),
+                    icon: Folder,
+                },
+            ],
+        },
+        {
+            title: 'OPERASIONAL',
+            items: [
+                {
+                    id: 'purchases',
+                    label: 'Pembelian & Nota',
+                    href: route('construction.purchases.index'),
+                    icon: ShoppingCart,
+                },
+                {
+                    id: 'finance',
+                    label: 'Kas & Keuangan',
+                    href: route('construction.finance.index'),
+                    icon: Landmark,
+                    hidden: !isAdmin,
+                },
+                {
+                    id: 'debts',
+                    label: 'Hutang & Piutang',
+                    href: route('construction.debts.index'),
+                    icon: Receipt,
+                    hidden: !isAdmin,
+                },
+            ],
+        },
+        {
+            title: 'DATA & PENGATURAN',
+            items: [
+                {
+                    id: 'master-data',
+                    label: 'Master Data',
+                    href: route('construction.master-data.index'),
+                    icon: Database,
+                    hidden: !isAdmin,
+                },
+            ],
+        },
+    ];
 
-    const handleSelect = (tab: ConstructionTab) => {
-        onSelectTab(tab);
-        setMobileOpen(false);
-    };
+    const visibleGroups = navGroups
+        .map((g) => ({ ...g, items: g.items.filter((i) => !i.hidden) }))
+        .filter((g) => g.items.length > 0);
 
     const renderSidebarInner = (isMobile = false) => {
         const isCompact = !isMobile && collapsed;
 
         return (
             <div className="flex h-full flex-col px-3.5 py-6 text-white">
-                {/* Top Brand Header (Pure white transparent RIM logo + generous spacing) */}
+                {/* Brand Header */}
                 <div
                     className={cn(
                         'flex shrink-0 items-center pb-5',
                         isCompact ? 'justify-center' : 'justify-between px-2.5',
                     )}
                 >
-                    <button
-                        type="button"
-                        onClick={() => handleSelect('dashboard')}
+                    <Link
+                        href={route('construction.index')}
                         className="flex items-center gap-3 text-left outline-none"
                     >
                         <img
@@ -140,7 +181,7 @@ export function ConstructionShell({
                                 </div>
                             </>
                         )}
-                    </button>
+                    </Link>
 
                     {isMobile ? (
                         <button
@@ -176,73 +217,58 @@ export function ConstructionShell({
                     </button>
                 )}
 
-                {/* Middle Menu Group (flex-1 docks WORKSPACE right above Sign Out) */}
-                <div className="flex-1 overflow-y-auto pt-2 pb-4">
-                    {!isCompact && (
-                        <p className="mb-1.5 px-3 text-[10px] font-semibold tracking-[0.14em] text-slate-300/60 uppercase">
-                            MENU
-                        </p>
-                    )}
-                    <ul className="flex flex-col gap-1">
-                        {menuItems.map((item) => {
-                            const Icon = item.icon;
-                            const isActive = activeTab === item.id;
-                            return (
-                                <li key={item.id}>
-                                    <button
-                                        type="button"
-                                        onClick={() => handleSelect(item.id)}
-                                        title={isCompact ? item.label : undefined}
-                                        className={cn(
-                                            'flex w-full items-center gap-3 rounded-full transition-all duration-150 outline-none',
-                                            isCompact
-                                                ? 'justify-center p-2.5'
-                                                : 'px-3.5 py-2.5 text-[13px]',
-                                            isActive
-                                                ? 'bg-white font-semibold text-[#0F1D36] shadow-sm'
-                                                : 'font-medium text-slate-200/80 hover:bg-white/10 hover:text-white',
-                                        )}
-                                    >
-                                        <Icon
-                                            strokeWidth={isActive && item.id === 'dashboard' ? 1.5 : 1.65}
-                                            fill={isActive && item.id === 'dashboard' ? 'currentColor' : 'none'}
-                                            className={cn(
-                                                'h-4 w-4 shrink-0',
-                                                isActive ? 'text-[#0F1D36]' : 'text-slate-300/70',
-                                            )}
-                                        />
-                                        {!isCompact && (
-                                            <>
-                                                <span className="flex-1 truncate text-left">
-                                                    {item.label}
-                                                </span>
-                                                {item.badge !== undefined && (
-                                                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#C97A1A] px-1.5 text-[10.5px] font-bold text-white tabular-nums">
-                                                        {item.badge}
+                {/* Navigation Groups */}
+                <nav aria-label="Navigasi RIM Konstruksi" className="flex flex-1 flex-col gap-4 overflow-y-auto pt-2 pb-4">
+                    {visibleGroups.map((group) => (
+                        <div key={group.title}>
+                            {!isCompact && (
+                                <p className="mb-1.5 px-3 text-[10px] font-semibold tracking-[0.14em] text-slate-300/60 uppercase">
+                                    {group.title}
+                                </p>
+                            )}
+                            <ul className="flex flex-col gap-1">
+                                {group.items.map((item) => {
+                                    const Icon = item.icon;
+                                    const isActive = activeNav === item.id;
+                                    return (
+                                        <li key={item.id}>
+                                            <Link
+                                                href={item.href}
+                                                onClick={() => setMobileOpen(false)}
+                                                title={isCompact ? item.label : undefined}
+                                                className={cn(
+                                                    'flex w-full items-center gap-3 rounded-full transition-all duration-150 outline-none',
+                                                    isCompact
+                                                        ? 'justify-center p-2.5'
+                                                        : 'px-3.5 py-2.5 text-[13px]',
+                                                    isActive
+                                                        ? 'bg-white font-semibold text-[#0F1D36] shadow-sm'
+                                                        : 'font-medium text-slate-200/80 hover:bg-white/10 hover:text-white',
+                                                )}
+                                            >
+                                                <Icon
+                                                    strokeWidth={isActive && item.id === 'dashboard' ? 1.5 : 1.65}
+                                                    fill={isActive && item.id === 'dashboard' ? 'currentColor' : 'none'}
+                                                    className={cn(
+                                                        'h-4 w-4 shrink-0',
+                                                        isActive ? 'text-[#0F1D36]' : 'text-slate-300/70',
+                                                    )}
+                                                />
+                                                {!isCompact && (
+                                                    <span className="flex-1 truncate text-left">
+                                                        {item.label}
                                                     </span>
                                                 )}
-                                                {item.phaseTag && (
-                                                    <span
-                                                        className={cn(
-                                                            'rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold',
-                                                            isActive
-                                                                ? 'bg-slate-200 text-slate-700'
-                                                                : 'bg-white/10 text-slate-200',
-                                                        )}
-                                                    >
-                                                        {item.phaseTag}
-                                                    </span>
-                                                )}
-                                            </>
-                                        )}
-                                    </button>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                </div>
+                                            </Link>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </div>
+                    ))}
+                </nav>
 
-                {/* Bottom Docked Area: WORKSPACE directly above User Profile + Sign Out */}
+                {/* Bottom Docked Area: WORKSPACE + Profile */}
                 <div className="mt-auto flex shrink-0 flex-col gap-3.5 pt-2">
                     <div className="border-t border-white/10 pt-3.5">
                         {!isCompact && (
@@ -262,15 +288,12 @@ export function ConstructionShell({
                                     )}
                                 >
                                     <span className="h-2 w-2 shrink-0 rounded-full bg-[#68B0B3]" />
-                                    {!isCompact && (
-                                        <span className="flex-1 truncate">RIM Studio</span>
-                                    )}
+                                    {!isCompact && <span className="flex-1 truncate">RIM Studio</span>}
                                 </button>
                             </li>
                             <li>
-                                <button
-                                    type="button"
-                                    onClick={() => handleSelect('dashboard')}
+                                <Link
+                                    href={route('construction.index')}
                                     title={isCompact ? 'RIM Konstruksi (Aktif)' : undefined}
                                     className={cn(
                                         'flex w-full items-center gap-3 rounded-xl bg-white/10 text-left text-[12.5px] font-medium text-white transition-colors',
@@ -278,15 +301,12 @@ export function ConstructionShell({
                                     )}
                                 >
                                     <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.85)]" />
-                                    {!isCompact && (
-                                        <span className="flex-1 truncate">RIM Konstruksi</span>
-                                    )}
-                                </button>
+                                    {!isCompact && <span className="flex-1 truncate">RIM Konstruksi</span>}
+                                </Link>
                             </li>
                         </ul>
                     </div>
 
-                    {/* Bottom User Footer + Sign Out */}
                     <div className="border-t border-white/10 pt-3.5">
                         <div
                             className={cn(
@@ -310,12 +330,8 @@ export function ConstructionShell({
                                 />
                                 {!isCompact && (
                                     <div className="min-w-0 flex-1 leading-tight">
-                                        <p className="truncate text-xs font-semibold text-white">
-                                            {userName}
-                                        </p>
-                                        <p className="truncate text-[10.5px] text-slate-300/75">
-                                            {userPosition}
-                                        </p>
+                                        <p className="truncate text-xs font-semibold text-white">{userName}</p>
+                                        <p className="truncate text-[10.5px] text-slate-300/75">{userPosition}</p>
                                     </div>
                                 )}
                             </button>
@@ -338,7 +354,7 @@ export function ConstructionShell({
 
     return (
         <div className="flex min-h-screen w-full bg-[#F1F3F6] text-[#0F172A]">
-            {/* Desktop Flush-Left Midnight Blueprint Navy Sidebar */}
+            {/* Desktop Midnight Blueprint Navy Sidebar */}
             <aside
                 className={cn(
                     'sticky top-0 hidden h-screen shrink-0 overflow-y-auto rounded-r-[24px] bg-gradient-to-b from-[#0C1426] via-[#12203B] to-[#1B3158] shadow-[4px_0_28px_-8px_rgba(12,20,38,0.34)] transition-all duration-200 lg:block',
@@ -363,7 +379,6 @@ export function ConstructionShell({
 
             {/* Main Content Area */}
             <div className="flex min-w-0 flex-1 flex-col">
-                {/* Clean Top Bar */}
                 <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-slate-200/80 bg-[#F1F3F6]/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
                         <button
@@ -375,33 +390,54 @@ export function ConstructionShell({
                             <Menu className="h-4 w-4" />
                         </button>
 
-                        <div className="relative flex w-full max-w-[380px] items-center">
-                            <Search strokeWidth={1.65} className="pointer-events-none absolute left-3.5 h-4 w-4 text-slate-400" />
-                            <input
-                                type="text"
-                                value={searchQuery}
-                                onChange={(e) => onSearchChange(e.target.value)}
-                                placeholder="Cari proyek lapangan, material, atau tukang..."
-                                className="h-10 w-full rounded-full border border-slate-200/80 bg-white py-2 pr-4 pl-10 text-xs text-slate-800 shadow-sm transition outline-none placeholder:text-slate-400 focus:border-[#244C8C] focus:ring-2 focus:ring-[#244C8C]/20"
-                            />
-                        </div>
-
-                        <button
-                            type="button"
-                            onClick={() => onSelectTab('projects')}
-                            title="Filter Proyek"
-                            className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-500 shadow-sm transition hover:bg-slate-50 hover:text-slate-900 sm:flex"
-                        >
-                            <SlidersHorizontal strokeWidth={1.65} className="h-4 w-4" />
-                        </button>
+                        {activeProject ? (
+                            <div className="flex min-w-0 items-center gap-2.5">
+                                <Link
+                                    href={route('construction.projects.index')}
+                                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-sm hover:bg-slate-50 hover:text-slate-900"
+                                    title="Kembali ke Daftar Proyek"
+                                >
+                                    <ArrowLeft className="h-4 w-4" />
+                                </Link>
+                                <div className="min-w-0">
+                                    <div className="flex items-center gap-2">
+                                        <span className="shrink-0 rounded-md bg-[#12203B] px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                                            {activeProject.code}
+                                        </span>
+                                        <p className="truncate text-sm font-bold text-slate-900">
+                                            {activeProject.name}
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : onSearchChange ? (
+                            <div className="relative flex w-full max-w-[380px] items-center">
+                                <Search
+                                    strokeWidth={1.65}
+                                    className="pointer-events-none absolute left-3.5 h-4 w-4 text-slate-400"
+                                />
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => onSearchChange(e.target.value)}
+                                    placeholder={searchPlaceholder}
+                                    className="h-10 w-full rounded-full border border-slate-200/80 bg-white py-2 pr-4 pl-10 text-xs text-slate-800 shadow-sm transition outline-none placeholder:text-slate-400 focus:border-[#244C8C] focus:ring-2 focus:ring-[#244C8C]/20"
+                                />
+                            </div>
+                        ) : (
+                            <div className="text-xs font-semibold text-slate-500">
+                                RIM Konstruksi · Manajemen Operasional Lapangan
+                            </div>
+                        )}
                     </div>
 
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2">
+                        {headerActions}
                         <button
                             type="button"
                             onClick={() => router.visit(route('attendance.index'))}
                             className="relative flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 hover:text-slate-900"
-                            title="Notifikasi"
+                            title="Notifikasi & Absensi"
                         >
                             <Bell strokeWidth={1.65} className="h-4 w-4" />
                             {unreadCount > 0 && (
@@ -428,8 +464,22 @@ export function ConstructionShell({
                     </div>
                 </header>
 
-                <main className="flex-1 px-4 pt-5 pb-8 sm:px-6 lg:px-8">
-                    <div className="mx-auto w-full max-w-[1440px]">{children}</div>
+                <main className="flex-1 px-4 pt-5 pb-10 sm:px-6 lg:px-8">
+                    <div className="mx-auto w-full max-w-[1440px]">
+                        {flash?.success && (
+                            <div className="mb-4 flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900 shadow-sm">
+                                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                                <span>{flash.success}</span>
+                            </div>
+                        )}
+                        {flash?.error && (
+                            <div className="mb-4 flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-900 shadow-sm">
+                                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                                <span>{flash.error}</span>
+                            </div>
+                        )}
+                        {children}
+                    </div>
                 </main>
             </div>
         </div>

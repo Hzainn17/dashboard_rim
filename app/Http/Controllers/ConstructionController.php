@@ -5,39 +5,81 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\Attendance;
 use App\Models\CalendarEvent;
+use App\Models\ConstructionAccount;
+use App\Models\ConstructionClientTerm;
+use App\Models\ConstructionDebt;
+use App\Models\ConstructionMaterial;
+use App\Models\ConstructionPurchase;
+use App\Models\ConstructionSupplier;
+use App\Models\ConstructionTransaction;
 use App\Models\Project;
+use App\Models\User;
+use App\Services\ConstructionFinanceService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class ConstructionController extends Controller
 {
+    public function __construct(public ConstructionFinanceService $finance) {}
+
     /**
-     * Display the RIM Konstruksi workspace dashboard (Nuvio-inspired UI + Holsite construction logic).
+     * Authorize access to RIM Konstruksi workspace (Admin or Field Worker).
      */
-    public function index(Request $request): Response
+    private function authorizeWorkspace(Request $request, bool $adminOnly = false): User
     {
         $user = $request->user();
-        abort_unless($user && ($user->isAdmin() || $user->isFieldWorker()), 403);
+        abort_unless($user instanceof User, 403);
 
-        $today = Carbon::today();
-        $canViewFinancials = $user->isAdmin();
+        if ($adminOnly) {
+            abort_unless($user->isAdmin(), 403);
+        } else {
+            abort_unless($user->isAdmin() || $user->isFieldWorker(), 403);
+        }
 
-        $projectsQuery = Project::query()
-            ->with(['owner:id,name,photo_url', 'members:id,name,photo_url'])
+        return $user;
+    }
+
+    /**
+     * Query field/construction projects accessible by the user.
+     *
+     * @return Collection<int, Project>
+     */
+    private function accessibleFieldProjects(User $user): Collection
+    {
+        $query = Project::query()
+            ->with(['owner:id,name,photo_url', 'members:id,name,photo_url', 'constructionClientTerms.payments'])
             ->whereIn('project_type', Project::FIELD_TYPES)
             ->orderByRaw("CASE WHEN status = 'ongoing' THEN 0 WHEN status = 'review' THEN 1 WHEN status = 'planning' THEN 2 WHEN status = 'on_hold' THEN 3 ELSE 4 END")
             ->orderByDesc('updated_at');
 
         if (! $user->isAdmin()) {
-            $projectsQuery->where(function ($q) use ($user): void {
+            $query->where(function ($q) use ($user): void {
                 $q->where('owner_id', $user->id)
                     ->orWhereHas('members', fn ($m) => $m->where('users.id', $user->id));
             });
         }
 
-        $fieldProjects = $projectsQuery->get();
+        return $query->get();
+    }
+
+    /**
+     * Display the RIM Konstruksi company-wide dashboard.
+     */
+    public function index(Request $request): Response
+    {
+        $user = $this->authorizeWorkspace($request);
+        $today = Carbon::today();
+        $canViewFinancials = $user->isAdmin();
+
+        $fieldProjects = $this->accessibleFieldProjects($user);
+        $accountBalances = $canViewFinancials ? $this->finance->computeAccountBalances() : null;
+        $projectVirtualBalances = $accountBalances['project_virtual_balances'] ?? [];
 
         $upcomingCount = $fieldProjects->where('status', 'planning')->count();
         $inProgressCount = $fieldProjects->whereIn('status', ['ongoing', 'review'])->count();
@@ -47,9 +89,59 @@ class ConstructionController extends Controller
             ? (int) round($activeProjects->avg('progress_percent') ?? 0)
             : ($fieldProjects->isNotEmpty() ? (int) round($fieldProjects->avg('progress_percent') ?? 0) : 0);
 
-        $totalContractValue = $canViewFinancials
-            ? (float) $fieldProjects->sum(fn (Project $p): float => (float) ($p->estimated_budget ?? 0))
-            : 0.0;
+        $totalContractValue = 0;
+        $totalClientPaid = 0;
+        $totalClientReceivable = 0;
+        $totalExpenses = 0;
+        $totalUnpaidPayables = 0;
+
+        $serializedProjects = $fieldProjects->map(function (Project $p) use (
+            $canViewFinancials,
+            $projectVirtualBalances,
+            &$totalContractValue,
+            &$totalClientPaid,
+            &$totalClientReceivable,
+            &$totalExpenses,
+            &$totalUnpaidPayables
+        ): array {
+            $metrics = $canViewFinancials ? $this->finance->computeProjectMetrics($p, $projectVirtualBalances) : null;
+
+            if ($canViewFinancials && $metrics) {
+                $totalContractValue += $metrics['contract_value'];
+                $totalClientPaid += $metrics['client_paid'];
+                $totalClientReceivable += $metrics['client_receivable'];
+                $totalExpenses += $metrics['total_expenses'];
+                $totalUnpaidPayables += $metrics['unpaid_payables'];
+            }
+
+            return [
+                'id' => $p->id,
+                'project_code' => $p->resolvedProjectCode(),
+                'name' => $p->name,
+                'client_name' => $p->client_name,
+                'location' => $p->cleanLocation(),
+                'project_type' => $p->project_type ?? 'pembangunan',
+                'construction_type' => $p->construction_type ?: 'Bangunan',
+                'status' => $p->status,
+                'progress_percent' => (int) ($p->progress_percent ?? 0),
+                'estimated_budget' => $canViewFinancials ? (int) ($p->estimated_budget ?? 0) : null,
+                'retention_percent' => $canViewFinancials ? (float) ($p->retention_percent ?? 0) : null,
+                'total_expenses' => $canViewFinancials ? ($metrics['total_expenses'] ?? 0) : null,
+                'unpaid_payables' => $canViewFinancials ? ($metrics['unpaid_payables'] ?? 0) : null,
+                'est_margin' => $canViewFinancials ? ($metrics['est_margin'] ?? 0) : null,
+                'est_margin_percent' => $canViewFinancials ? ($metrics['est_margin_percent'] ?? 0) : null,
+                'billing_percent' => $canViewFinancials ? ($metrics['billing_percent'] ?? 0) : null,
+                'health' => $canViewFinancials ? ($metrics['health'] ?? 'Sehat') : null,
+                'start_date' => $p->start_date?->format('Y-m-d'),
+                'due_date' => $p->due_date?->format('Y-m-d'),
+                'owner_name' => $p->owner?->name ?? 'Tim Lapangan',
+            ];
+        })->values();
+
+        // Include non-project company receivables/payables for admin KPIs
+        $otherReceivables = $canViewFinancials
+            ? (int) ConstructionDebt::query()->where('direction', 'receivable')->get()->sum(fn (ConstructionDebt $d): int => $d->remainingAmount())
+            : 0;
 
         $todaySiteVisits = Attendance::query()
             ->whereDate('date', $today)
@@ -92,6 +184,9 @@ class ConstructionController extends Controller
             ])
             ->values();
 
+        $cashflow12m = $canViewFinancials ? $this->finance->computeCashflow12Months(null) : [];
+        $attentionItems = $canViewFinancials ? $this->finance->computeAttentionItems($fieldProjects, true) : [];
+
         return Inertia::render('Construction/Index', [
             'canViewFinancials' => $canViewFinancials,
             'todayIso' => $today->format('Y-m-d'),
@@ -101,24 +196,968 @@ class ConstructionController extends Controller
                 'completed_count' => $completedCount,
                 'avg_progress_rate' => $avgProgressRate,
                 'total_projects' => $fieldProjects->count(),
-                'total_contract_value' => $totalContractValue,
+                'total_contract_value' => $canViewFinancials ? $totalContractValue : 0,
+                'total_cash' => $canViewFinancials ? ($accountBalances['total_cash'] ?? 0) : 0,
+                'total_receivable' => $canViewFinancials ? ($totalClientReceivable + $otherReceivables) : 0,
+                'running_profit' => $canViewFinancials ? ($totalClientPaid - $totalExpenses) : 0,
+                'total_unpaid_payables' => $canViewFinancials ? $totalUnpaidPayables : 0,
                 'today_site_visits' => $todaySiteVisits,
             ],
-            'projects' => $fieldProjects->map(fn (Project $p): array => [
-                'id' => $p->id,
-                'name' => $p->name,
-                'client_name' => $p->client_name,
-                'location' => $p->location,
-                'project_type' => $p->project_type ?? 'pembangunan',
-                'status' => $p->status,
-                'progress_percent' => (int) ($p->progress_percent ?? 0),
-                'estimated_budget' => $canViewFinancials ? (float) ($p->estimated_budget ?? 0) : null,
-                'start_date' => $p->start_date?->format('Y-m-d'),
-                'due_date' => $p->due_date?->format('Y-m-d'),
-                'owner_name' => $p->owner?->name ?? 'Tim Lapangan',
-            ])->values(),
+            'projects' => $serializedProjects,
+            'cashflow12m' => $cashflow12m,
+            'attentionItems' => $attentionItems,
             'upcomingEvents' => $upcomingEvents,
             'recentActivities' => $recentActivities,
         ]);
+    }
+
+    /**
+     * Construction Projects Directory with inline Create Project + Atur Termin modal.
+     */
+    public function projects(Request $request): Response
+    {
+        $user = $this->authorizeWorkspace($request);
+        $canViewFinancials = $user->isAdmin();
+        $fieldProjects = $this->accessibleFieldProjects($user);
+        $projectVirtualBalances = $canViewFinancials ? $this->finance->computeAccountBalances()['project_virtual_balances'] : [];
+
+        $projectsData = $fieldProjects->map(function (Project $p) use ($canViewFinancials, $projectVirtualBalances): array {
+            $metrics = $canViewFinancials ? $this->finance->computeProjectMetrics($p, $projectVirtualBalances) : null;
+
+            return [
+                'id' => $p->id,
+                'project_code' => $p->resolvedProjectCode(),
+                'name' => $p->name,
+                'client_name' => $p->client_name,
+                'client_phone' => $p->client_phone,
+                'location' => $p->cleanLocation(),
+                'project_type' => $p->project_type ?? 'pembangunan',
+                'construction_type' => $p->construction_type ?: 'Bangunan',
+                'status' => $p->status,
+                'progress_percent' => (int) ($p->progress_percent ?? 0),
+                'estimated_budget' => $canViewFinancials ? (int) ($p->estimated_budget ?? 0) : null,
+                'retention_percent' => $canViewFinancials ? (float) ($p->retention_percent ?? 0) : null,
+                'billing_percent' => $canViewFinancials ? ($metrics['billing_percent'] ?? 0) : null,
+                'total_expenses' => $canViewFinancials ? ($metrics['total_expenses'] ?? 0) : null,
+                'est_margin' => $canViewFinancials ? ($metrics['est_margin'] ?? 0) : null,
+                'est_margin_percent' => $canViewFinancials ? ($metrics['est_margin_percent'] ?? 0) : null,
+                'health' => $canViewFinancials ? ($metrics['health'] ?? 'Sehat') : null,
+                'start_date' => $p->start_date?->format('Y-m-d'),
+                'due_date' => $p->due_date?->format('Y-m-d'),
+                'owner_id' => $p->owner_id,
+                'owner_name' => $p->owner?->name ?? 'Tim Lapangan',
+            ];
+        })->values();
+
+        $pics = User::query()
+            ->active()
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn (User $u): array => ['id' => $u->id, 'name' => $u->name])
+            ->values();
+
+        return Inertia::render('Construction/Projects/Index', [
+            'canViewFinancials' => $canViewFinancials,
+            'projects' => $projectsData,
+            'pics' => $pics,
+            'nextProjectCode' => $this->finance->nextCode('projects', 'project_code', 'PRJ', 3),
+        ]);
+    }
+
+    /**
+     * Create a new construction project (with auto PRJ-XXX code, retention %, and inline termins).
+     */
+    public function storeProject(Request $request): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request, true);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'client_name' => ['required', 'string', 'max:255'],
+            'client_phone' => ['nullable', 'string', 'max:64'],
+            'location' => ['nullable', 'string', 'max:255'],
+            'construction_type' => ['required', 'string', 'max:64'],
+            'project_type' => ['nullable', Rule::in(Project::FIELD_TYPES)],
+            'owner_id' => ['nullable', 'exists:users,id'],
+            'start_date' => ['required', 'date'],
+            'due_date' => ['required', 'date', 'after_or_equal:start_date'],
+            'estimated_budget' => ['required', 'integer', 'min:0'],
+            'retention_percent' => ['nullable', 'numeric', 'min:0', 'max:50'],
+            'status' => ['nullable', Rule::in(['planning', 'ongoing', 'on_hold', 'done'])],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'terms' => ['nullable', 'array'],
+            'terms.*.name' => ['required_with:terms', 'string', 'max:120'],
+            'terms.*.percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'terms.*.amount' => ['required_with:terms', 'integer', 'min:0'],
+            'terms.*.target_date' => ['nullable', 'date'],
+            'terms.*.notes' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $project = DB::transaction(function () use ($validated, $user): Project {
+            $code = $this->finance->nextCode('projects', 'project_code', 'PRJ', 3);
+
+            $project = Project::query()->create([
+                'project_code' => $code,
+                'name' => trim($validated['name']),
+                'client_name' => trim($validated['client_name']),
+                'client_phone' => $validated['client_phone'] ?? null,
+                'location' => $validated['location'] ?? null,
+                'project_type' => $validated['project_type'] ?? 'pembangunan',
+                'construction_type' => $validated['construction_type'],
+                'category' => $validated['construction_type'],
+                'owner_id' => $validated['owner_id'] ?? $user->id,
+                'start_date' => $validated['start_date'],
+                'due_date' => $validated['due_date'],
+                'estimated_budget' => (int) $validated['estimated_budget'],
+                'retention_percent' => (float) ($validated['retention_percent'] ?? 0),
+                'status' => $validated['status'] ?? 'ongoing',
+                'progress_percent' => 0,
+                'description' => $validated['description'] ?? null,
+            ]);
+
+            foreach ($validated['terms'] ?? [] as $idx => $term) {
+                if ((int) $term['amount'] <= 0) {
+                    continue;
+                }
+                ConstructionClientTerm::query()->create([
+                    'project_id' => $project->id,
+                    'name' => trim((string) $term['name']),
+                    'percentage' => (float) ($term['percentage'] ?? 0),
+                    'amount' => (int) $term['amount'],
+                    'target_date' => $term['target_date'] ?: null,
+                    'notes' => $term['notes'] ?? null,
+                    'sort_order' => $idx + 1,
+                ]);
+            }
+
+            ActivityLog::record(
+                action: 'construction_project_created',
+                description: "{$user->name} membuat proyek konstruksi baru {$project->name} ({$code})",
+                reference: $project,
+                user: $user,
+            );
+
+            return $project;
+        });
+
+        return redirect()
+            ->route('construction.projects.show', $project->id)
+            ->with('success', "Proyek konstruksi {$project->name} ({$project->project_code}) berhasil dibuat.");
+    }
+
+    /**
+     * Global Pembelian Material & Bulk Input Nota page.
+     */
+    public function purchases(Request $request): Response
+    {
+        $user = $this->authorizeWorkspace($request);
+        $canViewFinancials = $user->isAdmin();
+        $fieldProjects = $this->accessibleFieldProjects($user);
+        $projectIds = $fieldProjects->pluck('id');
+
+        $purchases = ConstructionPurchase::query()
+            ->with(['project:id,name,project_code', 'supplier:id,name,code', 'account:id,name,code', 'items', 'debt'])
+            ->whereIn('project_id', $projectIds)
+            ->orderByDesc('purchase_date')
+            ->orderByDesc('id')
+            ->take(150)
+            ->get()
+            ->map(fn (ConstructionPurchase $p): array => [
+                'id' => $p->id,
+                'ref_no' => $p->ref_no,
+                'project_id' => $p->project_id,
+                'project_code' => $p->project?->resolvedProjectCode() ?? '',
+                'project_name' => $p->project?->name ?? 'Proyek',
+                'supplier_id' => $p->supplier_id,
+                'supplier_name' => $p->supplier_name,
+                'account_id' => $p->account_id,
+                'account_name' => $p->account?->name,
+                'purchase_date' => $p->purchase_date->format('Y-m-d'),
+                'purchase_date_formatted' => $p->purchase_date->format('d M Y'),
+                'invoice_number' => $p->invoice_number,
+                'payment_type' => $p->payment_type,
+                'payment_status' => $p->paymentStatus(),
+                'due_date' => $p->due_date?->format('Y-m-d'),
+                'subtotal' => (int) $p->subtotal,
+                'discount_amount' => (int) $p->discount_amount,
+                'total_amount' => (int) $p->total_amount,
+                'notes' => $p->notes,
+                'receipt_url' => $p->receipt_url,
+                'items_count' => $p->items->count(),
+                'items' => $p->items->map(fn ($it): array => [
+                    'id' => $it->id,
+                    'material_name' => $it->material_name,
+                    'category' => $it->category,
+                    'quantity' => (float) $it->quantity,
+                    'unit' => $it->unit,
+                    'unit_price' => (int) $it->unit_price,
+                    'discount_amount' => (int) $it->discount_amount,
+                    'total_price' => (int) $it->total_price,
+                ])->all(),
+            ])
+            ->values();
+
+        $accounts = ConstructionAccount::query()
+            ->where('is_active', true)
+            ->when(! $canViewFinancials, fn ($q) => $q->where('account_type', 'petty_cash'))
+            ->orderBy('account_type')
+            ->orderBy('code')
+            ->get()
+            ->map(fn (ConstructionAccount $a): array => [
+                'id' => $a->id,
+                'code' => $a->code,
+                'name' => $a->name,
+                'account_type' => $a->account_type,
+            ])->values();
+
+        return Inertia::render('Construction/Purchases/Index', [
+            'canViewFinancials' => $canViewFinancials,
+            'todayIso' => Carbon::today()->format('Y-m-d'),
+            'projects' => $fieldProjects->map(fn (Project $p): array => [
+                'id' => $p->id,
+                'code' => $p->resolvedProjectCode(),
+                'name' => $p->name,
+            ])->values(),
+            'suppliers' => ConstructionSupplier::query()->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name', 'category']),
+            'materials' => ConstructionMaterial::query()->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name', 'category', 'unit', 'default_price']),
+            'accounts' => $accounts,
+            'purchases' => $purchases,
+        ]);
+    }
+
+    /**
+     * Store a single POS material purchase (works from both global Purchases and inside Project Hub).
+     */
+    public function storePurchase(Request $request): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request);
+
+        $validated = $request->validate([
+            'project_id' => ['required', 'exists:projects,id'],
+            'supplier_id' => ['nullable', 'exists:construction_suppliers,id'],
+            'supplier_name' => ['nullable', 'string', 'max:255'],
+            'account_id' => ['required_if:payment_type,cash', 'nullable', 'exists:construction_accounts,id'],
+            'purchase_date' => ['required', 'date'],
+            'invoice_number' => ['nullable', 'string', 'max:100'],
+            'payment_type' => ['required', Rule::in(['cash', 'credit'])],
+            'due_date' => ['nullable', 'date'],
+            'discount_type' => ['nullable', Rule::in(['fixed', 'percent'])],
+            'discount_value' => ['nullable', 'numeric', 'min:0'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'receipt' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.material_id' => ['nullable', 'exists:construction_materials,id'],
+            'items.*.material_name' => ['required', 'string', 'max:255'],
+            'items.*.category' => ['nullable', 'string', 'max:64'],
+            'items.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'items.*.unit' => ['required', 'string', 'max:32'],
+            'items.*.unit_price' => ['required', 'integer', 'min:0'],
+            'items.*.discount_amount' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $project = Project::query()->findOrFail((int) $validated['project_id']);
+        abort_unless($project->isAccessibleBy($user), 403);
+
+        $validated['receipt_url'] = $this->finance->storeUpload($request->file('receipt'), 'prc');
+        $purchase = $this->finance->recordPurchase($validated, $user->id);
+
+        ActivityLog::record(
+            action: 'construction_purchase_created',
+            description: "{$user->name} mencatat pembelian {$purchase->ref_no} ({$purchase->supplier_name}) sebesar Rp ".number_format($purchase->total_amount, 0, ',', '.'),
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Pembelian {$purchase->ref_no} berhasil dicatat dan tersinkron ke kas/hutang & material proyek.");
+    }
+
+    /**
+     * Bulk Input Pembelian ("Satu baris = satu nota") — supports multi-receipt entry in one submit.
+     */
+    public function storeBulkPurchases(Request $request): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request);
+
+        $validated = $request->validate([
+            'rows' => ['required', 'array', 'min:1', 'max:30'],
+            'rows.*.project_id' => ['required', 'exists:projects,id'],
+            'rows.*.purchase_date' => ['required', 'date'],
+            'rows.*.supplier_id' => ['nullable', 'exists:construction_suppliers,id'],
+            'rows.*.supplier_name' => ['nullable', 'string', 'max:255'],
+            'rows.*.invoice_number' => ['nullable', 'string', 'max:100'],
+            'rows.*.material_name' => ['required', 'string', 'max:255'],
+            'rows.*.category' => ['nullable', 'string', 'max:64'],
+            'rows.*.quantity' => ['nullable', 'numeric', 'gt:0'],
+            'rows.*.unit' => ['nullable', 'string', 'max:32'],
+            'rows.*.total_amount' => ['required', 'integer', 'min:1'],
+            'rows.*.payment_type' => ['required', Rule::in(['cash', 'credit'])],
+            'rows.*.account_id' => ['nullable', 'exists:construction_accounts,id'],
+            'rows.*.due_date' => ['nullable', 'date'],
+            'rows.*.notes' => ['nullable', 'string', 'max:500'],
+            'rows.*.receipt' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+        ]);
+
+        $createdCount = 0;
+
+        DB::transaction(function () use ($validated, $request, $user, &$createdCount): void {
+            foreach ($validated['rows'] as $idx => $row) {
+                $project = Project::query()->findOrFail((int) $row['project_id']);
+                abort_unless($project->isAccessibleBy($user), 403);
+
+                if ($row['payment_type'] === 'cash' && empty($row['account_id'])) {
+                    abort(422, 'Baris #'.($idx + 1).': Rekening/Kas wajib dipilih untuk nota Lunas.');
+                }
+
+                $qty = max(0.01, (float) ($row['quantity'] ?? 1));
+                $total = (int) $row['total_amount'];
+                $unitPrice = (int) round($total / $qty);
+
+                $receiptFile = $request->file("rows.{$idx}.receipt");
+                $receiptUrl = $this->finance->storeUpload($receiptFile, 'bulk_prc');
+
+                $this->finance->recordPurchase([
+                    'project_id' => $project->id,
+                    'supplier_id' => $row['supplier_id'] ?? null,
+                    'supplier_name' => $row['supplier_name'] ?? null,
+                    'account_id' => $row['account_id'] ?? null,
+                    'purchase_date' => $row['purchase_date'],
+                    'invoice_number' => $row['invoice_number'] ?? null,
+                    'payment_type' => $row['payment_type'],
+                    'due_date' => $row['due_date'] ?? null,
+                    'discount_type' => 'fixed',
+                    'discount_value' => 0,
+                    'notes' => $row['notes'] ?? null,
+                    'receipt_url' => $receiptUrl,
+                    'items' => [[
+                        'material_name' => $row['material_name'],
+                        'category' => $row['category'] ?? 'Material',
+                        'quantity' => $qty,
+                        'unit' => $row['unit'] ?? 'Ls',
+                        'unit_price' => $unitPrice,
+                        'discount_amount' => 0,
+                    ]],
+                ], $user->id);
+
+                $createdCount++;
+            }
+        });
+
+        return redirect()->back()->with('success', "{$createdCount} nota pembelian berhasil disimpan sekaligus.");
+    }
+
+    /**
+     * Delete a purchase and reverse its linked transaction/debt.
+     */
+    public function destroyPurchase(Request $request, ConstructionPurchase $purchase): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request, true);
+        $ref = $purchase->ref_no;
+        $this->finance->deletePurchase($purchase);
+
+        ActivityLog::record(
+            action: 'construction_purchase_deleted',
+            description: "{$user->name} menghapus pembelian material {$ref}",
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Pembelian {$ref} berhasil dihapus dan mutasi/hutang terkait sudah dibatalkan.");
+    }
+
+    /**
+     * Company-wide Keuangan & Virtual Ring-Fencing (Rincian Saldo Kantor vs Proyek).
+     */
+    public function finance(Request $request): Response
+    {
+        $user = $this->authorizeWorkspace($request, true);
+        $balances = $this->finance->computeAccountBalances();
+        $cashflow12m = $this->finance->computeCashflow12Months(null);
+        $fieldProjects = $this->accessibleFieldProjects($user);
+
+        $transactions = ConstructionTransaction::query()
+            ->with(['account:id,code,name,account_type', 'targetAccount:id,code,name', 'project:id,name,project_code', 'targetProject:id,name,project_code'])
+            ->orderByDesc('transaction_date')
+            ->orderByDesc('id')
+            ->take(200)
+            ->get()
+            ->map(fn (ConstructionTransaction $tx): array => [
+                'id' => $tx->id,
+                'ref_no' => $tx->ref_no,
+                'transaction_date' => $tx->transaction_date->format('Y-m-d'),
+                'transaction_date_formatted' => $tx->transaction_date->format('d M Y'),
+                'type' => $tx->type,
+                'category' => $tx->category,
+                'category_label' => ConstructionTransaction::CATEGORIES[$tx->category] ?? ucfirst($tx->category),
+                'amount' => (int) $tx->amount,
+                'description' => $tx->description,
+                'receipt_url' => $tx->receipt_url,
+                'account_id' => $tx->account_id,
+                'account_code' => $tx->account?->code,
+                'account_name' => $tx->account?->name,
+                'account_type' => $tx->account?->account_type,
+                'target_account_name' => $tx->targetAccount?->name,
+                'project_id' => $tx->project_id,
+                'project_label' => $tx->project ? $tx->project->resolvedProjectCode().' · '.$tx->project->name : 'CMPNY · Kantor',
+                'target_project_label' => $tx->targetProject ? $tx->targetProject->resolvedProjectCode().' · '.$tx->targetProject->name : null,
+                'source_type' => $tx->source_type,
+            ])
+            ->values();
+
+        return Inertia::render('Construction/Finance/Index', [
+            'todayIso' => Carbon::today()->format('Y-m-d'),
+            'summary' => [
+                'total_cash' => $balances['total_cash'],
+                'bank_cash' => $balances['bank_cash'],
+                'petty_cash' => $balances['petty_cash'],
+                'company_virtual_balance' => $balances['company_virtual_balance'],
+            ],
+            'accounts' => $balances['accounts'],
+            'transactions' => $transactions,
+            'cashflow12m' => $cashflow12m,
+            'categories' => ConstructionTransaction::CATEGORIES,
+            'projects' => $fieldProjects->map(fn (Project $p): array => [
+                'id' => $p->id,
+                'code' => $p->resolvedProjectCode(),
+                'name' => $p->name,
+            ])->values(),
+        ]);
+    }
+
+    /**
+     * Store a manual Bank/Kas transaction, Transfer, Top-Up Kas Lapangan, or Virtual Alokasi Dana.
+     */
+    public function storeTransaction(Request $request): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request);
+
+        $validated = $request->validate([
+            'type' => ['required', Rule::in(['income', 'expense', 'transfer', 'allocation'])],
+            'account_id' => ['required', 'exists:construction_accounts,id'],
+            'target_account_id' => ['required_if:type,transfer', 'nullable', 'exists:construction_accounts,id'],
+            'project_id' => ['nullable', 'exists:projects,id'],
+            'target_project_id' => ['nullable', 'exists:projects,id'],
+            'transaction_date' => ['required', 'date'],
+            'category' => ['required', 'string', 'max:64'],
+            'amount' => ['required', 'integer', 'min:1'],
+            'description' => ['required', 'string', 'max:255'],
+            'receipt' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+        ]);
+
+        if (! $user->isAdmin()) {
+            $account = ConstructionAccount::query()->findOrFail((int) $validated['account_id']);
+            abort_unless($account->account_type === 'petty_cash' && $validated['type'] === 'expense', 403);
+            if (! empty($validated['project_id'])) {
+                $proj = Project::query()->findOrFail((int) $validated['project_id']);
+                abort_unless($proj->isAccessibleBy($user), 403);
+            }
+        }
+
+        $validated['receipt_url'] = $this->finance->storeUpload($request->file('receipt'), 'tx');
+        $tx = $this->finance->recordTransaction($validated, $user->id);
+
+        ActivityLog::record(
+            action: 'construction_transaction_created',
+            description: "{$user->name} mencatat mutasi {$tx->ref_no} ({$tx->type}): {$tx->description}",
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Mutasi {$tx->ref_no} berhasil dicatat.");
+    }
+
+    /**
+     * Delete a manual ledger transaction (system-linked transactions must be removed from their source).
+     */
+    public function destroyTransaction(Request $request, ConstructionTransaction $transaction): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        if ($transaction->source_type !== null) {
+            return redirect()->back()->with('error', 'Mutasi otomatis dari Pembelian / Pembayaran Klien / Hutang harus dihapus dari modul sumbernya agar pembukuan tetap sinkron.');
+        }
+
+        $ref = $transaction->ref_no;
+        $transaction->delete();
+
+        return redirect()->back()->with('success', "Mutasi {$ref} berhasil dihapus.");
+    }
+
+    /**
+     * Company-wide Hutang & Piutang Konstruksi page.
+     */
+    public function debts(Request $request): Response
+    {
+        $user = $this->authorizeWorkspace($request, true);
+        $fieldProjects = $this->accessibleFieldProjects($user);
+        $today = Carbon::today();
+        $soon = $today->copy()->addDays(7);
+
+        $debts = ConstructionDebt::query()
+            ->with(['project:id,name,project_code', 'supplier:id,name,code', 'payments.account:id,name,code'])
+            ->orderByRaw('CASE WHEN paid_amount < total_amount THEN 0 ELSE 1 END')
+            ->orderBy('due_date')
+            ->orderByDesc('id')
+            ->get();
+
+        $totalPayable = 0;
+        $totalReceivable = 0;
+        $dueSoonCount = 0;
+        $byCategory = ['supplier' => 0, 'subkon' => 0, 'sewa_alat' => 0, 'pinjaman' => 0];
+
+        $formattedDebts = $debts->map(function (ConstructionDebt $d) use ($today, $soon, &$totalPayable, &$totalReceivable, &$dueSoonCount, &$byCategory): array {
+            $rem = $d->remainingAmount();
+            $isOverdue = $rem > 0 && $d->due_date && $d->due_date->lt($today);
+            $isDueSoon = $rem > 0 && $d->due_date && $d->due_date->lte($soon);
+
+            if ($d->direction === 'payable') {
+                $totalPayable += $rem;
+                if ($isDueSoon) {
+                    $dueSoonCount++;
+                }
+                if (array_key_exists($d->category, $byCategory)) {
+                    $byCategory[$d->category] += $rem;
+                }
+            } else {
+                $totalReceivable += $rem;
+            }
+
+            return [
+                'id' => $d->id,
+                'ref_no' => $d->ref_no,
+                'project_id' => $d->project_id,
+                'project_label' => $d->project ? $d->project->resolvedProjectCode().' · '.$d->project->name : 'Kantor',
+                'direction' => $d->direction,
+                'category' => $d->category,
+                'source_type' => $d->source_type,
+                'counterparty_name' => $d->counterparty_name,
+                'reference_number' => $d->reference_number,
+                'transaction_date' => $d->transaction_date->format('Y-m-d'),
+                'due_date' => $d->due_date?->format('Y-m-d'),
+                'due_date_formatted' => $d->due_date?->format('d M Y'),
+                'is_overdue' => $isOverdue,
+                'total_amount' => (int) $d->total_amount,
+                'paid_amount' => (int) $d->paid_amount,
+                'remaining_amount' => $rem,
+                'status' => $d->computedStatus(),
+                'notes' => $d->notes,
+                'payments' => $d->payments->map(fn ($p): array => [
+                    'id' => $p->id,
+                    'payment_date' => $p->payment_date->format('d M Y'),
+                    'amount' => (int) $p->amount,
+                    'account_name' => $p->account?->name,
+                    'reference_number' => $p->reference_number,
+                    'notes' => $p->notes,
+                ])->all(),
+            ];
+        })->values();
+
+        return Inertia::render('Construction/Debts/Index', [
+            'todayIso' => $today->format('Y-m-d'),
+            'summary' => [
+                'total_payable' => $totalPayable,
+                'total_receivable' => $totalReceivable,
+                'net' => $totalReceivable - $totalPayable,
+                'due_soon_count' => $dueSoonCount,
+                'by_category' => $byCategory,
+            ],
+            'debts' => $formattedDebts,
+            'projects' => $fieldProjects->map(fn (Project $p): array => [
+                'id' => $p->id,
+                'code' => $p->resolvedProjectCode(),
+                'name' => $p->name,
+            ])->values(),
+            'suppliers' => ConstructionSupplier::query()->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name', 'category']),
+            'accounts' => ConstructionAccount::query()->where('is_active', true)->orderBy('account_type')->orderBy('code')->get(['id', 'code', 'name', 'account_type']),
+        ]);
+    }
+
+    /**
+     * Store a manual payable or receivable entry.
+     */
+    public function storeDebt(Request $request): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request, true);
+
+        $validated = $request->validate([
+            'project_id' => ['nullable', 'exists:projects,id'],
+            'direction' => ['required', Rule::in(['payable', 'receivable'])],
+            'category' => ['required', Rule::in(['supplier', 'subkon', 'sewa_alat', 'pinjaman', 'lainnya'])],
+            'supplier_id' => ['nullable', 'exists:construction_suppliers,id'],
+            'counterparty_name' => ['nullable', 'string', 'max:255'],
+            'reference_number' => ['nullable', 'string', 'max:100'],
+            'transaction_date' => ['required', 'date'],
+            'due_date' => ['nullable', 'date'],
+            'total_amount' => ['required', 'integer', 'min:1'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $debt = $this->finance->recordDebt($validated, $user->id);
+
+        return redirect()->back()->with('success', "Catatan {$debt->ref_no} ({$debt->counterparty_name}) berhasil disimpan.");
+    }
+
+    /**
+     * Record a partial or full payment against a payable/receivable.
+     */
+    public function storeDebtPayment(Request $request, ConstructionDebt $debt): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request, true);
+
+        $validated = $request->validate([
+            'account_id' => ['required', 'exists:construction_accounts,id'],
+            'payment_date' => ['required', 'date'],
+            'amount' => ['required', 'integer', 'min:1'],
+            'reference_number' => ['nullable', 'string', 'max:100'],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'proof' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+        ]);
+
+        if ($debt->remainingAmount() <= 0) {
+            return redirect()->back()->with('error', 'Catatan hutang/piutang ini sudah lunas.');
+        }
+
+        $validated['proof_url'] = $this->finance->storeUpload($request->file('proof'), 'debtpay');
+        $payment = $this->finance->recordDebtPayment($debt, $validated, $user->id);
+
+        ActivityLog::record(
+            action: 'construction_debt_payment',
+            description: "{$user->name} mencatat pembayaran {$debt->ref_no} sebesar Rp ".number_format($payment->amount, 0, ',', '.'),
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Pembayaran {$debt->ref_no} sebesar Rp ".number_format($payment->amount, 0, ',', '.').' berhasil dicatat & masuk Mutasi Bank.');
+    }
+
+    /**
+     * Delete a manual debt entry (only if no payments recorded and not auto-generated from purchase).
+     */
+    public function destroyDebt(Request $request, ConstructionDebt $debt): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        if ($debt->source_type === 'purchase') {
+            return redirect()->back()->with('error', 'Hutang ini terhubung ke nota Pembelian Material. Hapus dari menu Pembelian agar stok & pembukuan tetap sinkron.');
+        }
+
+        if ($debt->payments()->exists()) {
+            return redirect()->back()->with('error', 'Hutang/piutang yang sudah memiliki riwayat cicilan tidak dapat dihapus.');
+        }
+
+        $ref = $debt->ref_no;
+        $debt->delete();
+
+        return redirect()->back()->with('success', "Catatan {$ref} berhasil dihapus.");
+    }
+
+    /**
+     * Master Data Konstruksi (Accounts, Suppliers, Material Catalog).
+     */
+    public function masterData(Request $request): Response
+    {
+        $user = $this->authorizeWorkspace($request, true);
+        $balances = $this->finance->computeAccountBalances();
+        $fieldProjects = $this->accessibleFieldProjects($user);
+
+        $clients = $fieldProjects
+            ->groupBy(fn (Project $p): string => strtolower(trim((string) $p->client_name)))
+            ->map(function (Collection $group): array {
+                /** @var Project $first */
+                $first = $group->first();
+
+                return [
+                    'name' => $first->client_name,
+                    'phone' => $group->pluck('client_phone')->filter()->first(),
+                    'location' => $group->map(fn (Project $p): ?string => $p->cleanLocation())->filter()->first(),
+                    'projects_count' => $group->count(),
+                    'total_contract' => (int) $group->sum(fn (Project $p): int => (int) ($p->estimated_budget ?? 0)),
+                ];
+            })
+            ->sortByDesc('total_contract')
+            ->values();
+
+        return Inertia::render('Construction/MasterData/Index', [
+            'accounts' => $balances['accounts'],
+            'suppliers' => ConstructionSupplier::query()
+                ->withCount(['purchases', 'debts'])
+                ->orderBy('code')
+                ->get(),
+            'materials' => ConstructionMaterial::query()
+                ->orderBy('category')
+                ->orderBy('name')
+                ->get(),
+            'clients' => $clients,
+            'projects' => $fieldProjects->map(fn (Project $p): array => [
+                'id' => $p->id,
+                'code' => $p->resolvedProjectCode(),
+                'name' => $p->name,
+                'client_name' => $p->client_name,
+                'location' => $p->cleanLocation(),
+                'construction_type' => $p->construction_type ?: 'Bangunan',
+                'status' => $p->status,
+                'estimated_budget' => (int) ($p->estimated_budget ?? 0),
+                'due_date' => $p->due_date?->format('Y-m-d'),
+            ])->values(),
+        ]);
+    }
+
+    /**
+     * One-click starter master data (Bank Utama, Kas Lapangan, & common building materials).
+     */
+    public function seedDefaults(Request $request): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        if (! ConstructionAccount::query()->exists()) {
+            ConstructionAccount::query()->create([
+                'code' => 'BNK-0001',
+                'name' => 'Bank BNI — CV RIM Projects',
+                'account_type' => 'bank',
+                'bank_name' => 'Bank BNI',
+                'account_number' => '1852963974',
+                'account_holder' => 'CV RIM PROJECTS',
+                'opening_balance' => 0,
+                'is_active' => true,
+            ]);
+            ConstructionAccount::query()->create([
+                'code' => 'KAS-0001',
+                'name' => 'Kas Lapangan (Petty Cash)',
+                'account_type' => 'petty_cash',
+                'opening_balance' => 0,
+                'is_active' => true,
+            ]);
+        }
+
+        if (! ConstructionSupplier::query()->exists()) {
+            ConstructionSupplier::query()->create([
+                'code' => 'SUP-001',
+                'name' => 'TB Material Utama (Umum)',
+                'category' => 'material',
+                'is_active' => true,
+            ]);
+        }
+
+        if (! ConstructionMaterial::query()->exists()) {
+            $starters = [
+                ['Semen Portland 50kg', 'Struktur', 'Sak', 72000],
+                ['Pasir Beton / Cor', 'Struktur', 'm³', 350000],
+                ['Batu Split 1/2', 'Struktur', 'm³', 380000],
+                ['Besi Beton 10mm SNI', 'Struktur', 'Batang', 78000],
+                ['Besi Beton 12mm SNI', 'Struktur', 'Batang', 112000],
+                ['Bata Ringan / Hebel 10cm', 'Dinding', 'm³', 680000],
+                ['Mortar Perekat Hebel 40kg', 'Dinding', 'Sak', 95000],
+                ['Cat Tembok Interior 25kg', 'Finishing', 'Pail', 650000],
+                ['Granit Tile 60x60', 'Finishing', 'Dus', 185000],
+                ['Pipa PVC AW 3 inch', 'Plumbing', 'Batang', 145000],
+            ];
+
+            foreach ($starters as $idx => [$name, $cat, $unit, $price]) {
+                ConstructionMaterial::query()->create([
+                    'code' => 'ITM-'.str_pad((string) ($idx + 1), 3, '0', STR_PAD_LEFT),
+                    'name' => $name,
+                    'category' => $cat,
+                    'unit' => $unit,
+                    'default_price' => $price,
+                    'is_active' => true,
+                ]);
+            }
+        }
+
+        return redirect()->back()->with('success', 'Master data awal (Rekening Bank, Kas Lapangan, Supplier & Katalog Material dasar) berhasil disiapkan.');
+    }
+
+    public function storeAccount(Request $request): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'account_type' => ['required', Rule::in(['bank', 'petty_cash'])],
+            'bank_name' => ['nullable', 'string', 'max:100'],
+            'account_number' => ['nullable', 'string', 'max:64'],
+            'account_holder' => ['nullable', 'string', 'max:255'],
+            'opening_balance' => ['nullable', 'integer'],
+            'project_id' => ['nullable', 'exists:projects,id'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $prefix = $validated['account_type'] === 'petty_cash' ? 'KAS' : 'BNK';
+        $code = $this->finance->nextCode('construction_accounts', 'code', $prefix, 4);
+
+        ConstructionAccount::query()->create([
+            'code' => $code,
+            'name' => trim($validated['name']),
+            'account_type' => $validated['account_type'],
+            'bank_name' => $validated['bank_name'] ?? null,
+            'account_number' => $validated['account_number'] ?? null,
+            'account_holder' => $validated['account_holder'] ?? null,
+            'opening_balance' => (int) ($validated['opening_balance'] ?? 0),
+            'project_id' => $validated['project_id'] ?: null,
+            'is_active' => true,
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        return redirect()->back()->with('success', "Rekening / Kas {$code} berhasil ditambahkan.");
+    }
+
+    public function updateAccount(Request $request, ConstructionAccount $account): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'bank_name' => ['nullable', 'string', 'max:100'],
+            'account_number' => ['nullable', 'string', 'max:64'],
+            'account_holder' => ['nullable', 'string', 'max:255'],
+            'opening_balance' => ['nullable', 'integer'],
+            'project_id' => ['nullable', 'exists:projects,id'],
+            'is_active' => ['nullable', 'boolean'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $account->update([
+            'name' => trim($validated['name']),
+            'bank_name' => $validated['bank_name'] ?? null,
+            'account_number' => $validated['account_number'] ?? null,
+            'account_holder' => $validated['account_holder'] ?? null,
+            'opening_balance' => (int) ($validated['opening_balance'] ?? $account->opening_balance),
+            'project_id' => array_key_exists('project_id', $validated) ? ($validated['project_id'] ?: null) : $account->project_id,
+            'is_active' => $validated['is_active'] ?? $account->is_active,
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        return redirect()->back()->with('success', "Rekening {$account->code} berhasil diperbarui.");
+    }
+
+    public function destroyAccount(Request $request, ConstructionAccount $account): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        if ($account->transactions()->exists()) {
+            return redirect()->back()->with('error', 'Rekening yang sudah memiliki mutasi tidak dapat dihapus. Nonaktifkan saja.');
+        }
+
+        $code = $account->code;
+        $account->delete();
+
+        return redirect()->back()->with('success', "Rekening {$code} berhasil dihapus.");
+    }
+
+    public function storeSupplier(Request $request): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'category' => ['required', Rule::in(['material', 'subkon', 'alat', 'logistik', 'lainnya'])],
+            'contact_person' => ['nullable', 'string', 'max:120'],
+            'phone' => ['nullable', 'string', 'max:64'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'bank_name' => ['nullable', 'string', 'max:100'],
+            'bank_account' => ['nullable', 'string', 'max:64'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $code = $this->finance->nextCode('construction_suppliers', 'code', 'SUP', 3);
+
+        ConstructionSupplier::query()->create([
+            'code' => $code,
+            ...$validated,
+            'name' => trim($validated['name']),
+            'is_active' => true,
+        ]);
+
+        return redirect()->back()->with('success', "Supplier {$code} berhasil ditambahkan.");
+    }
+
+    public function updateSupplier(Request $request, ConstructionSupplier $supplier): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'category' => ['required', Rule::in(['material', 'subkon', 'alat', 'logistik', 'lainnya'])],
+            'contact_person' => ['nullable', 'string', 'max:120'],
+            'phone' => ['nullable', 'string', 'max:64'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'bank_name' => ['nullable', 'string', 'max:100'],
+            'bank_account' => ['nullable', 'string', 'max:64'],
+            'is_active' => ['nullable', 'boolean'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $supplier->update([
+            ...$validated,
+            'name' => trim($validated['name']),
+        ]);
+
+        return redirect()->back()->with('success', "Supplier {$supplier->code} berhasil diperbarui.");
+    }
+
+    public function destroySupplier(Request $request, ConstructionSupplier $supplier): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+        $code = $supplier->code;
+        $supplier->delete();
+
+        return redirect()->back()->with('success', "Supplier {$code} berhasil dihapus.");
+    }
+
+    public function storeMaterial(Request $request): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'category' => ['required', 'string', 'max:64'],
+            'unit' => ['required', 'string', 'max:32'],
+            'default_price' => ['nullable', 'integer', 'min:0'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $code = $this->finance->nextCode('construction_materials', 'code', 'ITM', 3);
+
+        ConstructionMaterial::query()->create([
+            'code' => $code,
+            'name' => trim($validated['name']),
+            'category' => trim($validated['category']),
+            'unit' => trim($validated['unit']),
+            'default_price' => (int) ($validated['default_price'] ?? 0),
+            'is_active' => true,
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        return redirect()->back()->with('success', "Material {$code} berhasil ditambahkan.");
+    }
+
+    public function updateMaterial(Request $request, ConstructionMaterial $material): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'category' => ['required', 'string', 'max:64'],
+            'unit' => ['required', 'string', 'max:32'],
+            'default_price' => ['nullable', 'integer', 'min:0'],
+            'is_active' => ['nullable', 'boolean'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $material->update([
+            'name' => trim($validated['name']),
+            'category' => trim($validated['category']),
+            'unit' => trim($validated['unit']),
+            'default_price' => (int) ($validated['default_price'] ?? 0),
+            'is_active' => $validated['is_active'] ?? $material->is_active,
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        return redirect()->back()->with('success', "Material {$material->code} berhasil diperbarui.");
+    }
+
+    public function destroyMaterial(Request $request, ConstructionMaterial $material): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+        $code = $material->code;
+        $material->delete();
+
+        return redirect()->back()->with('success', "Material {$code} berhasil dihapus.");
     }
 }

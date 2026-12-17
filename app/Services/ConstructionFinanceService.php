@@ -1,0 +1,932 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\ConstructionAccount;
+use App\Models\ConstructionClientPayment;
+use App\Models\ConstructionClientTerm;
+use App\Models\ConstructionDebt;
+use App\Models\ConstructionDebtPayment;
+use App\Models\ConstructionMaterial;
+use App\Models\ConstructionPurchase;
+use App\Models\ConstructionPurchaseItem;
+use App\Models\ConstructionSupplier;
+use App\Models\ConstructionTransaction;
+use App\Models\Project;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
+
+class ConstructionFinanceService
+{
+    /**
+     * Generate sequential entity code (e.g. PRJ-001, BNK-0001, KAS-0001, SUP-001, ITM-001).
+     */
+    public function nextCode(string $table, string $column, string $prefix, int $pad = 3): string
+    {
+        $existing = DB::table($table)
+            ->where($column, 'like', $prefix.'-%')
+            ->pluck($column);
+
+        $max = 0;
+        foreach ($existing as $code) {
+            if (preg_match('/-(\d+)$/', (string) $code, $matches) === 1) {
+                $num = (int) $matches[1];
+                if ($num > $max) {
+                    $max = $num;
+                }
+            }
+        }
+
+        return $prefix.'-'.str_pad((string) ($max + 1), $pad, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Generate sequential monthly transaction reference (e.g. BK-1226-0001, PRC-1226-0001, KWT-1226-0001, HUT-1226-0001).
+     */
+    public function nextMonthlyRef(string $table, string $prefix, Carbon $date): string
+    {
+        $mmyy = $date->format('my');
+        $fullPrefix = "{$prefix}-{$mmyy}-";
+
+        $existing = DB::table($table)
+            ->where('ref_no', 'like', $fullPrefix.'%')
+            ->pluck('ref_no');
+
+        $max = 0;
+        foreach ($existing as $ref) {
+            if (preg_match('/-(\d+)$/', (string) $ref, $matches) === 1) {
+                $num = (int) $matches[1];
+                if ($num > $max) {
+                    $max = $num;
+                }
+            }
+        }
+
+        return $fullPrefix.str_pad((string) ($max + 1), 4, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Store uploaded receipt/proof image or PDF in public/uploads/construction.
+     */
+    public function storeUpload(?UploadedFile $file, string $prefix): ?string
+    {
+        if (! $file) {
+            return null;
+        }
+
+        $dir = public_path('uploads/construction');
+        File::ensureDirectoryExists($dir);
+
+        $ext = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'jpg');
+        $filename = $prefix.'_'.time().'_'.Str::lower(Str::random(6)).'.'.$ext;
+        $file->move($dir, $filename);
+
+        return "/uploads/construction/{$filename}";
+    }
+
+    /**
+     * Record a manual Bank/Petty-Cash transaction (income, expense, transfer, or virtual allocation).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function recordTransaction(array $data, ?int $userId = null): ConstructionTransaction
+    {
+        return DB::transaction(function () use ($data, $userId): ConstructionTransaction {
+            $date = Carbon::parse((string) $data['transaction_date']);
+            $refPrefix = ($data['type'] ?? '') === 'transfer' ? 'TRF' : 'BK';
+
+            return ConstructionTransaction::query()->create([
+                'ref_no' => $data['ref_no'] ?? $this->nextMonthlyRef('construction_transactions', $refPrefix, $date),
+                'account_id' => (int) $data['account_id'],
+                'target_account_id' => ! empty($data['target_account_id']) ? (int) $data['target_account_id'] : null,
+                'project_id' => ! empty($data['project_id']) ? (int) $data['project_id'] : null,
+                'target_project_id' => ! empty($data['target_project_id']) ? (int) $data['target_project_id'] : null,
+                'transaction_date' => $date->format('Y-m-d'),
+                'type' => (string) $data['type'],
+                'category' => (string) ($data['category'] ?? 'operasional'),
+                'amount' => (int) $data['amount'],
+                'description' => trim((string) $data['description']),
+                'receipt_url' => $data['receipt_url'] ?? null,
+                'source_type' => $data['source_type'] ?? null,
+                'source_id' => $data['source_id'] ?? null,
+                'created_by' => $userId,
+            ]);
+        });
+    }
+
+    /**
+     * Record a material purchase (POS or Bulk Nota) with single-entry propagation:
+     * - Cash purchase -> posts expense in construction_transactions
+     * - Credit purchase -> posts payable in construction_debts
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function recordPurchase(array $data, ?int $userId = null): ConstructionPurchase
+    {
+        return DB::transaction(function () use ($data, $userId): ConstructionPurchase {
+            $date = Carbon::parse((string) $data['purchase_date']);
+            $projectId = (int) $data['project_id'];
+            $supplier = ! empty($data['supplier_id'])
+                ? ConstructionSupplier::query()->find((int) $data['supplier_id'])
+                : null;
+            $supplierName = trim((string) ($data['supplier_name'] ?? $supplier?->name ?? 'Supplier Umum'));
+            if ($supplierName === '') {
+                $supplierName = 'Supplier Umum';
+            }
+
+            /** @var list<array<string, mixed>> $rawItems */
+            $rawItems = $data['items'] ?? [];
+            $preparedItems = [];
+            $subtotal = 0;
+
+            foreach ($rawItems as $raw) {
+                $material = ! empty($raw['material_id'])
+                    ? ConstructionMaterial::query()->find((int) $raw['material_id'])
+                    : null;
+                $qty = max(0.01, (float) ($raw['quantity'] ?? 1));
+                $unitPrice = max(0, (int) round((float) ($raw['unit_price'] ?? $material?->default_price ?? 0)));
+                $itemDiscount = max(0, (int) round((float) ($raw['discount_amount'] ?? 0)));
+                $lineTotal = max(0, (int) round($qty * $unitPrice) - $itemDiscount);
+                $subtotal += $lineTotal;
+
+                $preparedItems[] = [
+                    'material_id' => $material?->id,
+                    'material_name' => trim((string) ($raw['material_name'] ?? $material?->name ?? 'Material Proyek')),
+                    'category' => trim((string) ($raw['category'] ?? $material?->category ?? 'Material')),
+                    'quantity' => $qty,
+                    'unit' => trim((string) ($raw['unit'] ?? $material?->unit ?? 'Pcs')),
+                    'unit_price' => $unitPrice,
+                    'discount_amount' => $itemDiscount,
+                    'total_price' => $lineTotal,
+                ];
+            }
+
+            $discountType = ($data['discount_type'] ?? 'fixed') === 'percent' ? 'percent' : 'fixed';
+            $discountValue = max(0, (float) ($data['discount_value'] ?? 0));
+            $discountAmount = $discountType === 'percent'
+                ? (int) round($subtotal * min(100, $discountValue) / 100)
+                : min($subtotal, (int) round($discountValue));
+            $totalAmount = max(0, $subtotal - $discountAmount);
+
+            $paymentType = ($data['payment_type'] ?? 'cash') === 'credit' ? 'credit' : 'cash';
+            $refNo = $this->nextMonthlyRef('construction_purchases', 'PRC', $date);
+
+            $purchase = ConstructionPurchase::query()->create([
+                'ref_no' => $refNo,
+                'project_id' => $projectId,
+                'supplier_id' => $supplier?->id,
+                'supplier_name' => $supplierName,
+                'account_id' => $paymentType === 'cash' && ! empty($data['account_id']) ? (int) $data['account_id'] : null,
+                'purchase_date' => $date->format('Y-m-d'),
+                'invoice_number' => ! empty($data['invoice_number']) ? trim((string) $data['invoice_number']) : null,
+                'payment_type' => $paymentType,
+                'due_date' => $paymentType === 'credit' && ! empty($data['due_date'])
+                    ? Carbon::parse((string) $data['due_date'])->format('Y-m-d')
+                    : null,
+                'subtotal' => $subtotal,
+                'discount_type' => $discountType,
+                'discount_value' => $discountValue,
+                'discount_amount' => $discountAmount,
+                'total_amount' => $totalAmount,
+                'notes' => ! empty($data['notes']) ? trim((string) $data['notes']) : null,
+                'receipt_url' => $data['receipt_url'] ?? null,
+                'created_by' => $userId,
+            ]);
+
+            foreach ($preparedItems as $item) {
+                $purchase->items()->create($item);
+            }
+
+            $itemCount = count($preparedItems);
+            $firstLabel = $preparedItems[0]['material_name'] ?? 'Material';
+            $summaryDesc = "Belanja Material ({$supplierName}) — {$firstLabel}".($itemCount > 1 ? ' +'.($itemCount - 1).' item' : '');
+
+            if ($paymentType === 'cash' && $purchase->account_id && $totalAmount > 0) {
+                $tx = $this->recordTransaction([
+                    'ref_no' => $refNo,
+                    'account_id' => $purchase->account_id,
+                    'project_id' => $projectId,
+                    'transaction_date' => $date->format('Y-m-d'),
+                    'type' => 'expense',
+                    'category' => 'pembelian_material',
+                    'amount' => $totalAmount,
+                    'description' => $summaryDesc,
+                    'receipt_url' => $purchase->receipt_url,
+                    'source_type' => 'purchase',
+                    'source_id' => $purchase->id,
+                ], $userId);
+
+                $purchase->update(['transaction_id' => $tx->id]);
+            } elseif ($paymentType === 'credit' && $totalAmount > 0) {
+                ConstructionDebt::query()->create([
+                    'ref_no' => $this->nextMonthlyRef('construction_debts', 'HUT', $date),
+                    'project_id' => $projectId,
+                    'direction' => 'payable',
+                    'category' => 'supplier',
+                    'supplier_id' => $supplier?->id,
+                    'counterparty_name' => $supplierName,
+                    'reference_number' => $purchase->invoice_number ?: $refNo,
+                    'transaction_date' => $date->format('Y-m-d'),
+                    'due_date' => $purchase->due_date?->format('Y-m-d') ?? $date->copy()->addDays(14)->format('Y-m-d'),
+                    'total_amount' => $totalAmount,
+                    'paid_amount' => 0,
+                    'notes' => $summaryDesc.($purchase->notes ? " · {$purchase->notes}" : ''),
+                    'source_type' => 'purchase',
+                    'source_id' => $purchase->id,
+                    'created_by' => $userId,
+                ]);
+            }
+
+            return $purchase->load(['items', 'debt', 'transaction']);
+        });
+    }
+
+    /**
+     * Delete a purchase and cleanly reverse its auto-linked ledger transaction or supplier debt.
+     */
+    public function deletePurchase(ConstructionPurchase $purchase): void
+    {
+        DB::transaction(function () use ($purchase): void {
+            if ($purchase->transaction_id) {
+                ConstructionTransaction::query()->where('id', $purchase->transaction_id)->delete();
+            }
+
+            $debt = ConstructionDebt::query()
+                ->where('source_type', 'purchase')
+                ->where('source_id', $purchase->id)
+                ->first();
+
+            if ($debt) {
+                $txIds = $debt->payments()->pluck('transaction_id')->filter()->all();
+                if (! empty($txIds)) {
+                    ConstructionTransaction::query()->whereIn('id', $txIds)->delete();
+                }
+                $debt->delete();
+            }
+
+            $purchase->delete();
+        });
+    }
+
+    /**
+     * Record a client payment installment against a project termin -> auto-posts income to Bank/Kas ledger.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function recordClientPayment(array $data, ?int $userId = null): ConstructionClientPayment
+    {
+        return DB::transaction(function () use ($data, $userId): ConstructionClientPayment {
+            $term = ConstructionClientTerm::query()->with('project')->findOrFail((int) $data['term_id']);
+            $date = Carbon::parse((string) $data['payment_date']);
+            $amount = (int) $data['amount'];
+            $refNo = $this->nextMonthlyRef('construction_client_payments', 'KWT', $date);
+
+            $tx = $this->recordTransaction([
+                'ref_no' => $refNo,
+                'account_id' => (int) $data['account_id'],
+                'project_id' => $term->project_id,
+                'transaction_date' => $date->format('Y-m-d'),
+                'type' => 'income',
+                'category' => 'pembayaran_klien',
+                'amount' => $amount,
+                'description' => "Pembayaran Klien — {$term->name} ({$term->project->client_name})",
+                'receipt_url' => $data['proof_url'] ?? null,
+                'source_type' => 'client_payment',
+            ], $userId);
+
+            $payment = ConstructionClientPayment::query()->create([
+                'ref_no' => $refNo,
+                'project_id' => $term->project_id,
+                'term_id' => $term->id,
+                'account_id' => (int) $data['account_id'],
+                'payment_date' => $date->format('Y-m-d'),
+                'amount' => $amount,
+                'reference_number' => ! empty($data['reference_number']) ? trim((string) $data['reference_number']) : null,
+                'notes' => ! empty($data['notes']) ? trim((string) $data['notes']) : null,
+                'proof_url' => $data['proof_url'] ?? null,
+                'transaction_id' => $tx->id,
+                'created_by' => $userId,
+            ]);
+
+            $tx->update(['source_id' => $payment->id]);
+
+            return $payment;
+        });
+    }
+
+    /**
+     * Delete a client payment and reverse its linked bank income transaction.
+     */
+    public function deleteClientPayment(ConstructionClientPayment $payment): void
+    {
+        DB::transaction(function () use ($payment): void {
+            if ($payment->transaction_id) {
+                ConstructionTransaction::query()->where('id', $payment->transaction_id)->delete();
+            }
+            $payment->delete();
+        });
+    }
+
+    /**
+     * Record a manual payable/receivable entry.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function recordDebt(array $data, ?int $userId = null): ConstructionDebt
+    {
+        $date = Carbon::parse((string) $data['transaction_date']);
+        $direction = ($data['direction'] ?? 'payable') === 'receivable' ? 'receivable' : 'payable';
+        $prefix = $direction === 'receivable' ? 'PIU' : 'HUT';
+
+        $supplier = ! empty($data['supplier_id'])
+            ? ConstructionSupplier::query()->find((int) $data['supplier_id'])
+            : null;
+        $counterparty = trim((string) ($data['counterparty_name'] ?? $supplier?->name ?? 'Pihak Ketiga'));
+
+        return ConstructionDebt::query()->create([
+            'ref_no' => $this->nextMonthlyRef('construction_debts', $prefix, $date),
+            'project_id' => ! empty($data['project_id']) ? (int) $data['project_id'] : null,
+            'direction' => $direction,
+            'category' => (string) ($data['category'] ?? 'supplier'),
+            'supplier_id' => $supplier?->id,
+            'counterparty_name' => $counterparty !== '' ? $counterparty : 'Pihak Ketiga',
+            'reference_number' => ! empty($data['reference_number']) ? trim((string) $data['reference_number']) : null,
+            'transaction_date' => $date->format('Y-m-d'),
+            'due_date' => ! empty($data['due_date']) ? Carbon::parse((string) $data['due_date'])->format('Y-m-d') : null,
+            'total_amount' => (int) $data['total_amount'],
+            'paid_amount' => 0,
+            'notes' => ! empty($data['notes']) ? trim((string) $data['notes']) : null,
+            'source_type' => $data['source_type'] ?? 'manual',
+            'source_id' => $data['source_id'] ?? null,
+            'created_by' => $userId,
+        ]);
+    }
+
+    /**
+     * Record a partial or full payment against a payable/receivable -> auto-posts to Bank/Kas ledger.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function recordDebtPayment(ConstructionDebt $debt, array $data, ?int $userId = null): ConstructionDebtPayment
+    {
+        return DB::transaction(function () use ($debt, $data, $userId): ConstructionDebtPayment {
+            $date = Carbon::parse((string) $data['payment_date']);
+            $remaining = $debt->remainingAmount();
+            $amount = min($remaining, max(1, (int) $data['amount']));
+
+            $txCategory = match ($debt->category) {
+                'supplier' => 'pembelian_material',
+                'subkon' => 'subkon',
+                'sewa_alat' => 'sewa_alat',
+                default => 'operasional',
+            };
+
+            $tx = $this->recordTransaction([
+                'account_id' => (int) $data['account_id'],
+                'project_id' => $debt->project_id,
+                'transaction_date' => $date->format('Y-m-d'),
+                'type' => $debt->direction === 'receivable' ? 'income' : 'expense',
+                'category' => $debt->direction === 'receivable' ? 'lainnya' : $txCategory,
+                'amount' => $amount,
+                'description' => ($debt->direction === 'receivable' ? 'Penerimaan Piutang' : 'Bayar Hutang')
+                    ." ({$debt->ref_no}) — {$debt->counterparty_name}",
+                'receipt_url' => $data['proof_url'] ?? null,
+                'source_type' => 'debt_payment',
+            ], $userId);
+
+            $payment = ConstructionDebtPayment::query()->create([
+                'debt_id' => $debt->id,
+                'account_id' => (int) $data['account_id'],
+                'payment_date' => $date->format('Y-m-d'),
+                'amount' => $amount,
+                'reference_number' => ! empty($data['reference_number']) ? trim((string) $data['reference_number']) : null,
+                'notes' => ! empty($data['notes']) ? trim((string) $data['notes']) : null,
+                'proof_url' => $data['proof_url'] ?? null,
+                'transaction_id' => $tx->id,
+                'created_by' => $userId,
+            ]);
+
+            $tx->update(['source_id' => $payment->id]);
+
+            $debt->update([
+                'paid_amount' => (int) $debt->payments()->sum('amount'),
+            ]);
+
+            return $payment;
+        });
+    }
+
+    /**
+     * Compute real-time physical balances AND Virtual Ring-Fencing breakdown (CMPNY vs PRJ-XXX) per account.
+     *
+     * @return array{
+     *     accounts: list<array<string, mixed>>,
+     *     total_cash: int,
+     *     bank_cash: int,
+     *     petty_cash: int,
+     *     project_virtual_balances: array<int, int>,
+     *     company_virtual_balance: int
+     * }
+     */
+    public function computeAccountBalances(): array
+    {
+        $accounts = ConstructionAccount::query()->with('project:id,name,project_code')->orderBy('account_type')->orderBy('code')->get();
+        $transactions = ConstructionTransaction::query()->get();
+        $projects = Project::query()->whereIn('project_type', Project::FIELD_TYPES)->get()->keyBy('id');
+
+        /** @var array<int, int> $physical */
+        $physical = [];
+        /** @var array<int, array<string, int>> $virtualByAccount */
+        $virtualByAccount = [];
+        /** @var array<int, int> $projectVirtual */
+        $projectVirtual = [];
+        $companyVirtual = 0;
+
+        foreach ($accounts as $acc) {
+            $physical[$acc->id] = (int) $acc->opening_balance;
+            $bucket = $acc->project_id ? "PRJ:{$acc->project_id}" : 'CMPNY';
+            $virtualByAccount[$acc->id] = [$bucket => (int) $acc->opening_balance];
+            if ($acc->project_id) {
+                $projectVirtual[$acc->project_id] = ($projectVirtual[$acc->project_id] ?? 0) + (int) $acc->opening_balance;
+            } else {
+                $companyVirtual += (int) $acc->opening_balance;
+            }
+        }
+
+        foreach ($transactions as $tx) {
+            $amt = (int) $tx->amount;
+            $accId = (int) $tx->account_id;
+            $targetAccId = $tx->target_account_id ? (int) $tx->target_account_id : null;
+            $fromBucket = $tx->project_id ? "PRJ:{$tx->project_id}" : 'CMPNY';
+
+            if ($tx->type === 'income') {
+                $physical[$accId] = ($physical[$accId] ?? 0) + $amt;
+                $virtualByAccount[$accId][$fromBucket] = ($virtualByAccount[$accId][$fromBucket] ?? 0) + $amt;
+                if ($tx->project_id) {
+                    $projectVirtual[$tx->project_id] = ($projectVirtual[$tx->project_id] ?? 0) + $amt;
+                } else {
+                    $companyVirtual += $amt;
+                }
+            } elseif ($tx->type === 'expense') {
+                $physical[$accId] = ($physical[$accId] ?? 0) - $amt;
+                $virtualByAccount[$accId][$fromBucket] = ($virtualByAccount[$accId][$fromBucket] ?? 0) - $amt;
+                if ($tx->project_id) {
+                    $projectVirtual[$tx->project_id] = ($projectVirtual[$tx->project_id] ?? 0) - $amt;
+                } else {
+                    $companyVirtual -= $amt;
+                }
+            } elseif ($tx->type === 'transfer' || $tx->type === 'allocation') {
+                $destAccId = $targetAccId ?: $accId;
+                $destProjectId = $tx->target_project_id !== null
+                    ? (int) $tx->target_project_id
+                    : ($tx->type === 'transfer' ? $tx->project_id : null);
+                $toBucket = $destProjectId ? "PRJ:{$destProjectId}" : 'CMPNY';
+
+                if ($destAccId !== $accId) {
+                    $physical[$accId] = ($physical[$accId] ?? 0) - $amt;
+                    $physical[$destAccId] = ($physical[$destAccId] ?? 0) + $amt;
+                }
+
+                $virtualByAccount[$accId][$fromBucket] = ($virtualByAccount[$accId][$fromBucket] ?? 0) - $amt;
+                $virtualByAccount[$destAccId][$toBucket] = ($virtualByAccount[$destAccId][$toBucket] ?? 0) + $amt;
+
+                if ($tx->project_id) {
+                    $projectVirtual[$tx->project_id] = ($projectVirtual[$tx->project_id] ?? 0) - $amt;
+                } else {
+                    $companyVirtual -= $amt;
+                }
+
+                if ($destProjectId) {
+                    $projectVirtual[$destProjectId] = ($projectVirtual[$destProjectId] ?? 0) + $amt;
+                } else {
+                    $companyVirtual += $amt;
+                }
+            }
+        }
+
+        $totalCash = 0;
+        $bankCash = 0;
+        $pettyCash = 0;
+        $formattedAccounts = [];
+
+        foreach ($accounts as $acc) {
+            $bal = $physical[$acc->id] ?? 0;
+            $totalCash += $bal;
+            if ($acc->account_type === 'petty_cash') {
+                $pettyCash += $bal;
+            } else {
+                $bankCash += $bal;
+            }
+
+            $allocations = [];
+            foreach ($virtualByAccount[$acc->id] ?? [] as $bucketKey => $bucketAmount) {
+                if ($bucketAmount === 0) {
+                    continue;
+                }
+
+                if ($bucketKey === 'CMPNY') {
+                    $allocations[] = [
+                        'key' => 'CMPNY',
+                        'code' => 'CMPNY',
+                        'label' => 'Perusahaan / Kantor',
+                        'project_id' => null,
+                        'balance' => $bucketAmount,
+                    ];
+                } elseif (str_starts_with($bucketKey, 'PRJ:')) {
+                    $pid = (int) substr($bucketKey, 4);
+                    $proj = $projects->get($pid);
+                    $allocations[] = [
+                        'key' => $bucketKey,
+                        'code' => $proj ? $proj->resolvedProjectCode() : "PRJ-{$pid}",
+                        'label' => $proj ? $proj->name : "Proyek #{$pid}",
+                        'project_id' => $pid,
+                        'balance' => $bucketAmount,
+                    ];
+                }
+            }
+
+            $formattedAccounts[] = [
+                'id' => $acc->id,
+                'code' => $acc->code,
+                'name' => $acc->name,
+                'account_type' => $acc->account_type,
+                'bank_name' => $acc->bank_name,
+                'account_number' => $acc->account_number,
+                'account_holder' => $acc->account_holder,
+                'opening_balance' => (int) $acc->opening_balance,
+                'balance' => $bal,
+                'project_id' => $acc->project_id,
+                'project_name' => $acc->project?->name,
+                'is_active' => (bool) $acc->is_active,
+                'notes' => $acc->notes,
+                'allocations' => $allocations,
+            ];
+        }
+
+        return [
+            'accounts' => $formattedAccounts,
+            'total_cash' => $totalCash,
+            'bank_cash' => $bankCash,
+            'petty_cash' => $pettyCash,
+            'project_virtual_balances' => $projectVirtual,
+            'company_virtual_balance' => $companyVirtual,
+        ];
+    }
+
+    /**
+     * Compute comprehensive real-time metrics for a single construction project:
+     * Est. Margin = Contract Value - Actual Paid Expenses - Unpaid Payables.
+     *
+     * @param  array<int, int>|null  $projectVirtualBalances
+     * @return array<string, mixed>
+     */
+    public function computeProjectMetrics(Project $project, ?array $projectVirtualBalances = null): array
+    {
+        $contractValue = (int) ($project->estimated_budget ?? 0);
+        $retentionPercent = (float) ($project->retention_percent ?? 0);
+        $retentionAmount = (int) round($contractValue * ($retentionPercent / 100));
+
+        $terms = $project->relationLoaded('constructionClientTerms')
+            ? $project->constructionClientTerms
+            : $project->constructionClientTerms()->with('payments')->get();
+
+        $scheduledTermsTotal = (int) $terms->sum('amount');
+        $clientPaid = (int) $project->constructionClientPayments()->sum('amount');
+        $clientReceivable = max(0, $contractValue - $clientPaid);
+
+        $transactions = ConstructionTransaction::query()
+            ->where(function ($q) use ($project): void {
+                $q->where('project_id', $project->id)
+                    ->orWhere('target_project_id', $project->id);
+            })
+            ->get();
+
+        $totalExpenses = 0;
+        $otherIncome = 0;
+        $categoryTotals = [
+            'pembelian_material' => 0,
+            'gaji_upah' => 0,
+            'subkon' => 0,
+            'sewa_alat' => 0,
+            'kasbon' => 0,
+            'operasional' => 0,
+            'lainnya' => 0,
+        ];
+
+        $thisMonthStart = Carbon::today()->startOfMonth();
+        $thisMonthOutflow = 0;
+        $thisMonthInflow = 0;
+
+        foreach ($transactions as $tx) {
+            $isThisMonth = $tx->transaction_date && $tx->transaction_date->gte($thisMonthStart);
+            if ($tx->project_id === $project->id && $tx->type === 'expense') {
+                $totalExpenses += (int) $tx->amount;
+                $cat = array_key_exists($tx->category, $categoryTotals) ? $tx->category : 'lainnya';
+                $categoryTotals[$cat] += (int) $tx->amount;
+                if ($isThisMonth) {
+                    $thisMonthOutflow += (int) $tx->amount;
+                }
+            } elseif ($tx->project_id === $project->id && $tx->type === 'income') {
+                if ($tx->category !== 'pembayaran_klien') {
+                    $otherIncome += (int) $tx->amount;
+                }
+                if ($isThisMonth) {
+                    $thisMonthInflow += (int) $tx->amount;
+                }
+            }
+        }
+
+        $debts = ConstructionDebt::query()
+            ->where('project_id', $project->id)
+            ->get();
+
+        $unpaidPayables = 0;
+        $unpaidOtherReceivables = 0;
+        $dueSoonPayables = 0;
+        $soonCutoff = Carbon::today()->addDays(7);
+
+        foreach ($debts as $debt) {
+            $rem = $debt->remainingAmount();
+            if ($rem <= 0) {
+                continue;
+            }
+            if ($debt->direction === 'payable') {
+                $unpaidPayables += $rem;
+                if ($debt->due_date && $debt->due_date->lte($soonCutoff)) {
+                    $dueSoonPayables += $rem;
+                }
+            } else {
+                $unpaidOtherReceivables += $rem;
+            }
+        }
+
+        $totalInflow = $clientPaid + $otherIncome;
+        $runningProfit = $totalInflow - $totalExpenses;
+        $estMargin = $contractValue - $totalExpenses - $unpaidPayables;
+        $estMarginPercent = $contractValue > 0 ? round(($estMargin / $contractValue) * 100, 1) : 0.0;
+        $billingPercent = $contractValue > 0 ? min(100, round(($clientPaid / $contractValue) * 100, 1)) : 0.0;
+
+        $virtualBalance = $projectVirtualBalances !== null
+            ? ($projectVirtualBalances[$project->id] ?? 0)
+            : ($this->computeAccountBalances()['project_virtual_balances'][$project->id] ?? 0);
+
+        $health = 'Sehat';
+        if ($contractValue > 0) {
+            if ($estMargin < 0) {
+                $health = 'Defisit';
+            } elseif ($estMarginPercent < 15) {
+                $health = 'Waspada';
+            }
+        }
+
+        return [
+            'contract_value' => $contractValue,
+            'retention_percent' => $retentionPercent,
+            'retention_amount' => $retentionAmount,
+            'scheduled_terms_total' => $scheduledTermsTotal,
+            'unscheduled_contract_diff' => max(0, ($contractValue - $retentionAmount) - $scheduledTermsTotal),
+            'client_paid' => $clientPaid,
+            'billing_percent' => $billingPercent,
+            'client_receivable' => $clientReceivable,
+            'other_receivables' => $unpaidOtherReceivables,
+            'total_receivable' => $clientReceivable + $unpaidOtherReceivables,
+            'total_inflow' => $totalInflow,
+            'total_expenses' => $totalExpenses,
+            'unpaid_payables' => $unpaidPayables,
+            'due_soon_payables' => $dueSoonPayables,
+            'running_profit' => $runningProfit,
+            'est_margin' => $estMargin,
+            'est_margin_percent' => $estMarginPercent,
+            'virtual_balance' => $virtualBalance,
+            'free_cash' => max(0, $virtualBalance - $unpaidPayables),
+            'this_month_inflow' => $thisMonthInflow,
+            'this_month_outflow' => $thisMonthOutflow,
+            'expense_by_category' => $categoryTotals,
+            'health' => $health,
+        ];
+    }
+
+    /**
+     * Auto-aggregate project material ledger directly from purchases (weighted avg price & total volume).
+     *
+     * @return array{
+     *     items: list<array<string, mixed>>,
+     *     total_spend: int,
+     *     item_types_count: int,
+     *     categories_count: int,
+     *     total_volume: float,
+     *     unpaid_material_debt: int
+     * }
+     */
+    public function computeProjectMaterialInventory(Project $project): array
+    {
+        $purchaseItems = ConstructionPurchaseItem::query()
+            ->whereHas('purchase', fn ($q) => $q->where('project_id', $project->id))
+            ->with('material:id,code')
+            ->get();
+
+        /** @var array<string, array<string, mixed>> $grouped */
+        $grouped = [];
+        $categories = [];
+        $totalSpend = 0;
+        $totalVolume = 0.0;
+
+        foreach ($purchaseItems as $it) {
+            $key = $it->material_id
+                ? "mat:{$it->material_id}"
+                : 'name:'.strtolower(trim($it->material_name)).'|'.strtolower(trim($it->unit));
+
+            if (! isset($grouped[$key])) {
+                $grouped[$key] = [
+                    'key' => $key,
+                    'code' => $it->material?->code ?? 'CUSTOM',
+                    'name' => $it->material_name,
+                    'category' => $it->category ?: 'Material',
+                    'unit' => $it->unit ?: 'Pcs',
+                    'total_quantity' => 0.0,
+                    'total_value' => 0,
+                    'transactions_count' => 0,
+                ];
+            }
+
+            $grouped[$key]['total_quantity'] += (float) $it->quantity;
+            $grouped[$key]['total_value'] += (int) $it->total_price;
+            $grouped[$key]['transactions_count']++;
+
+            $categories[$it->category ?: 'Material'] = true;
+            $totalSpend += (int) $it->total_price;
+            $totalVolume += (float) $it->quantity;
+        }
+
+        $items = [];
+        foreach ($grouped as $row) {
+            $qty = (float) $row['total_quantity'];
+            $val = (int) $row['total_value'];
+            $row['total_quantity'] = round($qty, 2);
+            $row['avg_unit_price'] = $qty > 0 ? (int) round($val / $qty) : 0;
+            $items[] = $row;
+        }
+
+        usort($items, fn (array $a, array $b): int => $b['total_value'] <=> $a['total_value']);
+
+        $unpaidMaterialDebt = (int) ConstructionDebt::query()
+            ->where('project_id', $project->id)
+            ->where('direction', 'payable')
+            ->where('category', 'supplier')
+            ->get()
+            ->sum(fn (ConstructionDebt $d): int => $d->remainingAmount());
+
+        return [
+            'items' => $items,
+            'total_spend' => $totalSpend,
+            'item_types_count' => count($items),
+            'categories_count' => count($categories),
+            'total_volume' => round($totalVolume, 2),
+            'unpaid_material_debt' => $unpaidMaterialDebt,
+        ];
+    }
+
+    /**
+     * Build 12-month cashflow timeline (inflow, outflow, net) for Company or a single Project.
+     *
+     * @return list<array{month_key: string, label: string, inflow: int, outflow: int, net: int, status: string}>
+     */
+    public function computeCashflow12Months(?int $projectId = null): array
+    {
+        $endMonth = Carbon::today()->startOfMonth();
+        $startMonth = $endMonth->copy()->subMonths(11);
+
+        $query = ConstructionTransaction::query()
+            ->whereIn('type', ['income', 'expense'])
+            ->whereDate('transaction_date', '>=', $startMonth->format('Y-m-d'));
+
+        if ($projectId !== null) {
+            $query->where('project_id', $projectId);
+        }
+
+        $transactions = $query->get();
+
+        /** @var array<string, array{inflow: int, outflow: int}> $buckets */
+        $buckets = [];
+        $cursor = $startMonth->copy();
+        for ($i = 0; $i < 12; $i++) {
+            $key = $cursor->format('Y-m');
+            $buckets[$key] = ['inflow' => 0, 'outflow' => 0];
+            $cursor->addMonth();
+        }
+
+        foreach ($transactions as $tx) {
+            $key = $tx->transaction_date->format('Y-m');
+            if (! isset($buckets[$key])) {
+                continue;
+            }
+            if ($tx->type === 'income') {
+                $buckets[$key]['inflow'] += (int) $tx->amount;
+            } elseif ($tx->type === 'expense') {
+                $buckets[$key]['outflow'] += (int) $tx->amount;
+            }
+        }
+
+        $result = [];
+        foreach ($buckets as $monthKey => $vals) {
+            $date = Carbon::createFromFormat('Y-m', $monthKey);
+            $net = $vals['inflow'] - $vals['outflow'];
+            $result[] = [
+                'month_key' => $monthKey,
+                'label' => $date ? $date->translatedFormat('M Y') : $monthKey,
+                'short_label' => $date ? $date->translatedFormat('M') : $monthKey,
+                'inflow' => $vals['inflow'],
+                'outflow' => $vals['outflow'],
+                'net' => $net,
+                'status' => $net >= 0 ? 'Surplus' : 'Defisit',
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Collect urgent attention alerts (overdue/due-soon payables and overdue client termins).
+     *
+     * @param  Collection<int, Project>  $accessibleProjects
+     * @return list<array{id: string, kind: string, severity: string, title: string, subtitle: string, amount: int, url: string}>
+     */
+    public function computeAttentionItems(Collection $accessibleProjects, bool $includeCompanyDebts = true): array
+    {
+        $projectIds = $accessibleProjects->pluck('id')->all();
+        $today = Carbon::today();
+        $soon = $today->copy()->addDays(7);
+        $alerts = [];
+
+        // 1. Overdue or due-soon payables
+        $debtsQuery = ConstructionDebt::query()
+            ->with('project:id,name,project_code')
+            ->where('direction', 'payable')
+            ->whereNotNull('due_date')
+            ->whereDate('due_date', '<=', $soon->format('Y-m-d'))
+            ->orderBy('due_date');
+
+        if ($includeCompanyDebts) {
+            $debtsQuery->where(function ($q) use ($projectIds): void {
+                $q->whereNull('project_id')->orWhereIn('project_id', $projectIds);
+            });
+        } else {
+            $debtsQuery->whereIn('project_id', $projectIds);
+        }
+
+        foreach ($debtsQuery->get() as $debt) {
+            $rem = $debt->remainingAmount();
+            if ($rem <= 0) {
+                continue;
+            }
+            $daysDiff = (int) $today->diffInDays($debt->due_date, false);
+            $isOverdue = $daysDiff < 0;
+            $alerts[] = [
+                'id' => "debt-{$debt->id}",
+                'kind' => 'debt',
+                'severity' => $isOverdue ? 'danger' : 'warning',
+                'title' => "Hutang {$debt->counterparty_name}",
+                'subtitle' => ($debt->project ? $debt->project->resolvedProjectCode().' · ' : 'Kantor · ')
+                    .($isOverdue ? 'Lewat '.abs($daysDiff).' hari' : ($daysDiff === 0 ? 'Jatuh tempo hari ini' : "Jatuh tempo {$daysDiff} hari lagi")),
+                'amount' => $rem,
+                'url' => $debt->project_id
+                    ? route('construction.projects.show', ['project' => $debt->project_id, 'tab' => 'debts'])
+                    : route('construction.debts.index'),
+            ];
+        }
+
+        // 2. Overdue client termins
+        $terms = ConstructionClientTerm::query()
+            ->with(['project:id,name,client_name,project_code', 'payments'])
+            ->whereIn('project_id', $projectIds)
+            ->whereNotNull('target_date')
+            ->whereDate('target_date', '<=', $soon->format('Y-m-d'))
+            ->orderBy('target_date')
+            ->get();
+
+        foreach ($terms as $term) {
+            $rem = $term->remainingAmount();
+            if ($rem <= 0) {
+                continue;
+            }
+            $daysDiff = (int) $today->diffInDays($term->target_date, false);
+            $isOverdue = $daysDiff < 0;
+            $alerts[] = [
+                'id' => "term-{$term->id}",
+                'kind' => 'termin',
+                'severity' => $isOverdue ? 'danger' : 'warning',
+                'title' => "{$term->name} — {$term->project->client_name}",
+                'subtitle' => $term->project->resolvedProjectCode().' · '
+                    .($isOverdue ? 'Target lewat '.abs($daysDiff).' hari' : ($daysDiff === 0 ? 'Target hari ini' : "Target {$daysDiff} hari lagi")),
+                'amount' => $rem,
+                'url' => route('construction.projects.show', ['project' => $term->project_id, 'tab' => 'payments']),
+            ];
+        }
+
+        return array_slice($alerts, 0, 8);
+    }
+}

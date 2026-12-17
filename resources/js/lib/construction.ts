@@ -1,0 +1,86 @@
+export const formatRp = (val: number | null | undefined): string =>
+    `Rp ${Math.round(Number(val ?? 0)).toLocaleString('id-ID')}`;
+
+export const formatCompactRp = (val: number | null | undefined): string => {
+    const n = Number(val ?? 0);
+    const abs = Math.abs(n);
+    const sign = n < 0 ? '-' : '';
+    if (abs >= 1_000_000_000) {
+        return `${sign}Rp ${(abs / 1_000_000_000).toFixed(2).replace(/\.00$/, '')} M`;
+    }
+    if (abs >= 1_000_000) {
+        return `${sign}Rp ${(abs / 1_000_000).toFixed(1).replace(/\.0$/, '')} Jt`;
+    }
+    if (abs >= 1_000) {
+        return `${sign}Rp ${Math.round(abs / 1_000)} Rb`;
+    }
+    return `${sign}Rp ${Math.round(abs).toLocaleString('id-ID')}`;
+};
+
+export const PROJECT_STATUS_META: Record<
+    string,
+    { label: string; badgeClass: string; dotClass: string }
+> = {
+    planning: {
+        label: 'Persiapan',
+        badgeClass: 'bg-slate-100 text-slate-700 ring-1 ring-slate-200',
+        dotClass: 'bg-slate-400',
+    },
+    ongoing: {
+        label: 'Aktif',
+        badgeClass: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
+        dotClass: 'bg-emerald-500',
+    },
+    review: {
+        label: 'Opname',
+        badgeClass: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200',
+        dotClass: 'bg-sky-500',
+    },
+    on_hold: {
+        label: 'Ditahan',
+        badgeClass: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
+        dotClass: 'bg-amber-500',
+    },
+    done: {
+        label: 'Selesai',
+        badgeClass: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200',
+        dotClass: 'bg-indigo-500',
+    },
+};
+
+export const PAYMENT_STATUS_META: Record<string, { label: string; badgeClass: string }> = {
+    unpaid: {
+        label: 'Belum Bayar',
+        badgeClass: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200',
+    },
+    partial: {
+        label: 'Sebagian',
+        badgeClass: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
+    },
+    paid: {
+        label: 'Lunas',
+        badgeClass: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
+    },
+};
+
+export const DEBT_CATEGORY_LABELS: Record<string, string> = {
+    supplier: 'Hutang Supplier',
+    subkon: 'Hutang Subkon',
+    sewa_alat: 'Sewa Alat',
+    pinjaman: 'Cicilan / Pinjaman',
+    lainnya: 'Lainnya',
+};
+
+export const EXPENSE_CATEGORY_META: Array<{
+    key: string;
+    label: string;
+    barClass: string;
+}> = [
+    { key: 'pembelian_material', label: 'Pembelian Material', barClass: 'bg-[#1E3A5F]' },
+    { key: 'gaji_upah', label: 'Gaji & Upah', barClass: 'bg-emerald-600' },
+    { key: 'subkon', label: 'Pekerjaan Subkon', barClass: 'bg-amber-500' },
+    { key: 'sewa_alat', label: 'Sewa Alat', barClass: 'bg-sky-600' },
+    { key: 'kasbon', label: 'Kasbon Pekerja', barClass: 'bg-purple-500' },
+    { key: 'operasional', label: 'Operasional', barClass: 'bg-slate-500' },
+    { key: 'lainnya', label: 'Lainnya', barClass: 'bg-slate-300' },
+];

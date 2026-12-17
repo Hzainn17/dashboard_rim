@@ -13,9 +13,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
-    'name', 'client_name', 'client_phone', 'location', 'maps_url', 'category',
-    'package_name', 'project_type', 'building_type', 'package_addons', 'building_area',
-    'estimated_budget', 'custom_scope_notes',
+    'project_code', 'name', 'client_name', 'client_phone', 'location', 'maps_url', 'category',
+    'package_name', 'project_type', 'construction_type', 'building_type', 'package_addons', 'building_area',
+    'estimated_budget', 'retention_percent', 'custom_scope_notes',
     'cover_image_url', 'drive_url', 'description', 'status',
     'progress_percent', 'start_date', 'due_date', 'owner_id',
 ])]
@@ -214,6 +214,7 @@ class Project extends Model
             'package_addons' => 'array',
             'building_area' => 'float',
             'estimated_budget' => 'integer',
+            'retention_percent' => 'float',
         ];
     }
 
@@ -324,5 +325,54 @@ class Project extends Model
     public function planningQuotes(): HasMany
     {
         return $this->hasMany(PlanningQuote::class)->orderByDesc('client_number');
+    }
+
+    public function resolvedProjectCode(): string
+    {
+        if (is_string($this->project_code) && trim($this->project_code) !== '') {
+            return trim($this->project_code);
+        }
+
+        return 'PRJ-'.str_pad((string) $this->id, 3, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * @return HasMany<ConstructionTransaction, $this>
+     */
+    public function constructionTransactions(): HasMany
+    {
+        return $this->hasMany(ConstructionTransaction::class, 'project_id')->orderByDesc('transaction_date')->orderByDesc('id');
+    }
+
+    /**
+     * @return HasMany<ConstructionClientTerm, $this>
+     */
+    public function constructionClientTerms(): HasMany
+    {
+        return $this->hasMany(ConstructionClientTerm::class, 'project_id')->orderBy('sort_order')->orderBy('id');
+    }
+
+    /**
+     * @return HasMany<ConstructionClientPayment, $this>
+     */
+    public function constructionClientPayments(): HasMany
+    {
+        return $this->hasMany(ConstructionClientPayment::class, 'project_id')->orderByDesc('payment_date')->orderByDesc('id');
+    }
+
+    /**
+     * @return HasMany<ConstructionPurchase, $this>
+     */
+    public function constructionPurchases(): HasMany
+    {
+        return $this->hasMany(ConstructionPurchase::class, 'project_id')->orderByDesc('purchase_date')->orderByDesc('id');
+    }
+
+    /**
+     * @return HasMany<ConstructionDebt, $this>
+     */
+    public function constructionDebts(): HasMany
+    {
+        return $this->hasMany(ConstructionDebt::class, 'project_id')->orderByDesc('transaction_date')->orderByDesc('id');
     }
 }
