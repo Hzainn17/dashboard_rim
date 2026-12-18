@@ -4,6 +4,7 @@ import {
     ClipboardCheck,
     FileText,
     Folder,
+    HardHat,
     LayoutGrid,
     MapPin,
     Receipt,
@@ -52,6 +53,7 @@ export const superAdminNavGroups: NavGroup[] = [
             { id: 'prospect-surveys', label: 'Survey Prospek', icon: FileText },
             { id: 'planning-documents', label: 'Penawaran & Invoice', icon: Receipt },
             { id: 'projects', label: 'Proyek Perencanaan', icon: Folder },
+            { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
             { id: 'evaluations', label: 'Evaluasi Klien', icon: Star },
         ],
     },
@@ -95,6 +97,7 @@ export const regularAdminNavGroups: NavGroup[] = [
             { id: 'prospect-surveys', label: 'Survey Prospek', icon: FileText },
             { id: 'planning-documents', label: 'Penawaran & Invoice', icon: Receipt },
             { id: 'projects', label: 'Proyek Perencanaan', icon: Folder },
+            { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
         ],
     },
     {
@@ -121,6 +124,7 @@ export const karyawanNavGroups: NavGroup[] = [
             { id: 'prospect-surveys', label: 'Survey Prospek', icon: FileText },
             { id: 'planning-documents', label: 'Penawaran & Invoice', icon: Receipt },
             { id: 'projects', label: 'Proyek Perencanaan', icon: Folder },
+            { id: 'field-projects', label: 'Proyek Lapangan', icon: HardHat },
         ],
     },
     {
