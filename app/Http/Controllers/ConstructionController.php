@@ -88,6 +88,7 @@ class ConstructionController extends Controller
         $totalClientReceivable = 0;
         $totalExpenses = 0;
         $totalUnpaidPayables = 0;
+        $receivablesByProjectId = [];
 
         $serializedProjects = $fieldProjects->map(function (Project $p) use (
             $canViewFinancials,
@@ -96,7 +97,8 @@ class ConstructionController extends Controller
             &$totalClientPaid,
             &$totalClientReceivable,
             &$totalExpenses,
-            &$totalUnpaidPayables
+            &$totalUnpaidPayables,
+            &$receivablesByProjectId
         ): array {
             $metrics = $canViewFinancials ? $this->finance->computeProjectMetrics($p, $projectVirtualBalances) : null;
 
@@ -104,6 +106,7 @@ class ConstructionController extends Controller
                 $totalContractValue += $metrics['contract_value'];
                 $totalClientPaid += $metrics['client_paid'];
                 $totalClientReceivable += $metrics['client_receivable'];
+                $receivablesByProjectId[$p->id] = (int) $metrics['client_receivable'];
                 $totalExpenses += $metrics['total_expenses'];
                 $totalUnpaidPayables += $metrics['unpaid_payables'];
             }
@@ -180,6 +183,19 @@ class ConstructionController extends Controller
 
         $cashflow12m = $canViewFinancials ? $this->finance->computeCashflow12Months(null) : [];
         $attentionItems = $canViewFinancials ? $this->finance->computeAttentionItems($fieldProjects, true) : [];
+        $totalCash = $canViewFinancials ? ($accountBalances['total_cash'] ?? 0) : 0;
+        $totalReceivable = $canViewFinancials ? ($totalClientReceivable + $otherReceivables) : 0;
+        $runningProfit = $canViewFinancials ? ($totalClientPaid - $totalExpenses) : 0;
+        $kpiSparklines = $canViewFinancials
+            ? $this->finance->computeDashboardSparklines(
+                $fieldProjects,
+                $cashflow12m,
+                $totalCash,
+                $totalReceivable,
+                $runningProfit,
+                $receivablesByProjectId,
+            )
+            : ['portfolio' => [], 'cash' => [], 'receivable' => [], 'profit' => []];
 
         return Inertia::render('Construction/Index', [
             'canViewFinancials' => $canViewFinancials,
@@ -191,12 +207,13 @@ class ConstructionController extends Controller
                 'avg_progress_rate' => $avgProgressRate,
                 'total_projects' => $fieldProjects->count(),
                 'total_contract_value' => $canViewFinancials ? $totalContractValue : 0,
-                'total_cash' => $canViewFinancials ? ($accountBalances['total_cash'] ?? 0) : 0,
-                'total_receivable' => $canViewFinancials ? ($totalClientReceivable + $otherReceivables) : 0,
-                'running_profit' => $canViewFinancials ? ($totalClientPaid - $totalExpenses) : 0,
+                'total_cash' => $totalCash,
+                'total_receivable' => $totalReceivable,
+                'running_profit' => $runningProfit,
                 'total_unpaid_payables' => $canViewFinancials ? $totalUnpaidPayables : 0,
                 'today_site_visits' => $todaySiteVisits,
             ],
+            'kpiSparklines' => $kpiSparklines,
             'projects' => $serializedProjects,
             'cashflow12m' => $cashflow12m,
             'attentionItems' => $attentionItems,

@@ -353,7 +353,7 @@ export function ConstructionShell({
     };
 
     return (
-        <div className="flex min-h-screen w-full bg-[#F1F3F6] text-[#0F172A]">
+        <div className="flex min-h-screen w-full bg-[#F4F7FB] text-[#0F172A]">
             {/* Desktop Midnight Blueprint Navy Sidebar */}
             <aside
                 className={cn(
@@ -379,7 +379,7 @@ export function ConstructionShell({
 
             {/* Main Content Area */}
             <div className="flex min-w-0 flex-1 flex-col">
-                <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-slate-200/80 bg-[#F1F3F6]/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+                <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-slate-200/75 bg-[#F4F7FB]/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
                     <div className="flex min-w-0 flex-1 items-center gap-2.5">
                         <button
                             type="button"

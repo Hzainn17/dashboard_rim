@@ -831,14 +831,22 @@ class ConstructionFinanceService
             }
         }
 
+        $idMonths = [
+            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
+            5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
+            9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        ];
+
         $result = [];
         foreach ($buckets as $monthKey => $vals) {
             $date = Carbon::createFromFormat('Y-m', $monthKey);
+            $shortMonth = $date ? ($idMonths[(int) $date->month] ?? $date->format('M')) : $monthKey;
+            $label = $date ? "{$shortMonth} {$date->year}" : $monthKey;
             $net = $vals['inflow'] - $vals['outflow'];
             $result[] = [
                 'month_key' => $monthKey,
-                'label' => $date ? $date->translatedFormat('M Y') : $monthKey,
-                'short_label' => $date ? $date->translatedFormat('M') : $monthKey,
+                'label' => $label,
+                'short_label' => $shortMonth,
                 'inflow' => $vals['inflow'],
                 'outflow' => $vals['outflow'],
                 'net' => $net,
@@ -847,6 +855,113 @@ class ConstructionFinanceService
         }
 
         return $result;
+    }
+
+    /**
+     * Build 6-month mini sparkline series for the 4 executive KPI cards on the Construction Dashboard.
+     *
+     * @param  Collection<int, Project>  $fieldProjects
+     * @param  list<array{month_key: string, label: string, short_label: string, inflow: int, outflow: int, net: int, status: string}>  $cashflow12m
+     * @param  array<int, int>  $receivablesByProjectId
+     * @return array{
+     *     portfolio: list<array{month_key: string, label: string, short_label: string, value: int}>,
+     *     cash: list<array{month_key: string, label: string, short_label: string, value: int}>,
+     *     receivable: list<array{month_key: string, label: string, short_label: string, value: int}>,
+     *     profit: list<array{month_key: string, label: string, short_label: string, value: int}>
+     * }
+     */
+    public function computeDashboardSparklines(
+        Collection $fieldProjects,
+        array $cashflow12m,
+        int $currentTotalCash,
+        int $currentTotalReceivable,
+        int $runningProfit,
+        array $receivablesByProjectId = [],
+    ): array {
+        $last6 = array_slice($cashflow12m, -6);
+        if (empty($last6)) {
+            return ['portfolio' => [], 'cash' => [], 'receivable' => [], 'profit' => []];
+        }
+
+        $portfolioBuckets = [];
+        $receivableBuckets = [];
+        foreach ($last6 as $pt) {
+            $portfolioBuckets[$pt['month_key']] = 0;
+            $receivableBuckets[$pt['month_key']] = 0;
+        }
+
+        $totalPortfolioVal = 0;
+        foreach ($fieldProjects as $proj) {
+            $budget = (int) ($proj->estimated_budget ?? 0);
+            $totalPortfolioVal += $budget;
+            $refDate = $proj->start_date ?? $proj->created_at;
+            $mKey = $refDate ? Carbon::parse($refDate)->format('Y-m') : null;
+            if ($mKey && array_key_exists($mKey, $portfolioBuckets)) {
+                $portfolioBuckets[$mKey] += $budget;
+                $receivableBuckets[$mKey] += (int) ($receivablesByProjectId[$proj->id] ?? 0);
+            }
+        }
+
+        $latestKey = $last6[count($last6) - 1]['month_key'];
+        if (array_sum($portfolioBuckets) === 0 && $totalPortfolioVal > 0) {
+            $portfolioBuckets[$latestKey] = $totalPortfolioVal;
+        }
+        if (array_sum($receivableBuckets) === 0 && $currentTotalReceivable > 0) {
+            $receivableBuckets[$latestKey] = $currentTotalReceivable;
+        } elseif ($currentTotalReceivable > array_sum($receivableBuckets)) {
+            $receivableBuckets[$latestKey] += ($currentTotalReceivable - array_sum($receivableBuckets));
+        }
+
+        // Monthly activity series for Cash (net monthly cashflow) and Running Profit (monthly project net)
+        // Hovering a month bar rolls the KPI card smoothly to that month's delta; unhovering returns to the full total.
+        $projectCashflow6m = [];
+        foreach ($last6 as $pt) {
+            $projectCashflow6m[$pt['month_key']] = 0;
+        }
+        $projectIds = $fieldProjects->pluck('id')->all();
+        if (! empty($projectIds)) {
+            $startMonthStr = $last6[0]['month_key'].'-01';
+            $projectTxs = ConstructionTransaction::query()
+                ->whereIn('project_id', $projectIds)
+                ->whereIn('type', ['income', 'expense'])
+                ->whereDate('transaction_date', '>=', $startMonthStr)
+                ->get(['transaction_date', 'type', 'amount']);
+
+            foreach ($projectTxs as $tx) {
+                $mKey = $tx->transaction_date->format('Y-m');
+                if (! array_key_exists($mKey, $projectCashflow6m)) {
+                    continue;
+                }
+                $projectCashflow6m[$mKey] += $tx->type === 'income'
+                    ? (int) $tx->amount
+                    : -(int) $tx->amount;
+            }
+        }
+
+        $portfolio = [];
+        $cash = [];
+        $receivable = [];
+        $profit = [];
+
+        foreach ($last6 as $pt) {
+            $mKey = $pt['month_key'];
+            $meta = [
+                'month_key' => $mKey,
+                'label' => $pt['label'],
+                'short_label' => $pt['short_label'],
+            ];
+            $portfolio[] = [...$meta, 'value' => (int) ($portfolioBuckets[$mKey] ?? 0)];
+            $cash[] = [...$meta, 'value' => (int) $pt['net']];
+            $receivable[] = [...$meta, 'value' => (int) ($receivableBuckets[$mKey] ?? 0)];
+            $profit[] = [...$meta, 'value' => (int) ($projectCashflow6m[$mKey] ?? $pt['net'])];
+        }
+
+        return [
+            'portfolio' => $portfolio,
+            'cash' => $cash,
+            'receivable' => $receivable,
+            'profit' => $profit,
+        ];
     }
 
     /**

@@ -45,6 +45,11 @@ class ConstructionWorkspaceTest extends TestCase
                 ->where('stats.avg_progress_rate', 65)
                 ->has('projects', 1)
                 ->where('projects.0.name', 'Renovasi Villa Lembang')
+                ->has('kpiSparklines.portfolio', 6)
+                ->has('kpiSparklines.cash', 6)
+                ->has('kpiSparklines.receivable', 6)
+                ->has('kpiSparklines.profit', 6)
+                ->has('cashflow12m', 12)
             );
     }
 
