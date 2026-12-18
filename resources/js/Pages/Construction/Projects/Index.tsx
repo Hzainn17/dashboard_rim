@@ -2,8 +2,9 @@ import * as React from 'react';
 import { useMemo, useState } from 'react';
 import { Head, Link, useForm } from '@inertiajs/react';
 import {
-    ArrowUpRight,
+    Building2,
     Calendar,
+    ChevronRight,
     FolderPlus,
     MapPin,
     Plus,
@@ -16,6 +17,29 @@ import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { formatCompactRp, formatRp, PROJECT_STATUS_META } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
+
+const CARD_TOP_ACCENT: Record<string, string> = {
+    ongoing: 'from-[#EBFBF3]/85 via-[#F2F8FF]/70 to-white border-b-emerald-100/70',
+    planning: 'from-slate-100/80 via-slate-50/60 to-white border-b-slate-100',
+    review: 'from-sky-50/90 via-indigo-50/40 to-white border-b-sky-100',
+    on_hold: 'from-[#FFF8EB]/90 via-amber-50/40 to-white border-b-amber-100',
+    done: 'from-indigo-50/75 via-emerald-50/40 to-white border-b-indigo-100',
+};
+
+function formatNumberOnly(val: number | null | undefined): string {
+    return Math.round(Number(val ?? 0)).toLocaleString('id-ID');
+}
+
+function formatShortDate(iso: string | null): string {
+    if (!iso) return 'Belum ditentukan';
+    const parts = iso.split('-');
+    if (parts.length !== 3) return iso;
+    const year = parts[0];
+    const month = Number(parts[1]);
+    const day = Number(parts[2]);
+    if (!year || !month || !day) return iso;
+    return `${day}/${month}/${year}`;
+}
 
 interface ProjectItem {
     id: number;
@@ -92,6 +116,17 @@ export default function ConstructionProjectsIndex({
         description: '',
         terms: [] as TermDraft[],
     });
+
+    const statusCounts = useMemo(
+        () => ({
+            all: projects.length,
+            ongoing: projects.filter((p) => p.status === 'ongoing').length,
+            planning: projects.filter((p) => p.status === 'planning').length,
+            on_hold: projects.filter((p) => p.status === 'on_hold').length,
+            done: projects.filter((p) => p.status === 'done').length,
+        }),
+        [projects],
+    );
 
     const filteredProjects = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
@@ -205,35 +240,48 @@ export default function ConstructionProjectsIndex({
             <Head title="Proyek Konstruksi — RIM Konstruksi" />
 
             <div className="space-y-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div>
-                        <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                            Daftar Proyek Konstruksi
+                        <h1 className="text-[22px] font-bold tracking-tight text-slate-900 sm:text-2xl">
+                            Proyek Konstruksi
                         </h1>
-                        <p className="text-xs text-slate-500">
-                            {filteredProjects.length} proyek ditampilkan · pilih kartu proyek untuk masuk ke Hub Operasional.
+                        <p className="mt-0.5 text-[13px] text-slate-500">
+                            <span className="font-num font-semibold text-slate-700">
+                                {filteredProjects.length}
+                            </span>{' '}
+                            proyek ditampilkan · pilih kartu proyek untuk membuka Hub Operasional
                         </p>
                     </div>
-                    <div className="inline-flex rounded-full border border-slate-200 bg-white p-1 text-xs shadow-xs">
-                        {[
-                            { key: 'all', label: 'Semua' },
-                            { key: 'ongoing', label: 'Aktif' },
-                            { key: 'planning', label: 'Persiapan' },
-                            { key: 'on_hold', label: 'Ditahan' },
-                            { key: 'done', label: 'Selesai' },
-                        ].map((tab) => (
+                    <div className="inline-flex flex-wrap rounded-full bg-slate-100/90 p-1 text-[11.5px]">
+                        {(
+                            [
+                                { key: 'all', label: 'Semua', count: statusCounts.all },
+                                { key: 'ongoing', label: 'Aktif', count: statusCounts.ongoing },
+                                { key: 'planning', label: 'Persiapan', count: statusCounts.planning },
+                                { key: 'on_hold', label: 'Ditahan', count: statusCounts.on_hold },
+                                { key: 'done', label: 'Selesai', count: statusCounts.done },
+                            ] as const
+                        ).map((tab) => (
                             <button
                                 key={tab.key}
                                 type="button"
                                 onClick={() => setStatusFilter(tab.key)}
                                 className={cn(
-                                    'rounded-full px-3.5 py-1 font-semibold transition',
+                                    'inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold transition',
                                     statusFilter === tab.key
-                                        ? 'bg-[#12203B] text-white'
-                                        : 'text-slate-600 hover:text-slate-900',
+                                        ? 'bg-white text-slate-900 shadow-xs'
+                                        : 'text-slate-500 hover:text-slate-800',
                                 )}
                             >
-                                {tab.label}
+                                <span>{tab.label}</span>
+                                <span
+                                    className={cn(
+                                        'font-num text-[10px]',
+                                        statusFilter === tab.key ? 'text-slate-500' : 'text-slate-400',
+                                    )}
+                                >
+                                    {tab.count}
+                                </span>
                             </button>
                         ))}
                     </div>
@@ -260,25 +308,36 @@ export default function ConstructionProjectsIndex({
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                         {filteredProjects.map((p) => {
                             const st = PROJECT_STATUS_META[p.status] ?? PROJECT_STATUS_META.ongoing;
+                            const topAccent = CARD_TOP_ACCENT[p.status] ?? CARD_TOP_ACCENT.ongoing;
+                            const billingPct = Math.min(100, Math.max(0, p.billing_percent ?? 0));
+                            const estMarginVal = p.est_margin ?? 0;
+                            const estMarginPct = p.est_margin_percent ?? 0;
+
                             return (
                                 <Link
                                     key={p.id}
                                     href={route('construction.projects.show', p.id)}
-                                    className="group flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-[#1B3158]/40 hover:shadow-md"
+                                    className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_2px_12px_-4px_rgba(15,23,42,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-[0_14px_30px_-14px_rgba(15,23,42,0.14)]"
                                 >
-                                    <div>
+                                    {/* Top Pastel Tint Header + Meta Chips + Title */}
+                                    <div
+                                        className={cn(
+                                            'border-b bg-gradient-to-b px-5 pt-4 pb-3.5',
+                                            topAccent,
+                                        )}
+                                    >
                                         <div className="flex items-center justify-between gap-2">
-                                            <div className="flex items-center gap-1.5">
-                                                <span className="rounded-md bg-[#12203B] px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                                            <div className="flex min-w-0 items-center gap-1.5">
+                                                <span className="shrink-0 rounded-lg bg-[#12203B] px-2 py-0.5 font-mono text-[10.5px] font-semibold tracking-wide text-amber-300">
                                                     {p.project_code}
                                                 </span>
-                                                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                                <span className="truncate rounded-lg border border-slate-200/80 bg-white/85 px-2 py-0.5 text-[10.5px] font-medium text-slate-600">
                                                     {p.construction_type}
                                                 </span>
                                             </div>
                                             <span
                                                 className={cn(
-                                                    'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold',
+                                                    'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
                                                     st.badgeClass,
                                                 )}
                                             >
@@ -287,77 +346,147 @@ export default function ConstructionProjectsIndex({
                                             </span>
                                         </div>
 
-                                        <h3 className="mt-3 text-base font-bold text-slate-900 group-hover:text-[#1B3158]">
+                                        <h3 className="mt-3 line-clamp-2 text-[16px] leading-snug font-semibold tracking-[-0.015em] text-slate-900 transition-colors group-hover:text-[#1B3158]">
                                             {p.name}
                                         </h3>
-                                        <p className="mt-0.5 text-xs font-medium text-slate-500">
-                                            Klien: {p.client_name}
-                                        </p>
 
-                                        <div className="mt-3 space-y-1 text-[11px] text-slate-500">
+                                        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-slate-500">
+                                            <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                                                <Building2 className="h-3.5 w-3.5 text-slate-400" />
+                                                {p.client_name}
+                                            </span>
                                             {p.location && (
-                                                <p className="flex items-center gap-1.5 truncate">
-                                                    <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                                                    <span className="truncate">{p.location}</span>
-                                                </p>
+                                                <>
+                                                    <span className="text-slate-300">•</span>
+                                                    <span className="inline-flex min-w-0 items-center gap-1 truncate text-slate-500">
+                                                        <MapPin className="h-3 w-3 shrink-0 text-slate-400" />
+                                                        <span className="truncate">{p.location}</span>
+                                                    </span>
+                                                </>
                                             )}
-                                            <p className="flex items-center gap-1.5">
-                                                <UserIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                                                PJ: {p.owner_name}
-                                            </p>
-                                            <p className="flex items-center gap-1.5">
-                                                <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                                                Target: {p.due_date || 'Belum ditentukan'}
-                                            </p>
                                         </div>
                                     </div>
 
-                                    <div className="mt-4 border-t border-slate-100 pt-3.5">
+                                    {/* Body: Executive Financial Readout & Progress */}
+                                    <div className="flex flex-1 flex-col justify-between px-5 pt-4 pb-4">
                                         {canViewFinancials ? (
-                                            <div className="space-y-2">
-                                                <div className="flex items-center justify-between text-[11px]">
-                                                    <span className="text-slate-500">
-                                                        Penagihan {p.billing_percent ?? 0}%
-                                                    </span>
-                                                    <span
-                                                        className={cn(
-                                                            'font-semibold',
-                                                            (p.est_margin ?? 0) < 0
-                                                                ? 'text-rose-600'
-                                                                : 'text-emerald-700',
-                                                        )}
-                                                    >
-                                                        Est. Margin {p.est_margin_percent ?? 0}%
-                                                    </span>
-                                                </div>
-                                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                                                    <div
-                                                        className="h-full rounded-full bg-[#1B3158]"
-                                                        style={{ width: `${Math.min(100, p.billing_percent ?? 0)}%` }}
-                                                    />
-                                                </div>
-                                                <div className="flex items-end justify-between pt-1">
-                                                    <div>
-                                                        <p className="text-[10px] font-semibold text-slate-400 uppercase">
+                                            <div className="space-y-3.5">
+                                                {/* Contract Value Hero + Terpakai & Est. Margin */}
+                                                <div className="rounded-xl border border-slate-100 bg-slate-50/75 p-3.5">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="text-[10px] font-semibold tracking-[0.08em] text-slate-400 uppercase">
                                                             Nilai Kontrak
-                                                        </p>
-                                                        <p className="font-num text-sm font-bold text-slate-900">
-                                                            {formatRp(p.estimated_budget)}
-                                                        </p>
+                                                        </span>
+                                                        {p.health && (
+                                                            <span
+                                                                className={cn(
+                                                                    'rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                                                                    estMarginVal < 0
+                                                                        ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200/70'
+                                                                        : estMarginPct < 15
+                                                                          ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/70'
+                                                                          : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70',
+                                                                )}
+                                                            >
+                                                                {p.health}
+                                                            </span>
+                                                        )}
                                                     </div>
-                                                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#C97A1A]">
-                                                        Buka Hub <ArrowUpRight className="h-3.5 w-3.5" />
-                                                    </span>
+
+                                                    <div className="mt-1 flex items-baseline gap-1.5">
+                                                        <span className="text-xs font-normal text-slate-400">
+                                                            Rp
+                                                        </span>
+                                                        <span className="font-num text-[22px] leading-none font-light tracking-[-0.025em] text-slate-900">
+                                                            {formatNumberOnly(p.estimated_budget)}
+                                                        </span>
+                                                    </div>
+
+                                                    <div className="mt-3 grid grid-cols-2 gap-3 border-t border-slate-200/70 pt-2.5">
+                                                        <div>
+                                                            <p className="text-[10px] font-medium text-slate-400">
+                                                                Terpakai
+                                                            </p>
+                                                            <p className="font-num mt-0.5 text-[12.5px] font-semibold text-slate-800">
+                                                                {formatRp(p.total_expenses)}
+                                                            </p>
+                                                        </div>
+                                                        <div className="text-right">
+                                                            <p className="text-[10px] font-medium text-slate-400">
+                                                                Est. Margin ({estMarginPct}%)
+                                                            </p>
+                                                            <p
+                                                                className={cn(
+                                                                    'font-num mt-0.5 text-[12.5px] font-semibold',
+                                                                    estMarginVal < 0
+                                                                        ? 'text-rose-600'
+                                                                        : estMarginPct < 15
+                                                                          ? 'text-amber-700'
+                                                                          : 'text-emerald-700',
+                                                                )}
+                                                            >
+                                                                {formatRp(estMarginVal)}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                {/* Billing & Physical Progress */}
+                                                <div className="space-y-1.5">
+                                                    <div className="flex items-center justify-between text-[11px]">
+                                                        <span className="text-slate-500">
+                                                            Termin Masuk{' '}
+                                                            <strong className="font-num font-semibold text-slate-800">
+                                                                {billingPct}%
+                                                            </strong>
+                                                        </span>
+                                                        <span className="text-slate-500">
+                                                            Progres{' '}
+                                                            <strong className="font-num font-semibold text-emerald-700">
+                                                                {p.progress_percent}%
+                                                            </strong>
+                                                        </span>
+                                                    </div>
+                                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                                                        <div
+                                                            className="h-full rounded-full bg-gradient-to-r from-[#1B3158] to-emerald-500 transition-all duration-300"
+                                                            style={{ width: `${billingPct}%` }}
+                                                        />
+                                                    </div>
                                                 </div>
                                             </div>
                                         ) : (
-                                            <div className="flex items-center justify-between text-xs font-semibold text-[#1B3158]">
-                                                <span>Progres Fisik {p.progress_percent}%</span>
-                                                <span className="inline-flex items-center gap-1">
-                                                    Buka Hub <ArrowUpRight className="h-3.5 w-3.5" />
-                                                </span>
+                                            <div className="rounded-xl border border-slate-100 bg-slate-50/75 p-3.5">
+                                                <div className="flex items-center justify-between text-xs font-semibold text-[#1B3158]">
+                                                    <span>Progres Fisik</span>
+                                                    <span className="font-num">{p.progress_percent}%</span>
+                                                </div>
+                                                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/70">
+                                                    <div
+                                                        className="h-full rounded-full bg-emerald-500"
+                                                        style={{ width: `${Math.min(100, p.progress_percent)}%` }}
+                                                    />
+                                                </div>
                                             </div>
                                         )}
+
+                                        {/* Footer Metadata + Hub CTA */}
+                                        <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 text-[11px]">
+                                            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-slate-500">
+                                                <span className="inline-flex items-center gap-1 truncate">
+                                                    <UserIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                                    <span className="truncate">{p.owner_name}</span>
+                                                </span>
+                                                <span className="font-num inline-flex items-center gap-1 shrink-0">
+                                                    <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                                                    {formatShortDate(p.due_date)}
+                                                </span>
+                                            </div>
+                                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-[#12203B] transition-colors group-hover:bg-[#12203B] group-hover:text-white">
+                                                <span>Buka Hub</span>
+                                                <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                                            </span>
+                                        </div>
                                     </div>
                                 </Link>
                             );

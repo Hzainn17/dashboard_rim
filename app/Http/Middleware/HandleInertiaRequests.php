@@ -10,6 +10,7 @@ use App\Models\OfficeSetting;
 use App\Models\Overtime;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\ConstructionFinanceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
@@ -223,6 +224,9 @@ class HandleInertiaRequests extends Middleware
                 ] : null,
             ],
             'notifications' => $user ? $this->buildNotifications($user) : [],
+            'constructionNotifications' => fn (): ?array => ($user && $user->isAdmin() && $request->is('konstruksi*'))
+                ? $this->buildConstructionNotifications($user)
+                : null,
             'sidebarBadges' => fn (): array => $user ? $this->buildSidebarBadges($user) : [
                 'approvals' => 0,
                 'daily_reviews' => 0,
@@ -322,6 +326,77 @@ class HandleInertiaRequests extends Middleware
             })
             ->values()
             ->all();
+    }
+
+    /**
+     * Build notifications strictly scoped to RIM Konstruksi (overdue/due-soon alerts + construction logs).
+     *
+     * @return array{
+     *     alerts: list<array{id: string, kind: string, severity: string, title: string, subtitle: string, amount: int, url: string}>,
+     *     activities: list<array{id: int, title: string, time: string, unread: bool, url: string}>
+     * }
+     */
+    private function buildConstructionNotifications(User $user): array
+    {
+        $fieldProjects = Schema::hasTable('projects')
+            ? Project::query()
+                ->whereIn('project_type', Project::FIELD_TYPES)
+                ->get(['id', 'name', 'client_name', 'project_code'])
+            : collect();
+
+        $alerts = Schema::hasTable('construction_debts') && Schema::hasTable('construction_client_terms')
+            ? app(ConstructionFinanceService::class)->computeAttentionItems($fieldProjects, true)
+            : [];
+
+        $readAt = $user->notifications_read_at;
+
+        $activities = ActivityLog::query()
+            ->where(function ($q): void {
+                $q->where('action', 'like', 'construction%')
+                    ->orWhere('action', 'like', 'field%');
+            })
+            ->latest('id')
+            ->limit(8)
+            ->get()
+            ->map(function (ActivityLog $log) use ($readAt): array {
+                $action = (string) ($log->action ?? '');
+                $refId = $log->reference_id;
+
+                $url = match ($action) {
+                    'construction_project_created' => $refId
+                        ? route('construction.projects.show', $refId)
+                        : route('construction.projects.index'),
+                    'construction_purchase_created' => $refId
+                        ? route('construction.projects.show', ['project' => $refId, 'tab' => 'purchases'])
+                        : route('construction.purchases.index'),
+                    'construction_purchase_deleted' => route('construction.purchases.index'),
+                    'construction_transaction_created' => route('construction.finance.index'),
+                    'construction_debt_payment' => route('construction.debts.index'),
+                    'construction_client_payment' => $refId
+                        ? route('construction.projects.show', ['project' => $refId, 'tab' => 'payments'])
+                        : route('construction.projects.index'),
+                    default => route('construction.index'),
+                };
+
+                $isUnread = $readAt
+                    ? ($log->created_at?->gt($readAt) ?? false)
+                    : true;
+
+                return [
+                    'id' => $log->id,
+                    'title' => $log->description,
+                    'time' => $log->created_at?->diffForHumans() ?? 'Baru saja',
+                    'unread' => $isUnread,
+                    'url' => $url,
+                ];
+            })
+            ->values()
+            ->all();
+
+        return [
+            'alerts' => $alerts,
+            'activities' => $activities,
+        ];
     }
 
     /**

@@ -1072,7 +1072,7 @@ export default function ConstructionIndex({
     const firstName = (auth?.user?.name || 'Admin').split(' ')[0];
 
     const [searchQuery, setSearchQuery] = useState('');
-    const [statusFilter, setStatusFilter] = useState<string>('all');
+    const [statusFilter, setStatusFilter] = useState<'ongoing' | 'on_hold' | 'done'>('ongoing');
     const [attentionFilter, setAttentionFilter] = useState<'all' | 'debt' | 'termin'>('all');
     const [sortKey, setSortKey] = useState<SortKey>('estimated_budget');
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -1086,10 +1086,19 @@ export default function ConstructionIndex({
         }
     };
 
+    const statusCounts = useMemo(
+        () => ({
+            ongoing: projects.filter((p) => p.status === 'ongoing').length,
+            on_hold: projects.filter((p) => p.status === 'on_hold').length,
+            done: projects.filter((p) => p.status === 'done').length,
+        }),
+        [projects],
+    );
+
     const filteredAndSortedProjects = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
         const filtered = projects.filter((p) => {
-            if (statusFilter !== 'all' && p.status !== statusFilter) return false;
+            if (p.status !== statusFilter) return false;
             if (!q) return true;
             return (
                 p.name.toLowerCase().includes(q) ||
@@ -1401,24 +1410,35 @@ export default function ConstructionIndex({
                         </div>
                         <div className="flex flex-wrap items-center gap-3">
                             <div className="inline-flex rounded-full bg-slate-100/90 p-0.5 text-[11px]">
-                                {[
-                                    { key: 'all', label: 'Semua' },
-                                    { key: 'ongoing', label: 'Aktif' },
-                                    { key: 'on_hold', label: 'Ditahan' },
-                                    { key: 'done', label: 'Selesai' },
-                                ].map((f) => (
+                                {(
+                                    [
+                                        { key: 'ongoing', label: 'Aktif', count: statusCounts.ongoing },
+                                        { key: 'on_hold', label: 'Ditahan', count: statusCounts.on_hold },
+                                        { key: 'done', label: 'Selesai', count: statusCounts.done },
+                                    ] as const
+                                ).map((f) => (
                                     <button
                                         key={f.key}
                                         type="button"
                                         onClick={() => setStatusFilter(f.key)}
                                         className={cn(
-                                            'rounded-full px-3 py-1 font-semibold transition',
+                                            'inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold transition',
                                             statusFilter === f.key
                                                 ? 'bg-white text-slate-900 shadow-xs'
                                                 : 'text-slate-500 hover:text-slate-800',
                                         )}
                                     >
-                                        {f.label}
+                                        <span>{f.label}</span>
+                                        <span
+                                            className={cn(
+                                                'font-num text-[10px]',
+                                                statusFilter === f.key
+                                                    ? 'text-slate-500'
+                                                    : 'text-slate-400',
+                                            )}
+                                        >
+                                            {f.count}
+                                        </span>
                                     </button>
                                 ))}
                             </div>
@@ -1508,14 +1528,35 @@ export default function ConstructionIndex({
                                             colSpan={canViewFinancials ? 6 : 3}
                                             className="px-4 py-10 text-center text-slate-400"
                                         >
-                                            Belum ada proyek konstruksi yang cocok. Klik{' '}
-                                            <Link
-                                                href={route('construction.projects.index')}
-                                                className="font-semibold text-[#1B3158] underline"
-                                            >
-                                                Proyek Baru
-                                            </Link>{' '}
-                                            untuk mulai mencatat proyek lapangan.
+                                            {searchQuery.trim() ? (
+                                                <>
+                                                    Tidak ada proyek berstatus{' '}
+                                                    <strong className="font-semibold text-slate-600">
+                                                        {statusFilter === 'ongoing'
+                                                            ? 'Aktif'
+                                                            : statusFilter === 'on_hold'
+                                                              ? 'Ditahan'
+                                                              : 'Selesai'}
+                                                    </strong>{' '}
+                                                    yang cocok dengan &ldquo;{searchQuery.trim()}&rdquo;.
+                                                </>
+                                            ) : statusFilter === 'ongoing' ? (
+                                                <>
+                                                    Belum ada proyek berstatus Aktif. Klik{' '}
+                                                    <Link
+                                                        href={route('construction.projects.index')}
+                                                        className="font-semibold text-[#1B3158] underline"
+                                                    >
+                                                        Proyek Baru
+                                                    </Link>{' '}
+                                                    untuk mulai mencatat proyek lapangan.
+                                                </>
+                                            ) : (
+                                                <>
+                                                    Belum ada proyek berstatus{' '}
+                                                    {statusFilter === 'on_hold' ? 'Ditahan' : 'Selesai'}.
+                                                </>
+                                            )}
                                         </td>
                                     </tr>
                                 ) : (

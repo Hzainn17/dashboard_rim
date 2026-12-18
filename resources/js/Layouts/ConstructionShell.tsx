@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     AlertCircle,
@@ -8,6 +8,7 @@ import {
     CheckCircle2,
     ChevronsLeft,
     ChevronsRight,
+    ChevronRight,
     Database,
     Folder,
     Landmark,
@@ -20,6 +21,16 @@ import {
     X,
 } from 'lucide-react';
 import { MemberAvatar } from '@/Components/dashboard/member-avatar';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuGroup,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/Components/ui/dropdown-menu';
+import { formatCompactRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 
@@ -54,15 +65,57 @@ export function ConstructionShell({
     headerActions,
     children,
 }: ConstructionShellProps) {
-    const { auth, studio, notifications = [], flash } = usePage<
+    const { auth, studio, constructionNotifications, flash } = usePage<
         PageProps & { flash?: { success?: string; error?: string } }
     >().props;
     const [collapsed, setCollapsed] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
+    const serverAlerts = constructionNotifications?.alerts ?? [];
+    const serverActivities = constructionNotifications?.activities ?? [];
+    const [activityItems, setActivityItems] = useState(serverActivities);
+
+    useEffect(() => {
+        setActivityItems(serverActivities);
+    }, [serverActivities]);
 
     const isAdmin = auth?.user?.role === 'super_admin' || auth?.user?.role === 'admin';
     const logoUrl = studio?.logo_url || '/rim-projects-logo.png';
-    const unreadCount = notifications.filter((n) => n.unread).length;
+    const unreadActivitiesCount = activityItems.filter((a) => a.unread).length;
+    const totalBadgeCount = serverAlerts.length + unreadActivitiesCount;
+
+    const handleMarkAllConstructionRead = () => {
+        setActivityItems((prev) => prev.map((a) => ({ ...a, unread: false })));
+        router.post(
+            route('notifications.mark-read'),
+            {},
+            { preserveScroll: true, preserveState: true },
+        );
+    };
+
+    const handleActivityClick = (item: (typeof activityItems)[number]) => {
+        if (item.unread) {
+            setActivityItems((prev) =>
+                prev.map((x) => (x.id === item.id ? { ...x, unread: false } : x)),
+            );
+            router.post(
+                route('notifications.mark-read'),
+                {},
+                {
+                    preserveScroll: true,
+                    preserveState: true,
+                    onFinish: () => {
+                        if (item.url) {
+                            router.visit(item.url);
+                        }
+                    },
+                },
+            );
+            return;
+        }
+        if (item.url) {
+            router.visit(item.url);
+        }
+    };
     const userName = auth?.user?.name || 'Tim Lapangan';
     const userPosition =
         auth?.user?.employee?.position ||
@@ -433,17 +486,143 @@ export function ConstructionShell({
 
                     <div className="flex items-center gap-2">
                         {headerActions}
-                        <button
-                            type="button"
-                            onClick={() => router.visit(route('attendance.index'))}
-                            className="relative flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 hover:text-slate-900"
-                            title="Notifikasi & Absensi"
-                        >
-                            <Bell strokeWidth={1.65} className="h-4 w-4" />
-                            {unreadCount > 0 && (
-                                <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-[#C97A1A] ring-2 ring-white" />
-                            )}
-                        </button>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger
+                                className="relative flex h-10 w-10 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-sm outline-none transition hover:bg-slate-50 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-[#1B3158]/25"
+                                title="Pemberitahuan RIM Konstruksi"
+                            >
+                                <Bell strokeWidth={1.65} className="h-4 w-4" />
+                                <span className="sr-only">
+                                    Pemberitahuan Konstruksi, {totalBadgeCount} belum ditangani
+                                </span>
+                                {totalBadgeCount > 0 && (
+                                    <span className="font-num absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#C97A1A] px-1 text-[10px] font-bold text-white ring-2 ring-white">
+                                        {totalBadgeCount > 9 ? '9+' : totalBadgeCount}
+                                    </span>
+                                )}
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent
+                                align="end"
+                                className="max-h-[75vh] w-[340px] overflow-y-auto rounded-2xl border border-slate-200/90 p-1.5 shadow-xl"
+                            >
+                                <DropdownMenuGroup>
+                                    <DropdownMenuLabel className="flex items-center justify-between px-2.5 py-2">
+                                        <div>
+                                            <span className="text-xs font-bold text-slate-900">
+                                                Notifikasi Konstruksi
+                                            </span>
+                                            <p className="text-[10.5px] font-normal text-slate-400">
+                                                Khusus aktivitas &amp; jatuh tempo lapangan
+                                            </p>
+                                        </div>
+                                        {unreadActivitiesCount > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={handleMarkAllConstructionRead}
+                                                className="text-[11px] font-semibold text-[#1B3158] hover:underline"
+                                            >
+                                                Tandai dibaca
+                                            </button>
+                                        )}
+                                    </DropdownMenuLabel>
+                                </DropdownMenuGroup>
+                                <DropdownMenuSeparator />
+
+                                {serverAlerts.length > 0 && (
+                                    <>
+                                        <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-bold tracking-wider text-amber-700 uppercase">
+                                            Perlu Perhatian ({serverAlerts.length})
+                                        </div>
+                                        <DropdownMenuGroup>
+                                            {serverAlerts.map((alert) => (
+                                                <DropdownMenuItem
+                                                    key={alert.id}
+                                                    onClick={() => router.visit(alert.url)}
+                                                    className="cursor-pointer items-start justify-between gap-2 rounded-xl px-2.5 py-2"
+                                                >
+                                                    <div className="flex min-w-0 items-start gap-2">
+                                                        <span
+                                                            className={cn(
+                                                                'mt-1.5 h-2 w-2 shrink-0 rounded-full',
+                                                                alert.severity === 'danger'
+                                                                    ? 'bg-rose-500'
+                                                                    : 'bg-amber-500',
+                                                            )}
+                                                        />
+                                                        <div className="min-w-0">
+                                                            <p className="truncate text-xs font-semibold text-slate-900">
+                                                                {alert.title}
+                                                            </p>
+                                                            <p className="truncate text-[11px] text-slate-500">
+                                                                {alert.subtitle}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex shrink-0 items-center gap-1">
+                                                        <span className="font-num text-[11px] font-bold text-slate-800">
+                                                            {formatCompactRp(alert.amount)}
+                                                        </span>
+                                                        <ChevronRight className="h-3.5 w-3.5 text-slate-300" />
+                                                    </div>
+                                                </DropdownMenuItem>
+                                            ))}
+                                        </DropdownMenuGroup>
+                                        <DropdownMenuSeparator />
+                                    </>
+                                )}
+
+                                <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                                    Aktivitas Konstruksi Terbaru
+                                </div>
+                                <DropdownMenuGroup>
+                                    {activityItems.length === 0 && serverAlerts.length === 0 ? (
+                                        <div className="px-3 py-6 text-center">
+                                            <p className="text-xs font-medium text-slate-600">
+                                                Belum ada pemberitahuan konstruksi
+                                            </p>
+                                            <p className="mt-1 text-[11px] text-slate-400">
+                                                Aktivitas belanja, termin, mutasi kas &amp; jatuh tempo konstruksi akan muncul di sini.
+                                            </p>
+                                        </div>
+                                    ) : activityItems.length === 0 ? (
+                                        <div className="px-3 py-3 text-center text-[11px] text-slate-400">
+                                            Belum ada riwayat aktivitas transaksi konstruksi terbaru.
+                                        </div>
+                                    ) : (
+                                        activityItems.map((n) => (
+                                            <DropdownMenuItem
+                                                key={n.id}
+                                                onClick={() => handleActivityClick(n)}
+                                                className="cursor-pointer items-start gap-2.5 rounded-xl px-2.5 py-2"
+                                            >
+                                                <span
+                                                    className={cn(
+                                                        'mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full',
+                                                        n.unread ? 'bg-[#C97A1A]' : 'bg-slate-200',
+                                                    )}
+                                                    aria-hidden="true"
+                                                />
+                                                <span className="flex min-w-0 flex-col gap-0.5">
+                                                    <span
+                                                        className={cn(
+                                                            'text-xs leading-snug',
+                                                            n.unread
+                                                                ? 'font-semibold text-slate-900'
+                                                                : 'text-slate-500',
+                                                        )}
+                                                    >
+                                                        {n.title}
+                                                    </span>
+                                                    <span className="text-[10.5px] text-slate-400">
+                                                        {n.time}
+                                                    </span>
+                                                </span>
+                                            </DropdownMenuItem>
+                                        ))
+                                    )}
+                                </DropdownMenuGroup>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
 
                         <button
                             type="button"

@@ -218,6 +218,24 @@ export type PageProps<
         unread: boolean;
         url: string | null;
     }>;
+    constructionNotifications?: {
+        alerts: Array<{
+            id: string;
+            kind: string;
+            severity: 'danger' | 'warning' | string;
+            title: string;
+            subtitle: string;
+            amount: number;
+            url: string;
+        }>;
+        activities: Array<{
+            id: number;
+            title: string;
+            time: string;
+            unread: boolean;
+            url: string;
+        }>;
+    } | null;
     sidebarBadges?: {
         approvals: number;
         daily_reviews: number;

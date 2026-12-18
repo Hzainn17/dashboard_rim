@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ActivityLog;
 use App\Models\Employee;
 use App\Models\Project;
 use App\Models\User;
@@ -110,5 +111,30 @@ class ConstructionWorkspaceTest extends TestCase
         $this->actingAs($officeStaff)
             ->get(route('construction.index'))
             ->assertForbidden();
+    }
+
+    public function test_construction_notifications_are_strictly_scoped_to_construction_activities(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+
+        ActivityLog::record(
+            action: 'payroll.paid',
+            description: 'Gaji studio dibayarkan',
+            user: $admin,
+        );
+
+        ActivityLog::record(
+            action: 'construction_purchase_created',
+            description: 'Belanja besi beton tercatat',
+            user: $admin,
+        );
+
+        $this->actingAs($admin)
+            ->get(route('construction.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('constructionNotifications.activities', 1)
+                ->where('constructionNotifications.activities.0.title', 'Belanja besi beton tercatat')
+            );
     }
 }
