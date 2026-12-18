@@ -183,15 +183,42 @@ class User extends Authenticatable
             return $this->portrait_url;
         }
 
-        $nameTokens = preg_split('/\s+/u', trim((string) $this->name)) ?: [];
-        foreach ($nameTokens as $rawToken) {
-            $token = Str::slug($rawToken);
-            if (strlen($token) < 3) {
-                continue;
-            }
+        $nameTokens = collect(preg_split('/\s+/u', trim((string) $this->name)) ?: [])
+            ->map(fn (string $raw): string => Str::slug($raw))
+            ->filter(fn (string $t): bool => strlen($t) >= 3)
+            ->values();
+
+        // 1. Exact token match (e.g. "Hilma Zain" -> hilma-cutout.png, "Muhammad Alief" -> alief-cutout.png)
+        foreach ($nameTokens as $token) {
             $candidate = "/images/team/{$token}-cutout.png";
             if (File::exists(public_path(ltrim($candidate, '/')))) {
                 return $candidate;
+            }
+        }
+
+        // 2. Prefix / suffix nickname match against bundled personal cutouts (e.g. "Nuraliyah" -> nur-cutout.png, "Avyra" -> vyra-cutout.png)
+        $teamDir = public_path('images/team');
+        if ($nameTokens->isNotEmpty() && File::isDirectory($teamDir)) {
+            foreach (File::files($teamDir) as $file) {
+                $filename = $file->getFilename();
+                if (! str_ends_with($filename, '-cutout.png')) {
+                    continue;
+                }
+                $slug = Str::before($filename, '-cutout.png');
+                if (
+                    strlen($slug) < 3
+                    || str_starts_with($slug, 'founder')
+                    || str_starts_with($slug, 'cofounder')
+                    || str_starts_with($slug, 'tim-')
+                ) {
+                    continue;
+                }
+
+                foreach ($nameTokens as $token) {
+                    if (str_starts_with($token, $slug) || str_ends_with($token, $slug)) {
+                        return "/images/team/{$filename}";
+                    }
+                }
             }
         }
 

@@ -204,4 +204,19 @@ class EmployeeManagementTest extends TestCase
 
         $this->assertNull($target->fresh()->portrait_url);
     }
+
+    public function test_dashboard_portrait_auto_matches_nickname_prefix_and_suffix_cutouts(): void
+    {
+        $nur = User::factory()->create(['name' => 'Nuraliyah Muthoharoh', 'portrait_url' => null]);
+        $vyra = User::factory()->create(['name' => 'Avyra Maritza', 'portrait_url' => null]);
+        $other = User::factory()->create(['name' => 'Budi Santoso', 'portrait_url' => null, 'photo_url' => null]);
+
+        $this->assertSame('/images/team/nur-cutout.png', $nur->resolvedPortraitUrl());
+        $this->assertTrue($nur->hasStudioCutoutPortrait());
+
+        $this->assertSame('/images/team/vyra-cutout.png', $vyra->resolvedPortraitUrl());
+        $this->assertTrue($vyra->hasStudioCutoutPortrait());
+
+        $this->assertNull($other->resolvedPortraitUrl());
+    }
 }
