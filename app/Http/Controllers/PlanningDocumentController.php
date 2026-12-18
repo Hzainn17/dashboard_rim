@@ -12,6 +12,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -357,6 +358,77 @@ class PlanningDocumentController extends Controller
     }
 
     /**
+     * Record a unified payment date across selected stages of Main Quote + active Addendums.
+     */
+    public function updateCombinedPayments(Request $request, PlanningQuote $quote): RedirectResponse
+    {
+        $this->authorizeAccess($request);
+
+        $validated = $request->validate([
+            'paid_at' => ['required', 'date'],
+            'selections' => ['required', 'array', 'min:1'],
+            'selections.*' => ['required', 'string', 'max:50'],
+        ]);
+
+        $rootQuote = $quote->rootQuote();
+        $rootQuote->load(['items', 'addendums.items']);
+
+        $activeAddendums = $rootQuote->addendums
+            ->filter(fn (PlanningQuote $add): bool => $add->status !== 'cancelled')
+            ->values();
+
+        if ($activeAddendums->isEmpty()) {
+            abort(404, 'Dokumen ini belum memiliki penawaran adendum untuk pencatatan pembayaran gabungan.');
+        }
+
+        $docEntries = $this->buildCombinedDocumentEntries($rootQuote, $activeAddendums);
+        $allowedByPairKey = [];
+        foreach ($docEntries as $entry) {
+            /** @var PlanningQuote $doc */
+            $doc = $entry['quote'];
+            foreach ($entry['stages'] as $st) {
+                $allowedByPairKey["{$doc->id}:{$st['key']}"] = [
+                    'quote' => $doc,
+                    'stage_key' => (string) $st['key'],
+                ];
+            }
+        }
+
+        $requestedKeys = array_values(array_unique(array_filter(array_map('trim', $validated['selections']))));
+        $updatesByQuoteId = [];
+        $quotesById = [];
+
+        foreach ($requestedKeys as $pairKey) {
+            if (! isset($allowedByPairKey[$pairKey])) {
+                abort(422, 'Tahap pembayaran yang dipilih tidak valid untuk kontrak ini.');
+            }
+
+            /** @var PlanningQuote $targetDoc */
+            $targetDoc = $allowedByPairKey[$pairKey]['quote'];
+            $stageKey = $allowedByPairKey[$pairKey]['stage_key'];
+            $column = "{$stageKey}_paid_at";
+
+            $quotesById[$targetDoc->id] = $targetDoc;
+            $updatesByQuoteId[$targetDoc->id][$column] = $validated['paid_at'];
+        }
+
+        DB::transaction(function () use ($updatesByQuoteId, $quotesById): void {
+            foreach ($updatesByQuoteId as $docId => $attributes) {
+                $targetDoc = $quotesById[$docId];
+                $targetDoc->update($attributes);
+                $this->syncStageAndStatus($targetDoc->fresh());
+            }
+        });
+
+        $count = count($requestedKeys);
+
+        return redirect()->back()->with(
+            'success',
+            "Pembayaran gabungan {$rootQuote->client_name} ({$count} tahap) berhasil dicatat lunas.",
+        );
+    }
+
+    /**
      * 1-click convert a Quotation into a Planning Project (/projects) with synced package, area, and budget.
      */
     public function convertToProject(Request $request, PlanningQuote $quote): RedirectResponse
@@ -562,29 +634,8 @@ class PlanningDocumentController extends Controller
             abort(404, 'Dokumen ini belum memiliki penawaran adendum untuk dibuatkan invoice gabungan.');
         }
 
-        $docEntries = collect([[
-            'quote' => $rootQuote,
-            'doc_label' => 'Kontrak Utama',
-            'doc_ref' => $rootQuote->documentNumber('SP'),
-            'stages' => $rootQuote->paymentStages(),
-        ]]);
-
-        foreach ($activeAddendums as $idx => $add) {
-            $docEntries->push([
-                'quote' => $add,
-                'doc_label' => 'Adendum '.($idx + 1),
-                'doc_ref' => $add->documentNumber('SP'),
-                'stages' => $add->paymentStages(),
-            ]);
-        }
-
-        $rawSelections = $request->query('selections');
-        $requestedKeys = [];
-        if (is_array($rawSelections)) {
-            $requestedKeys = array_values(array_filter(array_map('strval', $rawSelections)));
-        } elseif (is_string($rawSelections) && trim($rawSelections) !== '') {
-            $requestedKeys = array_values(array_filter(array_map('trim', explode(',', $rawSelections))));
-        }
+        $docEntries = $this->buildCombinedDocumentEntries($rootQuote, $activeAddendums);
+        $requestedKeys = $this->parseCombinedSelectionKeys($request);
 
         $selectedLines = collect();
         $paidEntries = collect();
@@ -682,6 +733,160 @@ class PlanningDocumentController extends Controller
         ])
             ->setPaper('a4', 'portrait')
             ->download("Invoice-Gabungan-{$slug}.pdf");
+    }
+
+    /**
+     * Download combined Kwitansi PDF (selected paid stages across Main Quote + active Addendums in 1 unified receipt).
+     */
+    public function pdfCombinedReceipt(Request $request, PlanningQuote $quote): HttpResponse
+    {
+        $this->authorizeAccess($request);
+
+        $rootQuote = $quote->rootQuote();
+        $rootQuote->load(['items', 'project', 'addendums.items']);
+
+        $activeAddendums = $rootQuote->addendums
+            ->filter(fn (PlanningQuote $add): bool => $add->status !== 'cancelled')
+            ->values();
+
+        if ($activeAddendums->isEmpty()) {
+            abort(404, 'Dokumen ini belum memiliki penawaran adendum untuk dibuatkan kwitansi gabungan.');
+        }
+
+        $docEntries = $this->buildCombinedDocumentEntries($rootQuote, $activeAddendums);
+        $requestedKeys = $this->parseCombinedSelectionKeys($request);
+
+        $allStagesByPairKey = [];
+        foreach ($docEntries as $entry) {
+            /** @var PlanningQuote $doc */
+            $doc = $entry['quote'];
+            foreach ($entry['stages'] as $st) {
+                $pairKey = "{$doc->id}:{$st['key']}";
+                $allStagesByPairKey[$pairKey] = [
+                    'pair_key' => $pairKey,
+                    'doc_label' => $entry['doc_label'],
+                    'doc_ref' => $entry['doc_ref'],
+                    'project_title' => $doc->project_title,
+                    'stage_key' => (string) $st['key'],
+                    'stage_label' => (string) $st['label'],
+                    'suffix' => (string) $st['suffix'],
+                    'amount' => (int) $st['amount'],
+                    'is_paid' => (bool) $st['is_paid'],
+                    'paid_at' => $st['paid_at'],
+                    'paid_at_formatted' => $st['paid_at_formatted'],
+                ];
+            }
+        }
+
+        $selectedLines = collect();
+        if (! empty($requestedKeys)) {
+            foreach ($requestedKeys as $pairKey) {
+                if (! isset($allStagesByPairKey[$pairKey])) {
+                    abort(422, 'Tahap pembayaran yang dipilih tidak valid untuk kontrak ini.');
+                }
+
+                $line = $allStagesByPairKey[$pairKey];
+                if (! $line['is_paid']) {
+                    abort(422, 'Kwitansi gabungan hanya dapat dicetak untuk tahap pembayaran yang sudah lunas.');
+                }
+
+                $selectedLines->push($line);
+            }
+        } else {
+            foreach ($allStagesByPairKey as $line) {
+                if ($line['is_paid']) {
+                    $selectedLines->push($line);
+                }
+            }
+        }
+
+        if ($selectedLines->isEmpty()) {
+            abort(422, 'Belum ada tahap pembayaran yang lunas untuk dibuatkan kwitansi gabungan.');
+        }
+
+        $receivedTotal = (int) $selectedLines->sum('amount');
+        $latestPaidDateStr = $selectedLines
+            ->pluck('paid_at')
+            ->filter()
+            ->sort()
+            ->last();
+        $paidDate = $latestPaidDateStr ? Carbon::parse((string) $latestPaidDateStr) : Carbon::today();
+
+        $combinedSummary = $rootQuote->combinedSummary();
+        $office = OfficeSetting::current();
+        $logoDataUri = $this->resolveLogoDataUri($office);
+        $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
+        $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
+        $refNo = $rootQuote->documentNumber('KWI', 'GAB', $paidDate);
+        $slug = Str::slug($rootQuote->client_name.'-'.$rootQuote->project_title) ?: 'kwitansi-gabungan';
+
+        $stageSummaryLabel = $selectedLines->count() <= 2
+            ? $selectedLines->map(fn (array $l): string => "{$l['stage_label']} ({$l['doc_label']})")->implode(' + ')
+            : "Pembayaran Gabungan ({$selectedLines->count()} Tahap)";
+
+        return Pdf::loadView('planning-documents.combined-receipt-pdf', [
+            'rootQuote' => $rootQuote,
+            'addendums' => $activeAddendums,
+            'combinedSummary' => $combinedSummary,
+            'selectedLines' => $selectedLines->values()->all(),
+            'receivedTotal' => $receivedTotal,
+            'terbilangReceived' => PlanningQuote::terbilang($receivedTotal),
+            'stageSummaryLabel' => $stageSummaryLabel,
+            'paidDate' => $paidDate,
+            'office' => $office,
+            'logoDataUri' => $logoDataUri,
+            'stampDataUri' => $stampDataUri,
+            'signatureDataUri' => $signatureDataUri,
+            'refNo' => $refNo,
+        ])
+            ->setPaper('a4', 'portrait')
+            ->download("Kwitansi-Gabungan-{$slug}.pdf");
+    }
+
+    /**
+     * Build ordered list of Main Quote + active Addendum document entries with payment stages.
+     *
+     * @param  Collection<int, PlanningQuote>  $activeAddendums
+     * @return Collection<int, array{quote: PlanningQuote, doc_label: string, doc_ref: string, stages: list<array<string, mixed>>}>
+     */
+    private function buildCombinedDocumentEntries(PlanningQuote $rootQuote, Collection $activeAddendums): Collection
+    {
+        $docEntries = collect([[
+            'quote' => $rootQuote,
+            'doc_label' => 'Kontrak Utama',
+            'doc_ref' => $rootQuote->documentNumber('SP'),
+            'stages' => $rootQuote->paymentStages(),
+        ]]);
+
+        foreach ($activeAddendums as $idx => $add) {
+            $docEntries->push([
+                'quote' => $add,
+                'doc_label' => 'Adendum '.($idx + 1),
+                'doc_ref' => $add->documentNumber('SP'),
+                'stages' => $add->paymentStages(),
+            ]);
+        }
+
+        return $docEntries;
+    }
+
+    /**
+     * Parse combined selection keys ("{quoteId}:{stageKey}") from query string.
+     *
+     * @return list<string>
+     */
+    private function parseCombinedSelectionKeys(Request $request): array
+    {
+        $rawSelections = $request->query('selections');
+        if (is_array($rawSelections)) {
+            return array_values(array_unique(array_filter(array_map('strval', $rawSelections))));
+        }
+
+        if (is_string($rawSelections) && trim($rawSelections) !== '') {
+            return array_values(array_unique(array_filter(array_map('trim', explode(',', $rawSelections)))));
+        }
+
+        return [];
     }
 
     /**

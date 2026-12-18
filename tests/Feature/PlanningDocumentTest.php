@@ -303,13 +303,16 @@ class PlanningDocumentTest extends TestCase
 
         $mainQuote = PlanningQuote::query()->where('client_name', 'Pak Hendra')->firstOrFail();
 
-        // Standalone quote has no combined summary and returns 404 on combined PDF & combined invoice
+        // Standalone quote has no combined summary and returns 404 on combined PDF, combined invoice, & combined receipt
         $this->assertNull($mainQuote->combinedSummary());
         $this->actingAs($admin)
             ->get(route('planning-documents.pdf.combined', $mainQuote))
             ->assertNotFound();
         $this->actingAs($admin)
             ->get(route('planning-documents.pdf.combined-invoice', $mainQuote))
+            ->assertNotFound();
+        $this->actingAs($admin)
+            ->get(route('planning-documents.pdf.combined-receipt', $mainQuote))
             ->assertNotFound();
 
         // Record DP paid (6,000,000) on Main Quote
@@ -436,5 +439,59 @@ class PlanningDocumentTest extends TestCase
                 'selections' => ["{$cancelledAddendum->id}:dp"],
             ]))
             ->assertStatus(422);
+
+        // Verify Combined Receipt rejects unpaid selected stages (Main T1 & Addendum DP are still unpaid)
+        $this->actingAs($admin)
+            ->get(route('planning-documents.pdf.combined-receipt', [
+                'quote' => $mainQuote,
+                'selections' => ["{$mainQuote->id}:t1", "{$activeAddendum->id}:dp"],
+            ]))
+            ->assertStatus(422);
+
+        // Verify Combined Receipt rejects cancelled addendum selections (IDOR protection)
+        $this->actingAs($admin)
+            ->get(route('planning-documents.pdf.combined-receipt', [
+                'quote' => $mainQuote,
+                'selections' => ["{$cancelledAddendum->id}:dp"],
+            ]))
+            ->assertStatus(422);
+
+        // Verify Combined Payment Recording rejects cancelled addendum selections
+        $this->actingAs($admin)
+            ->patch(route('planning-documents.combined-payments', $mainQuote), [
+                'paid_at' => '2026-12-18',
+                'selections' => ["{$cancelledAddendum->id}:dp"],
+            ])
+            ->assertStatus(422);
+
+        // Record combined payment atomically across Main T1 (8,000,000) + Active Addendum DP (2,500,000)
+        $this->actingAs($admin)
+            ->patch(route('planning-documents.combined-payments', $mainQuote), [
+                'paid_at' => '2026-12-18',
+                'selections' => ["{$mainQuote->id}:t1", "{$activeAddendum->id}:dp"],
+            ])
+            ->assertRedirect();
+
+        $mainQuote->refresh();
+        $activeAddendum->refresh();
+        $this->assertSame('2026-12-18', $mainQuote->t1_paid_at?->format('Y-m-d'));
+        $this->assertSame('2026-12-18', $activeAddendum->dp_paid_at?->format('Y-m-d'));
+        $this->assertSame('TERMIN 1', $mainQuote->stage_label);
+        $this->assertSame('DP', $activeAddendum->stage_label);
+        $this->assertSame(16500000, $mainQuote->combinedSummary()['combined_paid']);
+        $this->assertSame(8500000, $mainQuote->combinedSummary()['combined_remaining']);
+
+        // Verify Combined Receipt PDF succeeds for explicit paid stages (Main T1 + Addendum DP)
+        $combinedReceiptSelected = $this->actingAs($admin)->get(route('planning-documents.pdf.combined-receipt', [
+            'quote' => $mainQuote,
+            'selections' => ["{$mainQuote->id}:t1", "{$activeAddendum->id}:dp"],
+        ]));
+        $combinedReceiptSelected->assertOk();
+        $this->assertStringStartsWith('%PDF-', $combinedReceiptSelected->getContent());
+
+        // Verify Combined Receipt PDF works from Addendum URL and defaults to all paid stages when omitted
+        $combinedReceiptDefault = $this->actingAs($admin)->get(route('planning-documents.pdf.combined-receipt', $activeAddendum));
+        $combinedReceiptDefault->assertOk();
+        $this->assertStringStartsWith('%PDF-', $combinedReceiptDefault->getContent());
     }
 }

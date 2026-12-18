@@ -34,14 +34,8 @@ class ConstructionProjectController extends Controller
     private function authorizeProject(Request $request, Project $project, bool $adminOnly = false): User
     {
         $user = $request->user();
-        abort_unless($user instanceof User, 403);
+        abort_unless($user instanceof User && $user->isAdmin(), 403);
         abort_unless($project->hasFieldSite(), 404);
-
-        if ($adminOnly) {
-            abort_unless($user->isAdmin(), 403);
-        } else {
-            abort_unless(($user->isAdmin() || $user->isFieldWorker()) && $project->isAccessibleBy($user), 403);
-        }
 
         return $user;
     }

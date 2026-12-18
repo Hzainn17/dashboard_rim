@@ -216,6 +216,10 @@ export default function PlanningDocumentsIndex({
     const [paymentModalQuoteId, setPaymentModalQuoteId] = useState<number | null>(null);
     const [paymentModalTab, setPaymentModalTab] = useState<'single' | 'combined'>('single');
     const [combinedInvoiceSelections, setCombinedInvoiceSelections] = useState<string[]>([]);
+    const [combinedPaidDate, setCombinedPaidDate] = useState<string>(() =>
+        new Date().toISOString().slice(0, 10),
+    );
+    const [recordingCombinedPayment, setRecordingCombinedPayment] = useState(false);
     const [copiedWaInvoice, setCopiedWaInvoice] = useState(false);
 
     const paymentModalQuote = useMemo(
@@ -253,18 +257,52 @@ export default function PlanningDocumentsIndex({
         return picked;
     };
 
+    const getAllPaidCombinedSelections = (summary?: CombinedSummary | null): string[] => {
+        if (!summary) return [];
+        const picked: string[] = [];
+        (summary.parent_stages ?? [])
+            .filter((st) => st.is_paid)
+            .forEach((st) => picked.push(`${summary.root_quote_id}:${st.key}`));
+        summary.addendums.forEach((add) => {
+            (add.payment_stages ?? [])
+                .filter((st) => st.is_paid)
+                .forEach((st) => picked.push(`${add.id}:${st.key}`));
+        });
+        return picked;
+    };
+
     const toggleCombinedSelection = (pairKey: string) => {
         setCombinedInvoiceSelections((prev) =>
             prev.includes(pairKey) ? prev.filter((k) => k !== pairKey) : [...prev, pairKey],
         );
     };
 
+    const combinedPaidStagesCount = useMemo(
+        () => getAllPaidCombinedSelections(paymentModalQuote?.combined_summary).length,
+        [paymentModalQuote],
+    );
+
     const combinedSelectedDetails = useMemo(() => {
         const summary = paymentModalQuote?.combined_summary;
+        type SelectedLine = {
+            pairKey: string;
+            docLabel: string;
+            docRef: string;
+            stageLabel: string;
+            amount: number;
+            isPaid: boolean;
+            paidAtFormatted: string | null;
+        };
         if (!summary) {
-            return { lines: [] as Array<{ pairKey: string; docLabel: string; docRef: string; stageLabel: string; amount: number }>, total: 0 };
+            return {
+                lines: [] as SelectedLine[],
+                paidLines: [] as SelectedLine[],
+                unpaidLines: [] as SelectedLine[],
+                total: 0,
+                allPaid: false,
+            };
         }
-        const lines: Array<{ pairKey: string; docLabel: string; docRef: string; stageLabel: string; amount: number }> = [];
+        const lines: SelectedLine[] = [];
         (summary.parent_stages ?? []).forEach((st) => {
             const pairKey = `${summary.root_quote_id}:${st.key}`;
             if (combinedInvoiceSelections.includes(pairKey)) {
@@ -274,6 +312,8 @@ export default function PlanningDocumentsIndex({
                     docRef: summary.root_ref_no,
                     stageLabel: st.label,
                     amount: st.amount,
+                    isPaid: st.is_paid,
+                    paidAtFormatted: st.paid_at_formatted,
                 });
             }
         });
@@ -287,12 +327,17 @@ export default function PlanningDocumentsIndex({
                         docRef: add.ref_no,
                         stageLabel: st.label,
                         amount: st.amount,
+                        isPaid: st.is_paid,
+                        paidAtFormatted: st.paid_at_formatted,
                     });
                 }
             });
         });
+        const paidLines = lines.filter((l) => l.isPaid);
+        const unpaidLines = lines.filter((l) => !l.isPaid);
         const total = lines.reduce((sum, l) => sum + l.amount, 0);
-        return { lines, total };
+        const allPaid = lines.length > 0 && unpaidLines.length === 0;
+        return { lines, paidLines, unpaidLines, total, allPaid };
     }, [paymentModalQuote, combinedInvoiceSelections]);
 
     const combinedInvoiceDownloadUrl = useMemo(() => {
@@ -304,31 +349,77 @@ export default function PlanningDocumentsIndex({
         return `${base}?${qs}`;
     }, [paymentModalQuote, combinedInvoiceSelections]);
 
+    const combinedReceiptDownloadUrl = useMemo(() => {
+        if (!paymentModalQuote || !combinedSelectedDetails.allPaid) return '#';
+        const base = route('planning-documents.pdf.combined-receipt', paymentModalQuote.id);
+        const qs = combinedSelectedDetails.lines
+            .map((line) => `selections[]=${encodeURIComponent(line.pairKey)}`)
+            .join('&');
+        return `${base}?${qs}`;
+    }, [paymentModalQuote, combinedSelectedDetails]);
+
+    const handleRecordCombinedPayments = () => {
+        if (!paymentModalQuote || combinedSelectedDetails.unpaidLines.length === 0 || !combinedPaidDate) {
+            return;
+        }
+        setRecordingCombinedPayment(true);
+        router.patch(
+            route('planning-documents.combined-payments', paymentModalQuote.id),
+            {
+                paid_at: combinedPaidDate,
+                selections: combinedSelectedDetails.unpaidLines.map((l) => l.pairKey),
+            },
+            {
+                preserveScroll: true,
+                onFinish: () => setRecordingCombinedPayment(false),
+            },
+        );
+    };
+
     const handleCopyCombinedWaBilling = async () => {
         if (!paymentModalQuote || !paymentModalQuote.combined_summary || combinedSelectedDetails.lines.length === 0) {
             return;
         }
         const summary = paymentModalQuote.combined_summary;
         const linesText = combinedSelectedDetails.lines
-            .map((l, i) => `${i + 1}. ${l.docLabel} (${l.docRef}) — ${l.stageLabel}: ${formatRp(l.amount)}`)
+            .map((l, i) => {
+                const paidSuffix =
+                    combinedSelectedDetails.allPaid && l.paidAtFormatted
+                        ? ` _(Lunas: ${l.paidAtFormatted})_`
+                        : '';
+                return `${i + 1}. ${l.docLabel} (${l.docRef}) — ${l.stageLabel}: ${formatRp(l.amount)}${paidSuffix}`;
+            })
             .join('\n');
-        const msg = [
-            `Halo Bapak/Ibu *${paymentModalQuote.client_name}*,`,
-            `Berikut rincian *Invoice Gabungan* (Kontrak Utama + Adendum) untuk proyek *${summary.root_title}*:`,
-            '',
-            linesText,
-            '',
-            `*Total Tagihan Gabungan: ${formatRp(combinedSelectedDetails.total)}*`,
-            `_(Total Kontrak Gabungan: ${formatRp(summary.combined_total)} · Sudah Masuk: ${formatRp(summary.combined_paid)})_`,
-            '',
-            'Pembayaran dapat ditransfer melalui:',
-            '• *Bank BNI*: 1852963974 (a.n CV RIM PROJECTS)',
-            '• *Bank BRI*: 0749 0105 1617 533 (a.n Rahman Hakim)',
-            '• *Bank Mandiri*: 1310016471387 (a.n Rahman Hakim)',
-            '• *Bank BCA*: 7751201790 (a.n Annisa Intan Kencana)',
-            '',
-            'Terlampir file *Invoice Gabungan PDF* resminya. Terima kasih banyak atas kepercayaannya.',
-        ].join('\n');
+
+        const msg = combinedSelectedDetails.allPaid
+            ? [
+                  `Halo Bapak/Ibu *${paymentModalQuote.client_name}*,`,
+                  `Terima kasih banyak, pembayaran gabungan (Kontrak Utama + Adendum) untuk proyek *${summary.root_title}* telah kami terima dengan rincian:`,
+                  '',
+                  linesText,
+                  '',
+                  `*Total Pembayaran Diterima: ${formatRp(combinedSelectedDetails.total)}* ✅`,
+                  `_(Total Kontrak Gabungan: ${formatRp(summary.combined_total)} · Total Masuk: ${formatRp(summary.combined_paid)} · Sisa: ${formatRp(summary.combined_remaining)})_`,
+                  '',
+                  'Terlampir file *Kwitansi Gabungan PDF* resminya sebagai bukti pembayaran sah. Terima kasih atas kepercayaannya kepada RIM Projects.',
+              ].join('\n')
+            : [
+                  `Halo Bapak/Ibu *${paymentModalQuote.client_name}*,`,
+                  `Berikut rincian *Invoice Gabungan* (Kontrak Utama + Adendum) untuk proyek *${summary.root_title}*:`,
+                  '',
+                  linesText,
+                  '',
+                  `*Total Tagihan Gabungan: ${formatRp(combinedSelectedDetails.total)}*`,
+                  `_(Total Kontrak Gabungan: ${formatRp(summary.combined_total)} · Sudah Masuk: ${formatRp(summary.combined_paid)})_`,
+                  '',
+                  'Pembayaran dapat ditransfer melalui:',
+                  '• *Bank BNI*: 1852963974 (a.n CV RIM PROJECTS)',
+                  '• *Bank BRI*: 0749 0105 1617 533 (a.n Rahman Hakim)',
+                  '• *Bank Mandiri*: 1310016471387 (a.n Rahman Hakim)',
+                  '• *Bank BCA*: 7751201790 (a.n Annisa Intan Kencana)',
+                  '',
+                  'Terlampir file *Invoice Gabungan PDF* resminya. Terima kasih banyak atas kepercayaannya.',
+              ].join('\n');
 
         try {
             await navigator.clipboard.writeText(msg);
@@ -560,10 +651,35 @@ export default function PlanningDocumentsIndex({
         setFormModalOpen(true);
     };
 
+    useEffect(() => {
+        if (!paymentModalQuote) return;
+        paymentForm.setData({
+            survey_paid_at: paymentModalQuote.survey_paid_at ?? '',
+            dp_paid_at: paymentModalQuote.dp_paid_at ?? '',
+            t1_paid_at: paymentModalQuote.t1_paid_at ?? '',
+            t2_paid_at: paymentModalQuote.t2_paid_at ?? '',
+            t3_paid_at: paymentModalQuote.t3_paid_at ?? '',
+            t4_paid_at: paymentModalQuote.t4_paid_at ?? '',
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [
+        paymentModalQuote?.id,
+        paymentModalQuote?.survey_paid_at,
+        paymentModalQuote?.dp_paid_at,
+        paymentModalQuote?.t1_paid_at,
+        paymentModalQuote?.t2_paid_at,
+        paymentModalQuote?.t3_paid_at,
+        paymentModalQuote?.t4_paid_at,
+    ]);
+
     const openPaymentModal = (q: QuoteRecord, initialTab: 'single' | 'combined' = 'single') => {
         setPaymentModalQuoteId(q.id);
         setPaymentModalTab(q.combined_summary ? initialTab : 'single');
-        setCombinedInvoiceSelections(getNextUnpaidCombinedSelections(q.combined_summary));
+        const nextUnpaid = getNextUnpaidCombinedSelections(q.combined_summary);
+        setCombinedInvoiceSelections(
+            nextUnpaid.length > 0 ? nextUnpaid : getAllPaidCombinedSelections(q.combined_summary),
+        );
+        setCombinedPaidDate(todayStr);
         setCopiedWaInvoice(false);
         paymentForm.setData({
             survey_paid_at: q.survey_paid_at ?? '',
@@ -1381,7 +1497,7 @@ export default function PlanningDocumentsIndex({
                                     )}
                                 >
                                     <Layers className="size-3.5" />
-                                    Invoice Gabungan (Induk + {paymentModalQuote.combined_summary.addendums_count} Adendum)
+                                    Invoice &amp; Kwitansi Gabungan (Induk + {paymentModalQuote.combined_summary.addendums_count} Adendum)
                                 </button>
                             </div>
                         )}
@@ -1420,7 +1536,8 @@ export default function PlanningDocumentsIndex({
                                     {/* Quick Selector */}
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <p className="text-xs font-medium text-muted-foreground">
-                                            Centang tahap yang ingin digabung ke dalam <strong>1 Invoice PDF</strong>:
+                                            Centang tahap yang ingin digabung ke <strong>Invoice</strong> atau{' '}
+                                            <strong>Kwitansi Gabungan PDF</strong>:
                                         </p>
                                         <div className="flex flex-wrap items-center gap-1.5">
                                             <button
@@ -1448,6 +1565,20 @@ export default function PlanningDocumentsIndex({
                                                 className="rounded-full border bg-background px-2.5 py-1 text-[10.5px] font-semibold text-foreground hover:bg-muted"
                                             >
                                                 Semua Belum Bayar
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={combinedPaidStagesCount === 0}
+                                                onClick={() =>
+                                                    setCombinedInvoiceSelections(
+                                                        getAllPaidCombinedSelections(
+                                                            paymentModalQuote.combined_summary,
+                                                        ),
+                                                    )
+                                                }
+                                                className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-45"
+                                            >
+                                                Semua Sudah Lunas ({combinedPaidStagesCount})
                                             </button>
                                             <button
                                                 type="button"
@@ -1507,6 +1638,9 @@ export default function PlanningDocumentsIndex({
                                                                 <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-800">
                                                                     <CheckCircle2 className="size-2.5" />
                                                                     PAID
+                                                                    {st.paid_at_formatted
+                                                                        ? ` · ${st.paid_at_formatted}`
+                                                                        : ''}
                                                                 </span>
                                                             )}
                                                         </span>
@@ -1568,6 +1702,9 @@ export default function PlanningDocumentsIndex({
                                                                     <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-800">
                                                                         <CheckCircle2 className="size-2.5" />
                                                                         PAID
+                                                                        {st.paid_at_formatted
+                                                                            ? ` · ${st.paid_at_formatted}`
+                                                                            : ''}
                                                                     </span>
                                                                 )}
                                                             </span>
@@ -1586,22 +1723,60 @@ export default function PlanningDocumentsIndex({
                                 <div className="space-y-2.5 border-t bg-muted/20 px-5 py-3.5">
                                     <div className="flex items-center justify-between gap-3">
                                         <div>
-                                            <p className="text-[11px] font-medium text-muted-foreground">
-                                                Total Tagihan pada Invoice Gabungan ({combinedSelectedDetails.lines.length} tahap dipilih)
+                                            <p className="text-[11px] font-semibold text-foreground">
+                                                Total Terpilih ({combinedSelectedDetails.lines.length} tahap
+                                                {combinedSelectedDetails.lines.length > 0 && (
+                                                    <span className="ml-1 font-normal text-muted-foreground">
+                                                        · {combinedSelectedDetails.paidLines.length} Lunas,{' '}
+                                                        {combinedSelectedDetails.unpaidLines.length} Belum Bayar
+                                                    </span>
+                                                )}
+                                                )
                                             </p>
                                             <p className="text-[10.5px] text-muted-foreground">
-                                                Setelah klien transfer, catat tanggal bayar di masing-masing dokumen agar Kwitansi &amp; status lunas sinkron.
+                                                {combinedSelectedDetails.allPaid
+                                                    ? 'Semua tahap terpilih sudah berstatus [PAID] — Kwitansi Gabungan PDF siap diunduh.'
+                                                    : 'Untuk mencetak Kwitansi Gabungan, centang tahap [PAID] atau catat tanggal lunas di bawah.'}
                                             </p>
                                         </div>
                                         <p className="shrink-0 font-mono text-base font-bold text-[#24494B]">
                                             {formatRp(combinedSelectedDetails.total)}
                                         </p>
                                     </div>
+
+                                    {combinedSelectedDetails.unpaidLines.length > 0 && (
+                                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200/80 bg-emerald-50/70 px-3 py-2">
+                                            <span className="text-[11px] font-medium text-emerald-900">
+                                                Klien sudah transfer {combinedSelectedDetails.unpaidLines.length} tahap
+                                                belum bayar di atas?
+                                            </span>
+                                            <div className="flex items-center gap-2">
+                                                <input
+                                                    type="date"
+                                                    value={combinedPaidDate}
+                                                    onChange={(e) => setCombinedPaidDate(e.target.value)}
+                                                    className="h-7 rounded-md border border-emerald-300 bg-white px-2 text-[11px] text-foreground outline-none focus:border-emerald-600"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    disabled={recordingCombinedPayment || !combinedPaidDate}
+                                                    onClick={handleRecordCombinedPayments}
+                                                    className="inline-flex h-7 items-center gap-1 rounded-md bg-emerald-600 px-2.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                                >
+                                                    <CheckCircle2 className="size-3" />
+                                                    {recordingCombinedPayment
+                                                        ? 'Menyimpan...'
+                                                        : `Catat Lunas (${combinedSelectedDetails.unpaidLines.length})`}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+
                                     <div className="flex flex-wrap items-center justify-end gap-2">
                                         <button
                                             type="button"
                                             onClick={() => setPaymentModalQuoteId(null)}
-                                            className="rounded-lg border bg-background px-3.5 py-2 text-xs font-medium text-muted-foreground hover:bg-muted"
+                                            className="rounded-lg border bg-background px-3 py-2 text-xs font-medium text-muted-foreground hover:bg-muted"
                                         >
                                             Tutup
                                         </button>
@@ -1609,7 +1784,7 @@ export default function PlanningDocumentsIndex({
                                             type="button"
                                             disabled={combinedSelectedDetails.lines.length === 0}
                                             onClick={handleCopyCombinedWaBilling}
-                                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
                                         >
                                             {copiedWaInvoice ? (
                                                 <>
@@ -1619,7 +1794,9 @@ export default function PlanningDocumentsIndex({
                                             ) : (
                                                 <>
                                                     <Copy className="size-3.5" />
-                                                    Salin Pesan WA Tagihan
+                                                    {combinedSelectedDetails.allPaid
+                                                        ? 'Salin WA Kwitansi'
+                                                        : 'Salin WA Tagihan'}
                                                 </>
                                             )}
                                         </button>
@@ -1632,14 +1809,37 @@ export default function PlanningDocumentsIndex({
                                                 }
                                             }}
                                             className={cn(
-                                                'inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white transition',
+                                                'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition',
                                                 combinedSelectedDetails.lines.length > 0
                                                     ? 'bg-[#46797B] shadow-sm hover:bg-[#386365]'
                                                     : 'pointer-events-none bg-slate-300',
                                             )}
                                         >
                                             <Download className="size-3.5" />
-                                            Download Invoice Gabungan PDF
+                                            Invoice Gabungan PDF
+                                        </a>
+                                        <a
+                                            href={combinedReceiptDownloadUrl}
+                                            aria-disabled={!combinedSelectedDetails.allPaid}
+                                            title={
+                                                combinedSelectedDetails.allPaid
+                                                    ? 'Download Kwitansi Gabungan PDF untuk semua tahap terpilih'
+                                                    : 'Semua tahap terpilih harus berstatus [PAID] untuk mencetak Kwitansi Gabungan'
+                                            }
+                                            onClick={(e) => {
+                                                if (!combinedSelectedDetails.allPaid) {
+                                                    e.preventDefault();
+                                                }
+                                            }}
+                                            className={cn(
+                                                'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition',
+                                                combinedSelectedDetails.allPaid
+                                                    ? 'bg-emerald-600 text-white shadow-sm hover:bg-emerald-700'
+                                                    : 'pointer-events-none border bg-muted/60 text-muted-foreground',
+                                            )}
+                                        >
+                                            <Receipt className="size-3.5" />
+                                            Kwitansi Gabungan PDF
                                         </a>
                                     </div>
                                 </div>

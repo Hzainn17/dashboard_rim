@@ -29,18 +29,12 @@ class ConstructionController extends Controller
     public function __construct(public ConstructionFinanceService $finance) {}
 
     /**
-     * Authorize access to RIM Konstruksi workspace (Admin or Field Worker).
+     * Authorize access to RIM Konstruksi workspace (Super Admin & Admin only).
      */
     private function authorizeWorkspace(Request $request, bool $adminOnly = false): User
     {
         $user = $request->user();
-        abort_unless($user instanceof User, 403);
-
-        if ($adminOnly) {
-            abort_unless($user->isAdmin(), 403);
-        } else {
-            abort_unless($user->isAdmin() || $user->isFieldWorker(), 403);
-        }
+        abort_unless($user instanceof User && $user->isAdmin(), 403);
 
         return $user;
     }

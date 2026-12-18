@@ -48,7 +48,31 @@ class ConstructionWorkspaceTest extends TestCase
             );
     }
 
-    public function test_field_worker_can_access_construction_dashboard_without_financial_figures(): void
+    public function test_regular_admin_can_access_construction_dashboard_with_financials(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        Project::factory()->create([
+            'name' => 'Pembangunan Ruko Dago',
+            'project_type' => 'pembangunan',
+            'status' => 'ongoing',
+            'estimated_budget' => 1200000000,
+            'owner_id' => $admin->id,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('construction.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Construction/Index')
+                ->where('canViewFinancials', true)
+                ->where('stats.total_contract_value', 1200000000)
+                ->has('projects', 1)
+                ->where('projects.0.estimated_budget', 1200000000)
+            );
+    }
+
+    public function test_field_worker_cannot_access_construction_workspace(): void
     {
         $admin = User::factory()->superAdmin()->create();
         $fieldWorker = User::factory()->create();
@@ -61,21 +85,13 @@ class ConstructionWorkspaceTest extends TestCase
             'name' => 'Pembangunan Ruko Dago',
             'project_type' => 'pembangunan',
             'status' => 'ongoing',
-            'estimated_budget' => 1200000000,
             'owner_id' => $admin->id,
         ]);
         $project->members()->attach($fieldWorker->id, ['role_in_project' => 'Site Supervisor']);
 
         $this->actingAs($fieldWorker)
             ->get(route('construction.index'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Construction/Index')
-                ->where('canViewFinancials', false)
-                ->where('stats.total_contract_value', 0)
-                ->has('projects', 1)
-                ->where('projects.0.estimated_budget', null)
-            );
+            ->assertForbidden();
     }
 
     public function test_regular_office_employee_cannot_access_construction_workspace(): void

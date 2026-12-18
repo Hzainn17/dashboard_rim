@@ -243,7 +243,7 @@ class ConstructionPhase1Test extends TestCase
         $this->actingAs($admin)->get(route('construction.master-data.index'))->assertOk();
     }
 
-    public function test_field_worker_scoping_blocks_company_financials_and_unassigned_projects(): void
+    public function test_field_worker_is_forbidden_from_construction_workspace_routes(): void
     {
         $admin = User::factory()->superAdmin()->create();
         $fieldWorker = User::factory()->create();
@@ -259,20 +259,17 @@ class ConstructionPhase1Test extends TestCase
         ]);
         $assigned->members()->attach($fieldWorker->id, ['role_in_project' => 'Mandor']);
 
-        $unassigned = Project::factory()->create([
-            'name' => 'Proyek Orang Lain',
-            'project_type' => 'pembangunan',
-            'owner_id' => $admin->id,
-        ]);
-
-        // Allowed: assigned project hub & purchases
-        $this->actingAs($fieldWorker)->get(route('construction.projects.show', $assigned))->assertOk();
-        $this->actingAs($fieldWorker)->get(route('construction.purchases.index'))->assertOk();
-
-        // Forbidden: unassigned project, company finance, debts, master data, creating projects
-        $this->actingAs($fieldWorker)->get(route('construction.projects.show', $unassigned))->assertForbidden();
+        // Forbidden: all RIM Konstruksi routes are strictly Super Admin & Admin only
+        $this->actingAs($fieldWorker)->get(route('construction.index'))->assertForbidden();
+        $this->actingAs($fieldWorker)->get(route('construction.projects.index'))->assertForbidden();
+        $this->actingAs($fieldWorker)->get(route('construction.projects.show', $assigned))->assertForbidden();
+        $this->actingAs($fieldWorker)->get(route('construction.purchases.index'))->assertForbidden();
         $this->actingAs($fieldWorker)->get(route('construction.finance.index'))->assertForbidden();
         $this->actingAs($fieldWorker)->get(route('construction.debts.index'))->assertForbidden();
         $this->actingAs($fieldWorker)->get(route('construction.master-data.index'))->assertForbidden();
+
+        // Meanwhile Tim Lapangan still has full access to Proyek Lapangan in RIM Studio
+        $this->actingAs($fieldWorker)->get(route('projects.field'))->assertOk();
+        $this->actingAs($fieldWorker)->get(route('projects.field.show', $assigned))->assertOk();
     }
 }

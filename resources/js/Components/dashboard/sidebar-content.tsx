@@ -79,7 +79,7 @@ export function SidebarContent({
     const isFieldWorker = auth?.workType === 'lapangan';
     const isFreelancer = Boolean(auth?.isFreelancer);
     const canManagePlanningDocs = Boolean(auth?.canManagePlanningDocuments);
-    const canAccessConstruction = isAdmin || isFieldWorker;
+    const canAccessConstruction = isAdmin;
 
     const navGroups: NavGroup[] = isSuperAdmin
         ? superAdminNavGroups
