@@ -2063,4 +2063,31 @@ class AttendanceModuleTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_manual_site_visit_adjustment_marks_site_visit_status_approved(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $employee = User::factory()->create(['name' => 'Reza Hardi']);
+
+        $this->actingAs($superAdmin)
+            ->post(route('attendance.monitoring.adjust'), [
+                'adjust_type' => 'attendance',
+                'user_id' => $employee->id,
+                'date' => '2026-12-17',
+                'mode' => 'site_visit',
+                'status' => 'site_visit',
+                'check_in_time' => '08:00',
+                'check_out_time' => '16:00',
+                'notes' => 'Sistem mengalami gangguan',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('attendances', [
+            'user_id' => $employee->id,
+            'date' => '2026-12-17 00:00:00',
+            'mode' => 'site_visit',
+            'status' => 'site_visit',
+            'site_visit_status' => 'approved',
+        ]);
+    }
 }

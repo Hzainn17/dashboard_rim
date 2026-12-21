@@ -1787,6 +1787,7 @@ class AttendanceController extends Controller
         $upsertAttributes = [
             'mode' => $validated['mode'],
             'is_weekend' => $isWeekend,
+            'site_visit_status' => $validated['mode'] === 'site_visit' ? 'approved' : ($existingAttendance?->site_visit_status ?? 'none'),
             'check_in_at' => $checkInAt,
             'check_out_at' => $checkOutAt,
             'target_work_minutes' => $targetMinutes,
