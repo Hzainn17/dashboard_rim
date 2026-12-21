@@ -209,6 +209,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::get('/attendance/approvals', [AttendanceController::class, 'approvals'])->name('attendance.approvals');
         Route::patch('/attendance/approvals/site-visit/{attendance}', [AttendanceController::class, 'approveSiteVisit'])->name('attendance.approvals.site-visit');
+        Route::patch('/attendance/approvals/weekend-option/{attendance}', [AttendanceController::class, 'updateWeekendOption'])->name('attendance.approvals.weekend-option');
         Route::patch('/attendance/approvals/leave/{leaveRequest}', [AttendanceController::class, 'approveLeave'])->name('attendance.approvals.leave');
         Route::patch('/attendance/approvals/overtime/{overtime}', [AttendanceController::class, 'approveOvertime'])->name('attendance.approvals.overtime');
         Route::patch('/attendance/approvals/adjustment/{attendance}', [AttendanceController::class, 'approveAdjustment'])->name('attendance.approvals.adjustment');

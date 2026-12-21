@@ -1050,6 +1050,8 @@ class AttendanceController extends Controller
     {
         $validated = $request->validate([
             'action' => ['required', Rule::in(['approve', 'reject'])],
+            'compensation_type' => ['nullable', Rule::in(['none', 'overtime', 'day_off_exchange'])],
+            'exchange_date' => ['required_if:compensation_type,day_off_exchange', 'nullable', 'date'],
         ]);
 
         $newStatus = $validated['action'] === 'approve' ? 'approved' : 'rejected';
@@ -1066,27 +1068,29 @@ class AttendanceController extends Controller
             }
         }
 
-        if ($attendance->is_weekend) {
-            $updates['compensation_status'] = $newStatus;
+        $oldCompensationType = $attendance->compensation_type;
+        $oldExchangeDate = $attendance->exchange_date?->format('Y-m-d');
 
-            if ($newStatus === 'approved' && $attendance->compensation_type === 'day_off_exchange' && $attendance->exchange_date) {
-                $this->upsertAttendanceForDate($attendance->user_id, $attendance->exchange_date, [
-                    'mode' => 'office',
-                    'is_weekend' => false,
-                    'compensation_type' => 'none',
-                    'compensation_status' => 'approved',
-                    'target_work_minutes' => 0,
-                    'actual_work_minutes' => 0,
-                    'shortage_minutes' => 0,
-                    'status' => 'ganti_hari',
-                    'approved_by' => $request->user()->id,
-                    'approved_at' => now(),
-                    'notes' => "Libur Pengganti (Auto-Locked) dari kerja akhir pekan {$attendance->date->format('Y-m-d')}",
-                ]);
-            }
+        if ($attendance->is_weekend) {
+            $nextType = $validated['compensation_type'] ?? $attendance->compensation_type;
+            $nextExchangeDate = $nextType === 'day_off_exchange'
+                ? ($validated['exchange_date'] ?? $oldExchangeDate)
+                : null;
+            $updates['compensation_type'] = $nextType;
+            $updates['exchange_date'] = $nextExchangeDate;
+            $updates['compensation_status'] = $nextType === 'none' ? 'none' : $newStatus;
         }
 
         $attendance->update($updates);
+
+        if ($attendance->is_weekend) {
+            $this->syncWeekendCompensationEffects(
+                $attendance->fresh(),
+                $oldCompensationType,
+                $oldExchangeDate,
+                $request->user()->id,
+            );
+        }
 
         $label = $newStatus === 'approved' ? 'menyetujui' : 'menolak';
         ActivityLog::record(
@@ -1097,6 +1101,74 @@ class AttendanceController extends Controller
         );
 
         return redirect()->back()->with('success', "Status verifikasi presensi berhasil diperbarui ({$newStatus}).");
+    }
+
+    /**
+     * Allow Super Admin to correct or change the weekend compensation option (lembur vs ganti hari vs none).
+     */
+    public function updateWeekendOption(Request $request, Attendance $attendance): RedirectResponse
+    {
+        abort_unless($attendance->is_weekend || $attendance->date->isWeekend(), 422, 'Presensi ini bukan presensi akhir pekan.');
+
+        $validated = $request->validate([
+            'compensation_type' => ['required', Rule::in(['none', 'overtime', 'day_off_exchange'])],
+            'exchange_date' => ['required_if:compensation_type,day_off_exchange', 'nullable', 'date'],
+            'compensation_status' => ['nullable', Rule::in(['none', 'pending', 'approved', 'rejected'])],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $oldCompensationType = $attendance->compensation_type;
+        $oldExchangeDate = $attendance->exchange_date?->format('Y-m-d');
+        $newType = $validated['compensation_type'];
+        $newExchangeDate = $newType === 'day_off_exchange' ? $validated['exchange_date'] : null;
+
+        $nextStatus = $validated['compensation_status'] ?? $attendance->compensation_status;
+        if ($newType === 'none') {
+            $nextStatus = 'none';
+        } elseif ($nextStatus === 'none' || ! $nextStatus) {
+            $nextStatus = 'pending';
+        }
+
+        $updates = [
+            'is_weekend' => true,
+            'compensation_type' => $newType,
+            'exchange_date' => $newExchangeDate,
+            'compensation_status' => $nextStatus,
+            'approved_by' => $request->user()->id,
+            'approved_at' => now(),
+        ];
+
+        if (! empty($validated['notes'])) {
+            $noteTag = "[Koreksi Opsi Weekend] {$validated['notes']}";
+            $updates['notes'] = $attendance->notes ? "{$attendance->notes} | {$noteTag}" : $noteTag;
+        }
+
+        $attendance->update($updates);
+
+        $this->syncWeekendCompensationEffects(
+            $attendance->fresh(),
+            $oldCompensationType,
+            $oldExchangeDate,
+            $request->user()->id,
+        );
+
+        $optionLabel = match ($newType) {
+            'overtime' => 'Uang Lembur Weekend',
+            'day_off_exchange' => "Ganti Hari ({$newExchangeDate})",
+            default => 'Tanpa Kompensasi Weekend',
+        };
+
+        ActivityLog::record(
+            action: 'attendance.weekend_option_updated',
+            description: "Super Admin mengubah opsi akhir pekan {$attendance->user?->name} ({$attendance->date->format('Y-m-d')}) menjadi {$optionLabel}",
+            reference: $attendance,
+            user: $request->user(),
+        );
+
+        return redirect()->back()->with(
+            'success',
+            "Opsi kompensasi akhir pekan {$attendance->user?->name} berhasil diubah menjadi {$optionLabel}.",
+        );
     }
 
     /**
@@ -1380,8 +1452,20 @@ class AttendanceController extends Controller
 
         $officeSetting = OfficeSetting::current();
         $defaultOvertimeRate = (float) ($officeSetting->overtime_rate_per_hour ?: 25000);
+        $periodMonthStart = Carbon::create($year, $month, 1)->startOfDay();
+        $daysInViewedMonth = $periodMonthStart->daysInMonth;
 
-        $monthlyRecap = $users->map(function (User $u) use ($monthAttendances, $monthOvertimes, $monthLatePermits, $todayLatePermitsCollection, $defaultOvertimeRate): array {
+        $monthlyRecap = $users->map(function (User $u) use (
+            $monthAttendances,
+            $monthOvertimes,
+            $monthLatePermits,
+            $todayLatePermitsCollection,
+            $defaultOvertimeRate,
+            $today,
+            $month,
+            $year,
+            $daysInViewedMonth,
+        ): array {
             $userAtts = $monthAttendances->where('user_id', $u->id);
             $userOts = $monthOvertimes->where('user_id', $u->id);
             $balance = Attendance::computeMonthlyHourBalance($userAtts);
@@ -1402,6 +1486,45 @@ class AttendanceController extends Controller
             $overtimeHoursExact = round($overtimeMinutes / 60, 2);
             $overtimeAmount = (int) round($overtimeHoursExact * $overtimeRate);
 
+            $joinDate = $u->employee?->join_date ? Carbon::parse($u->employee->join_date)->startOfDay() : null;
+            $paydayDay = $joinDate ? min((int) $joinDate->day, $daysInViewedMonth) : null;
+            $paydayDateObj = $paydayDay ? Carbon::create($year, $month, $paydayDay)->startOfDay() : null;
+            $paydayDaysRemaining = $paydayDateObj ? (int) $today->diffInDays($paydayDateObj, false) : null;
+            $paydayStatus = 'unset';
+            if ($paydayDaysRemaining !== null) {
+                $paydayStatus = match (true) {
+                    $paydayDaysRemaining === 0 => 'today',
+                    $paydayDaysRemaining > 0 && $paydayDaysRemaining <= 7 => 'soon',
+                    $paydayDaysRemaining > 7 => 'upcoming',
+                    default => 'passed',
+                };
+            }
+
+            $tenureLabel = '—';
+            if ($joinDate) {
+                if ($joinDate->gt($today)) {
+                    $tenureLabel = 'Belum mulai';
+                } else {
+                    $diff = $joinDate->diff($today);
+                    if ($diff->y > 0 && $diff->m > 0) {
+                        $tenureLabel = "{$diff->y} thn {$diff->m} bln";
+                    } elseif ($diff->y > 0) {
+                        $tenureLabel = "{$diff->y} thn";
+                    } elseif ($diff->m > 0) {
+                        $tenureLabel = "{$diff->m} bln";
+                    } else {
+                        $tenureLabel = max(1, (int) $diff->days).' hr';
+                    }
+                }
+            }
+
+            $joinDateFormatted = $joinDate
+                ? sprintf('%02d %s %d', $joinDate->day, mb_substr($this->indonesianMonthName($joinDate->month), 0, 3), $joinDate->year)
+                : null;
+            $paydayDateFormatted = $paydayDateObj
+                ? sprintf('%02d %s %d', $paydayDateObj->day, mb_substr($this->indonesianMonthName($paydayDateObj->month), 0, 3), $paydayDateObj->year)
+                : null;
+
             return [
                 'user_id' => $u->id,
                 'name' => $u->name,
@@ -1409,6 +1532,14 @@ class AttendanceController extends Controller
                 'position' => $u->employee?->position ?? 'Arsitek',
                 'department' => $u->employee?->department ?? 'Perencanaan',
                 'work_type' => $u->employee?->work_type ?? 'kantor',
+                'join_date' => $joinDate?->format('Y-m-d'),
+                'join_date_formatted' => $joinDateFormatted,
+                'payday_day' => $joinDate?->day,
+                'payday_date' => $paydayDateObj?->format('Y-m-d'),
+                'payday_date_formatted' => $paydayDateFormatted,
+                'payday_days_remaining' => $paydayDaysRemaining,
+                'payday_status' => $paydayStatus,
+                'tenure_label' => $tenureLabel,
                 'present_days' => $presentDays,
                 'site_visit_days' => $siteVisitDays,
                 'kurang_jam_days' => $kurangJamDays,
@@ -1434,6 +1565,26 @@ class AttendanceController extends Controller
                 'overtime_amount' => $overtimeAmount,
             ];
         });
+
+        $paydaySchedule = $monthlyRecap
+            ->map(fn (array $r): array => [
+                'user_id' => $r['user_id'],
+                'name' => $r['name'],
+                'employee_code' => $r['employee_code'],
+                'position' => $r['position'],
+                'department' => $r['department'],
+                'work_type' => $r['work_type'],
+                'join_date' => $r['join_date'],
+                'join_date_formatted' => $r['join_date_formatted'],
+                'payday_day' => $r['payday_day'],
+                'payday_date' => $r['payday_date'],
+                'payday_date_formatted' => $r['payday_date_formatted'],
+                'payday_days_remaining' => $r['payday_days_remaining'],
+                'payday_status' => $r['payday_status'],
+                'tenure_label' => $r['tenure_label'],
+            ])
+            ->sortBy(fn (array $item): int => $item['payday_day'] ?? 99)
+            ->values();
 
         $recentLogs = $monthAttendances->map(fn (Attendance $att) => [
             ...$this->formatAttendance(
@@ -1494,6 +1645,7 @@ class AttendanceController extends Controller
             ],
             'todayLatePermits' => $todayLatePermits,
             'monthlyRecap' => $monthlyRecap->values(),
+            'paydaySchedule' => $paydaySchedule,
             'recentLogs' => $recentLogs->values(),
             'overtimeLogs' => $overtimeLogs->values(),
             'projects' => $projects,
@@ -1583,9 +1735,14 @@ class AttendanceController extends Controller
             'notes' => ['required', 'string', 'max:500'],
             'overtime_minutes' => ['nullable', 'integer', 'min:0', 'max:960'],
             'overtime_project_id' => ['nullable', 'exists:projects,id'],
+            'is_weekend' => ['nullable', 'boolean'],
+            'compensation_type' => ['nullable', Rule::in(['none', 'overtime', 'day_off_exchange'])],
+            'exchange_date' => ['required_if:compensation_type,day_off_exchange', 'nullable', 'date'],
+            'compensation_status' => ['nullable', Rule::in(['none', 'pending', 'approved', 'rejected'])],
         ]);
 
-        $dateStr = Carbon::parse($validated['date'])->format('Y-m-d');
+        $parsedDate = Carbon::parse($validated['date']);
+        $dateStr = $parsedDate->format('Y-m-d');
         $checkInAt = ! empty($validated['check_in_time'])
             ? Carbon::parse("{$dateStr} {$validated['check_in_time']}")
             : null;
@@ -1593,31 +1750,74 @@ class AttendanceController extends Controller
             ? Carbon::parse("{$dateStr} {$validated['check_out_time']}")
             : null;
 
-        $targetUser = User::query()->with('employee')->find((int) $validated['user_id']);
-        $defaultTargetMinutes = $targetUser?->dailyTargetWorkMinutes(Carbon::parse($dateStr)) ?? 540;
+        $existingAttendance = Attendance::query()
+            ->where('user_id', (int) $validated['user_id'])
+            ->whereDate('date', $dateStr)
+            ->first();
+        $oldCompensationType = $existingAttendance?->compensation_type;
+        $oldExchangeDate = $existingAttendance?->exchange_date?->format('Y-m-d');
 
-        $isExcusedLate = Attendance::hasExcusedLatePermit((int) $validated['user_id'], Carbon::parse($dateStr));
+        $isWeekend = array_key_exists('is_weekend', $validated) && $validated['is_weekend'] !== null
+            ? (bool) $validated['is_weekend']
+            : ($existingAttendance?->is_weekend || $parsedDate->isWeekend());
+
+        $targetUser = User::query()->with('employee')->find((int) $validated['user_id']);
+        $defaultTargetMinutes = $targetUser?->dailyTargetWorkMinutes($parsedDate) ?? 540;
+
+        $isExcusedLate = Attendance::hasExcusedLatePermit((int) $validated['user_id'], $parsedDate);
         $actualMinutes = ($checkInAt && $checkOutAt)
             ? $this->calculateWorkedMinutes($checkInAt, $checkOutAt, 0, $isExcusedLate)
             : (in_array($validated['status'], ['hadir', 'site_visit'], true) ? $defaultTargetMinutes : 0);
 
         $targetMinutes = in_array($validated['status'], ['izin', 'sakit', 'cuti', 'ganti_hari'], true) ? 0 : $defaultTargetMinutes;
-        $shortageMinutes = $validated['status'] === 'kurang_jam'
-            ? max(0, $targetMinutes - $actualMinutes)
-            : 0;
+        $shortageMinutes = ($isWeekend || $validated['status'] !== 'kurang_jam')
+            ? 0
+            : max(0, $targetMinutes - $actualMinutes);
 
-        $attendance = $this->upsertAttendanceForDate((int) $validated['user_id'], $dateStr, [
+        $upsertAttributes = [
             'mode' => $validated['mode'],
+            'is_weekend' => $isWeekend,
             'check_in_at' => $checkInAt,
             'check_out_at' => $checkOutAt,
             'target_work_minutes' => $targetMinutes,
             'actual_work_minutes' => $actualMinutes,
             'shortage_minutes' => $shortageMinutes,
             'status' => $validated['status'],
+            'is_auto_closed' => false,
             'approved_by' => $request->user()->id,
             'approved_at' => now(),
             'notes' => "[Koreksi Admin] {$validated['notes']}",
-        ]);
+        ];
+
+        $shouldSyncWeekend = $isWeekend && array_key_exists('compensation_type', $validated) && $validated['compensation_type'] !== null;
+        if ($shouldSyncWeekend) {
+            $compType = $validated['compensation_type'];
+            $compStatus = $compType === 'none'
+                ? 'none'
+                : ($validated['compensation_status'] ?? 'approved');
+            if ($compStatus === 'none') {
+                $compStatus = 'approved';
+            }
+
+            $upsertAttributes['compensation_type'] = $compType;
+            $upsertAttributes['exchange_date'] = $compType === 'day_off_exchange' ? $validated['exchange_date'] : null;
+            $upsertAttributes['compensation_status'] = $compStatus;
+        } elseif (! $isWeekend) {
+            $upsertAttributes['compensation_type'] = 'none';
+            $upsertAttributes['exchange_date'] = null;
+            $upsertAttributes['compensation_status'] = 'none';
+        }
+
+        $attendance = $this->upsertAttendanceForDate((int) $validated['user_id'], $dateStr, $upsertAttributes);
+
+        if ($shouldSyncWeekend) {
+            $this->syncWeekendCompensationEffects(
+                $attendance->fresh(),
+                $oldCompensationType,
+                $oldExchangeDate,
+                $request->user()->id,
+            );
+        }
 
         if (! empty($validated['overtime_minutes']) && (int) $validated['overtime_minutes'] > 0) {
             $otStart = ($checkOutAt ?? Carbon::parse("{$dateStr} 18:00"))->copy()->addHour();
@@ -1808,6 +2008,95 @@ class AttendanceController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Keep auto-linked weekend Overtime and auto-locked Ganti Hari rows synchronized
+     * whenever a weekend attendance compensation option or status changes.
+     */
+    private function syncWeekendCompensationEffects(
+        Attendance $attendance,
+        ?string $oldCompensationType,
+        ?string $oldExchangeDate,
+        int $approverId,
+    ): void {
+        $weekendDateStr = $attendance->date->format('Y-m-d');
+        $newType = $attendance->compensation_type;
+        $newStatus = $attendance->compensation_status;
+        $newExchangeDate = $attendance->exchange_date?->format('Y-m-d');
+
+        // 1. Clean up old auto-locked Ganti Hari row when switching away or changing exchange date
+        if (
+            $oldCompensationType === 'day_off_exchange'
+            && $oldExchangeDate
+            && ($newType !== 'day_off_exchange' || $oldExchangeDate !== $newExchangeDate || $newStatus !== 'approved')
+        ) {
+            Attendance::query()
+                ->where('user_id', $attendance->user_id)
+                ->whereDate('date', $oldExchangeDate)
+                ->where('status', 'ganti_hari')
+                ->where('notes', 'like', "%{$weekendDateStr}%")
+                ->delete();
+        }
+
+        // 2. Clean up or sync weekend Overtime record so employees are never double-compensated
+        $existingWeekendOt = Overtime::query()
+            ->where('attendance_id', $attendance->id)
+            ->where('source', 'weekend')
+            ->first();
+
+        if ($newType === 'overtime' && in_array($newStatus, ['pending', 'approved', 'rejected'], true)) {
+            $duration = (int) ($attendance->actual_work_minutes ?? 0);
+            if ($duration <= 0 && $attendance->check_in_at && $attendance->check_out_at) {
+                $duration = max(0, (int) $attendance->check_in_at->diffInMinutes($attendance->check_out_at));
+            }
+            if ($duration <= 0) {
+                $duration = (int) ($attendance->target_work_minutes ?: 480);
+            }
+
+            $otPayload = [
+                'project_id' => $attendance->site_visit_project_id,
+                'start_at' => $attendance->check_in_at ?? $attendance->date->copy()->setTime(9, 0),
+                'end_at' => $attendance->check_out_at ?? ($attendance->check_in_at
+                    ? $attendance->check_in_at->copy()->addMinutes($duration)
+                    : $attendance->date->copy()->setTime(9, 0)->addMinutes($duration)),
+                'duration_minutes' => $duration,
+                'task_description' => $attendance->notes ?: 'Lembur kerja akhir pekan (Sabtu/Minggu)',
+                'status' => $newStatus,
+                'approved_by' => $newStatus !== 'pending' ? $approverId : null,
+                'approved_at' => $newStatus !== 'pending' ? now() : null,
+            ];
+
+            if ($existingWeekendOt) {
+                $existingWeekendOt->update($otPayload);
+            } elseif ($attendance->check_out_at || $newStatus === 'approved') {
+                Overtime::query()->create([
+                    'attendance_id' => $attendance->id,
+                    'user_id' => $attendance->user_id,
+                    'source' => 'weekend',
+                    ...$otPayload,
+                ]);
+            }
+        } elseif ($existingWeekendOt) {
+            $existingWeekendOt->delete();
+        }
+
+        // 3. Auto-lock the selected weekday when day_off_exchange is approved
+        if ($newType === 'day_off_exchange' && $newStatus === 'approved' && $newExchangeDate) {
+            $this->upsertAttendanceForDate($attendance->user_id, $newExchangeDate, [
+                'mode' => 'office',
+                'is_weekend' => false,
+                'compensation_type' => 'none',
+                'compensation_status' => 'approved',
+                'target_work_minutes' => 0,
+                'actual_work_minutes' => 0,
+                'shortage_minutes' => 0,
+                'status' => 'ganti_hari',
+                'approved_by' => $approverId,
+                'approved_at' => now(),
+                'notes' => "Libur Pengganti (Auto-Locked) dari kerja akhir pekan {$weekendDateStr}",
+            ]);
+        }
     }
 
     /**

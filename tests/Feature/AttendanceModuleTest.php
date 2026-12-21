@@ -1913,4 +1913,140 @@ class AttendanceModuleTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_super_admin_can_change_weekend_compensation_option_between_overtime_and_day_off(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $employee = User::factory()->create(['name' => 'Avyra Maritza']);
+        Employee::factory()->create(['user_id' => $employee->id]);
+
+        $weekendDate = '2026-12-19'; // Saturday
+        $exchangeDate = '2026-12-22'; // Tuesday
+
+        $weekendAttendance = Attendance::query()->create([
+            'user_id' => $employee->id,
+            'date' => $weekendDate,
+            'mode' => 'office',
+            'is_weekend' => true,
+            'compensation_type' => 'overtime',
+            'compensation_status' => 'pending',
+            'check_in_at' => Carbon::parse("{$weekendDate} 11:33:00"),
+            'check_out_at' => Carbon::parse("{$weekendDate} 20:33:00"),
+            'target_work_minutes' => 540,
+            'actual_work_minutes' => 540,
+            'shortage_minutes' => 0,
+            'status' => 'hadir',
+        ]);
+
+        Overtime::query()->create([
+            'attendance_id' => $weekendAttendance->id,
+            'user_id' => $employee->id,
+            'source' => 'weekend',
+            'start_at' => Carbon::parse("{$weekendDate} 11:33:00"),
+            'end_at' => Carbon::parse("{$weekendDate} 20:33:00"),
+            'duration_minutes' => 540,
+            'task_description' => 'Lembur weekend awal',
+            'status' => 'pending',
+        ]);
+
+        // Regular employee is forbidden
+        $this->actingAs($employee)
+            ->patch(route('attendance.approvals.weekend-option', $weekendAttendance), [
+                'compensation_type' => 'day_off_exchange',
+                'exchange_date' => $exchangeDate,
+            ])
+            ->assertForbidden();
+
+        // Super Admin switches overtime -> day_off_exchange (approved)
+        $this->actingAs($superAdmin)
+            ->patch(route('attendance.approvals.weekend-option', $weekendAttendance), [
+                'compensation_type' => 'day_off_exchange',
+                'exchange_date' => $exchangeDate,
+                'compensation_status' => 'approved',
+                'notes' => 'Disepakati ganti hari Selasa',
+            ])
+            ->assertRedirect();
+
+        $weekendAttendance->refresh();
+        $this->assertSame('day_off_exchange', $weekendAttendance->compensation_type);
+        $this->assertSame($exchangeDate, $weekendAttendance->exchange_date?->format('Y-m-d'));
+        $this->assertSame('approved', $weekendAttendance->compensation_status);
+
+        // Old weekend Overtime row must be deleted & new Ganti Hari row must be auto-locked
+        $this->assertDatabaseMissing('overtimes', [
+            'attendance_id' => $weekendAttendance->id,
+            'source' => 'weekend',
+        ]);
+        $this->assertDatabaseHas('attendances', [
+            'user_id' => $employee->id,
+            'date' => "{$exchangeDate} 00:00:00",
+            'status' => 'ganti_hari',
+        ]);
+
+        // Super Admin switches back to overtime via Koreksi Absen (manualAdjust)
+        $this->actingAs($superAdmin)
+            ->post(route('attendance.monitoring.adjust'), [
+                'adjust_type' => 'attendance',
+                'user_id' => $employee->id,
+                'date' => $weekendDate,
+                'mode' => 'office',
+                'status' => 'hadir',
+                'check_in_time' => '10:00',
+                'check_out_time' => '18:00',
+                'is_weekend' => true,
+                'compensation_type' => 'overtime',
+                'compensation_status' => 'approved',
+                'notes' => 'Koreksi kembali menjadi uang lembur weekend',
+            ])
+            ->assertRedirect();
+
+        // Old auto-locked Ganti Hari must be removed & approved weekend Overtime must exist
+        $this->assertDatabaseMissing('attendances', [
+            'user_id' => $employee->id,
+            'date' => "{$exchangeDate} 00:00:00",
+            'status' => 'ganti_hari',
+        ]);
+        $this->assertDatabaseHas('overtimes', [
+            'attendance_id' => $weekendAttendance->id,
+            'source' => 'weekend',
+            'status' => 'approved',
+            'duration_minutes' => 480,
+        ]);
+    }
+
+    public function test_monitoring_exposes_employee_payday_schedule_derived_from_join_date(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-21 09:00:00'));
+
+        $superAdmin = User::factory()->superAdmin()->create();
+        $latePay = User::factory()->create(['name' => 'Budi Tanggal 25']);
+        Employee::factory()->create([
+            'user_id' => $latePay->id,
+            'join_date' => '2025-03-25',
+            'work_type' => 'kantor',
+        ]);
+        $earlyPay = User::factory()->create(['name' => 'Ani Tanggal 05']);
+        Employee::factory()->create([
+            'user_id' => $earlyPay->id,
+            'join_date' => '2024-06-05',
+            'work_type' => 'lapangan',
+        ]);
+
+        $this->actingAs($superAdmin)
+            ->get(route('attendance.monitoring', ['month' => 12, 'year' => 2026]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Attendance/Monitoring')
+                ->has('paydaySchedule', 2)
+                ->where('paydaySchedule.0.name', 'Ani Tanggal 05')
+                ->where('paydaySchedule.0.payday_day', 5)
+                ->where('paydaySchedule.0.payday_status', 'passed')
+                ->where('paydaySchedule.1.name', 'Budi Tanggal 25')
+                ->where('paydaySchedule.1.payday_day', 25)
+                ->where('paydaySchedule.1.payday_status', 'soon')
+                ->where('paydaySchedule.1.payday_days_remaining', 4)
+            );
+
+        Carbon::setTestNow();
+    }
 }

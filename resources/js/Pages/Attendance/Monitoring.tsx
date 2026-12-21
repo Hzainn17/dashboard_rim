@@ -2,6 +2,7 @@ import * as React from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
+    Banknote,
     Building2,
     CalendarCheck,
     CalendarDays,
@@ -12,8 +13,10 @@ import {
     Download,
     HardHat,
     List,
+    Lock,
     MessageCircle,
     PencilLine,
+    Search,
     Send,
     SlidersHorizontal,
     Timer,
@@ -41,6 +44,14 @@ type RecapRow = {
     position: string;
     department: string;
     work_type?: 'kantor' | 'lapangan';
+    join_date?: string | null;
+    join_date_formatted?: string | null;
+    payday_day?: number | null;
+    payday_date?: string | null;
+    payday_date_formatted?: string | null;
+    payday_days_remaining?: number | null;
+    payday_status?: 'today' | 'soon' | 'upcoming' | 'passed' | 'unset';
+    tenure_label?: string;
     present_days: number;
     site_visit_days: number;
     kurang_jam_days: number;
@@ -66,6 +77,23 @@ type RecapRow = {
     overtime_amount?: number;
 };
 
+type PaydayScheduleRow = {
+    user_id: number;
+    name: string;
+    employee_code: string;
+    position: string;
+    department: string;
+    work_type?: 'kantor' | 'lapangan';
+    join_date?: string | null;
+    join_date_formatted?: string | null;
+    payday_day?: number | null;
+    payday_date?: string | null;
+    payday_date_formatted?: string | null;
+    payday_days_remaining?: number | null;
+    payday_status?: 'today' | 'soon' | 'upcoming' | 'passed' | 'unset';
+    tenure_label?: string;
+};
+
 type RecentLog = {
     id: number;
     user_id: number;
@@ -73,6 +101,10 @@ type RecentLog = {
     employee_code: string;
     date: string;
     mode: 'office' | 'site_visit' | 'wfh';
+    is_weekend?: boolean;
+    compensation_type?: 'none' | 'overtime' | 'day_off_exchange';
+    exchange_date?: string | null;
+    compensation_status?: 'none' | 'pending' | 'approved' | 'rejected';
     check_in_time?: string | null;
     check_out_time?: string | null;
     actual_work_minutes?: number | null;
@@ -112,6 +144,7 @@ interface Props {
     };
     todayLatePermits?: TodayLatePermit[];
     monthlyRecap: RecapRow[];
+    paydaySchedule?: PaydayScheduleRow[];
     recentLogs: RecentLog[];
     overtimeLogs: OvertimeLog[];
     projects: Array<{ id: number; name: string }>;
@@ -179,10 +212,28 @@ function formatOvertimeDateShort(dateStr: string): string {
     return `${String(d).padStart(2, '0')} ${monName}`;
 }
 
+function getInitials(name: string): string {
+    return name
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((part) => part[0]?.toUpperCase() ?? '')
+        .join('');
+}
+
+function isIsoWeekend(dateStr: string): boolean {
+    if (!dateStr) return false;
+    const [y, m, d] = dateStr.split('-').map(Number);
+    if (!y || !m || !d) return false;
+    const dow = new Date(y, m - 1, d).getDay();
+    return dow === 0 || dow === 6;
+}
+
 export default function AttendanceMonitoring({
     todayTracker,
     todayLatePermits = [],
     monthlyRecap,
+    paydaySchedule = [],
     recentLogs,
     overtimeLogs = [],
     projects = [],
@@ -197,6 +248,9 @@ export default function AttendanceMonitoring({
     const [adjustTab, setAdjustTab] = useState<'attendance' | 'overtime'>('attendance');
     const [logTab, setLogTab] = useState<'attendance' | 'overtime'>('attendance');
     const [attendanceView, setAttendanceView] = useState<'calendar' | 'table'>('calendar');
+    const [recapSearch, setRecapSearch] = useState('');
+    const [recapWorkType, setRecapWorkType] = useState<'all' | 'kantor' | 'lapangan'>('all');
+    const [showPaydayDetail, setShowPaydayDetail] = useState(true);
     const [selectedCell, setSelectedCell] = useState<{
         employee: RecapRow;
         dateStr: string;
@@ -477,6 +531,10 @@ export default function AttendanceMonitoring({
         check_out_time: '17:00',
         overtime_minutes: 0,
         overtime_project_id: projects[0]?.id ?? '',
+        is_weekend: isIsoWeekend(todayStr),
+        compensation_type: 'overtime' as 'none' | 'overtime' | 'day_off_exchange',
+        exchange_date: '',
+        compensation_status: 'approved' as 'none' | 'pending' | 'approved' | 'rejected',
         notes: '',
     });
 
@@ -499,6 +557,7 @@ export default function AttendanceMonitoring({
         existingLog?: RecentLog | null,
     ) => {
         if (existingLog) {
+            const logIsWeekend = Boolean(existingLog.is_weekend) || isIsoWeekend(existingLog.date);
             adjustForm.setData({
                 adjust_type: 'attendance',
                 user_id: existingLog.user_id,
@@ -509,19 +568,97 @@ export default function AttendanceMonitoring({
                 check_out_time: existingLog.check_out_time || '17:00',
                 overtime_minutes: 0,
                 overtime_project_id: projects[0]?.id ?? '',
+                is_weekend: logIsWeekend,
+                compensation_type: existingLog.compensation_type || (logIsWeekend ? 'overtime' : 'none'),
+                exchange_date: existingLog.exchange_date || '',
+                compensation_status:
+                    existingLog.compensation_status && existingLog.compensation_status !== 'none'
+                        ? existingLog.compensation_status
+                        : 'approved',
                 notes: existingLog.notes || '',
             });
         } else {
-            if (userId) {
-                adjustForm.setData('user_id', userId);
-            }
-            if (presetDate) {
-                adjustForm.setData('date', presetDate);
-            }
+            const targetDate = presetDate || adjustForm.data.date || todayStr;
+            const dateIsWeekend = isIsoWeekend(targetDate);
+            adjustForm.setData((prev) => ({
+                ...prev,
+                user_id: userId ?? prev.user_id,
+                date: targetDate,
+                is_weekend: dateIsWeekend,
+                compensation_type: dateIsWeekend ? (prev.compensation_type === 'none' ? 'overtime' : prev.compensation_type) : 'none',
+                compensation_status: dateIsWeekend ? 'approved' : 'none',
+            }));
         }
         setAdjustTab('attendance');
         setAdjustModalOpen(true);
     };
+
+    const filteredRecap = useMemo(() => {
+        const q = recapSearch.trim().toLowerCase();
+        return monthlyRecap.filter((row) => {
+            if (recapWorkType !== 'all' && (row.work_type ?? 'kantor') !== recapWorkType) {
+                return false;
+            }
+            if (!q) return true;
+            return (
+                row.name.toLowerCase().includes(q) ||
+                row.employee_code.toLowerCase().includes(q) ||
+                row.position.toLowerCase().includes(q) ||
+                row.department.toLowerCase().includes(q)
+            );
+        });
+    }, [monthlyRecap, recapSearch, recapWorkType]);
+
+    const recapTotals = useMemo(() => {
+        return filteredRecap.reduce(
+            (acc, row) => {
+                acc.present += row.present_days;
+                acc.siteVisit += row.site_visit_days;
+                acc.netShortage += row.net_shortage_minutes ?? row.shortage_minutes;
+                acc.leave += row.leave_days;
+                acc.gantiHari += row.ganti_hari_days;
+                acc.overtimeMinutes += row.overtime_minutes ?? Math.round(row.overtime_hours * 60);
+                acc.overtimeAmount += row.overtime_amount ?? 0;
+                return acc;
+            },
+            {
+                present: 0,
+                siteVisit: 0,
+                netShortage: 0,
+                leave: 0,
+                gantiHari: 0,
+                overtimeMinutes: 0,
+                overtimeAmount: 0,
+            },
+        );
+    }, [filteredRecap]);
+
+    const effectivePaydaySchedule = useMemo(() => {
+        if (paydaySchedule.length > 0) return paydaySchedule;
+        return [...monthlyRecap]
+            .sort((a, b) => (a.payday_day ?? 99) - (b.payday_day ?? 99))
+            .map((r) => ({
+                user_id: r.user_id,
+                name: r.name,
+                employee_code: r.employee_code,
+                position: r.position,
+                department: r.department,
+                work_type: r.work_type,
+                join_date: r.join_date,
+                join_date_formatted: r.join_date_formatted,
+                payday_day: r.payday_day,
+                payday_date: r.payday_date,
+                payday_date_formatted: r.payday_date_formatted,
+                payday_days_remaining: r.payday_days_remaining,
+                payday_status: r.payday_status,
+                tenure_label: r.tenure_label,
+            }));
+    }, [paydaySchedule, monthlyRecap]);
+
+    const upcomingPaydayCount = useMemo(
+        () => effectivePaydaySchedule.filter((p) => p.payday_status === 'today' || p.payday_status === 'soon').length,
+        [effectivePaydaySchedule],
+    );
 
     const openOvertimeAdjust = (userId?: number, existingOt?: OvertimeLog) => {
         if (existingOt) {
@@ -778,178 +915,499 @@ export default function AttendanceMonitoring({
                         </section>
                     )}
 
-                    {/* Monthly Recap Table */}
-                    <section className="flex flex-col overflow-hidden rounded-[22px] border border-slate-200/70 bg-white shadow-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                    {/* Monthly Recap Table — Polished Executive Layout */}
+                    <section className="flex flex-col overflow-hidden rounded-[22px] border border-slate-200/80 bg-white shadow-[0_2px_12px_-4px_rgba(15,23,42,0.05)]">
+                        <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
                             <div>
-                                <h2 className="text-[14.5px] font-semibold text-[#151A1C]">
-                                    Tabel Rekapitulasi Kehadiran &amp; Lembur Bulanan
-                                </h2>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h2 className="text-[15px] font-bold tracking-tight text-[#151A1C]">
+                                        Rekapitulasi Kehadiran &amp; Lembur Bulanan
+                                    </h2>
+                                    <span className="font-num rounded-full bg-[#EAF2F3] px-2.5 py-0.5 text-[11px] font-semibold text-[#2E5557]">
+                                        {filteredRecap.length} staf
+                                    </span>
+                                </div>
                                 <p className="mt-0.5 text-xs text-slate-400">
-                                    Data kehadiran dan jam lembur ini otomatis ditarik saat kalkulasi Payroll Gaji
+                                    Terhubung otomatis ke kalkulasi Payroll Gaji · tanggal gajian mengacu pada tanggal masuk kerja di Data Karyawan
                                 </p>
                             </div>
 
-                            <div className="flex items-center gap-2">
-                                <SlidersHorizontal className="size-3.5 text-slate-400" />
-                                <select
-                                    value={filters.month}
-                                    onChange={(e) =>
-                                        handleFilterChange(Number(e.target.value), filters.year)
-                                    }
-                                    className="h-8 rounded-full border border-slate-200/80 bg-[#F6F8F9] px-3 text-xs font-medium text-[#151A1C] outline-none focus:border-[#46797B]"
-                                >
-                                    {monthNames.map((name, idx) => (
-                                        <option key={name} value={idx + 1}>
-                                            {name}
-                                        </option>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div className="relative">
+                                    <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-400" />
+                                    <input
+                                        type="text"
+                                        value={recapSearch}
+                                        onChange={(e) => setRecapSearch(e.target.value)}
+                                        placeholder="Cari nama / NIK..."
+                                        className="h-8 w-40 rounded-full border border-slate-200/80 bg-[#F6F8F9] pr-3 pl-8 text-xs text-[#151A1C] outline-none placeholder:text-slate-400 focus:border-[#46797B] focus:bg-white sm:w-44"
+                                    />
+                                </div>
+
+                                <div className="inline-flex rounded-full bg-[#F6F8F9] p-0.5 text-[11px] font-semibold ring-1 ring-slate-200/70">
+                                    {(
+                                        [
+                                            { key: 'all', label: 'Semua' },
+                                            { key: 'kantor', label: 'Kantor' },
+                                            { key: 'lapangan', label: 'Lapangan' },
+                                        ] as const
+                                    ).map((tab) => (
+                                        <button
+                                            key={tab.key}
+                                            type="button"
+                                            onClick={() => setRecapWorkType(tab.key)}
+                                            className={cn(
+                                                'rounded-full px-2.5 py-1 transition',
+                                                recapWorkType === tab.key
+                                                    ? 'bg-white text-[#151A1C] shadow-xs'
+                                                    : 'text-slate-500 hover:text-[#151A1C]',
+                                            )}
+                                        >
+                                            {tab.label}
+                                        </button>
                                     ))}
-                                </select>
-                                <select
-                                    value={filters.year}
-                                    onChange={(e) =>
-                                        handleFilterChange(filters.month, Number(e.target.value))
-                                    }
-                                    className="h-8 rounded-full border border-slate-200/80 bg-[#F6F8F9] px-3 text-xs font-medium text-[#151A1C] outline-none focus:border-[#46797B]"
-                                >
-                                    {[2025, 2026, 2027].map((yr) => (
-                                        <option key={yr} value={yr}>
-                                            {yr}
-                                        </option>
-                                    ))}
-                                </select>
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                    <SlidersHorizontal className="size-3.5 text-slate-400" />
+                                    <select
+                                        value={filters.month}
+                                        onChange={(e) =>
+                                            handleFilterChange(Number(e.target.value), filters.year)
+                                        }
+                                        className="h-8 rounded-full border border-slate-200/80 bg-[#F6F8F9] px-3 text-xs font-medium text-[#151A1C] outline-none focus:border-[#46797B]"
+                                    >
+                                        {monthNames.map((name, idx) => (
+                                            <option key={name} value={idx + 1}>
+                                                {name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <select
+                                        value={filters.year}
+                                        onChange={(e) =>
+                                            handleFilterChange(filters.month, Number(e.target.value))
+                                        }
+                                        className="h-8 rounded-full border border-slate-200/80 bg-[#F6F8F9] px-3 text-xs font-medium text-[#151A1C] outline-none focus:border-[#46797B]"
+                                    >
+                                        {[2025, 2026, 2027].map((yr) => (
+                                            <option key={yr} value={yr}>
+                                                {yr}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
                             </div>
                         </div>
 
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left text-sm">
+                            <table className="w-full text-left text-xs">
                                 <thead>
-                                    <tr className="border-b bg-muted/40 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+                                    <tr className="border-b border-slate-100 bg-slate-50/85 text-[10.5px] font-semibold tracking-wider text-slate-500 uppercase">
                                         <th className="px-5 py-3">Karyawan</th>
-                                        <th className="px-4 py-3">Divisi</th>
-                                        <th className="px-4 py-3 text-center">Hari Hadir</th>
-                                        <th className="px-4 py-3 text-center">Site Visit</th>
-                                        <th className="px-4 py-3 text-center">Akumulasi Kurang Jam</th>
-                                        <th className="px-4 py-3 text-center">Izin / Cuti</th>
-                                        <th className="px-4 py-3 text-center">Ganti Hari</th>
-                                        <th className="px-4 py-3 text-center">Lembur Approved</th>
-                                        <th className="px-5 py-3 text-right">Koreksi Manual</th>
+                                        <th className="px-3.5 py-3">Divisi &amp; Tipe</th>
+                                        <th className="px-3.5 py-3 text-center">Hadir</th>
+                                        <th className="px-3.5 py-3 text-center">Site Visit</th>
+                                        <th className="px-3.5 py-3 text-center">Saldo / Kurang Jam</th>
+                                        <th className="px-3.5 py-3 text-center">Izin / Cuti</th>
+                                        <th className="px-3.5 py-3 text-center">Ganti Hari</th>
+                                        <th className="px-3.5 py-3 text-center">Lembur Approved</th>
+                                        <th className="px-5 py-3 text-right">Aksi</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y">
-                                    {monthlyRecap.map((row) => (
-                                        <tr key={row.user_id} className="hover:bg-muted/30">
-                                            <td className="px-5 py-3.5">
-                                                <p className="font-medium">{row.name}</p>
-                                                <p className="text-xs text-muted-foreground">
-                                                    <span className="font-mono text-primary">
-                                                        {row.employee_code}
-                                                    </span>{' '}
-                                                    · {row.position}
-                                                </p>
+                                <tbody className="divide-y divide-slate-100">
+                                    {filteredRecap.length === 0 ? (
+                                        <tr>
+                                            <td
+                                                colSpan={9}
+                                                className="px-5 py-10 text-center text-xs text-slate-400"
+                                            >
+                                                Tidak ada karyawan yang cocok dengan filter pencarian.
                                             </td>
-                                            <td className="px-4 py-3.5 text-xs text-muted-foreground">
-                                                {row.department}
-                                            </td>
-                                            <td className="px-4 py-3.5 text-center font-mono text-xs font-semibold">
-                                                {row.present_days} hr
-                                            </td>
-                                            <td className="px-4 py-3.5 text-center font-mono text-xs">
-                                                {row.site_visit_days} hr
-                                            </td>
-                                            <td className="px-4 py-3.5 text-center font-mono text-xs">
-                                                {(() => {
-                                                    const raw = row.raw_shortage_minutes ?? row.shortage_minutes;
-                                                    const offset = row.offset_minutes ?? 0;
-                                                    const net = row.net_shortage_minutes ?? row.shortage_minutes;
-                                                    const lateCount = row.late_permit_count ?? 0;
+                                        </tr>
+                                    ) : (
+                                        filteredRecap.map((row) => {
+                                            const raw = row.raw_shortage_minutes ?? row.shortage_minutes;
+                                            const offset = row.offset_minutes ?? 0;
+                                            const net = row.net_shortage_minutes ?? row.shortage_minutes;
+                                            const lateCount = row.late_permit_count ?? 0;
 
-                                                    return (
+                                            return (
+                                                <tr
+                                                    key={row.user_id}
+                                                    className="group transition-colors hover:bg-[#F7FAFB]"
+                                                >
+                                                    <td className="px-5 py-3.5">
+                                                        <div className="flex items-center gap-3">
+                                                            <span
+                                                                className={cn(
+                                                                    'flex size-9 shrink-0 items-center justify-center rounded-full text-[11px] font-bold tracking-tight',
+                                                                    row.work_type === 'lapangan'
+                                                                        ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-200/80'
+                                                                        : 'bg-[#EAF2F3] text-[#24494B] ring-1 ring-[#46797B]/20',
+                                                                )}
+                                                            >
+                                                                {getInitials(row.name)}
+                                                            </span>
+                                                            <div className="min-w-0">
+                                                                <p className="truncate text-[13px] font-semibold text-[#151A1C]">
+                                                                    {row.name}
+                                                                </p>
+                                                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                                                                    <span className="font-mono font-semibold text-[#46797B]">
+                                                                        {row.employee_code}
+                                                                    </span>
+                                                                    <span>·</span>
+                                                                    <span className="truncate">{row.position}</span>
+                                                                    {row.payday_day && (
+                                                                        <>
+                                                                            <span>·</span>
+                                                                            <span
+                                                                                title={
+                                                                                    row.join_date_formatted
+                                                                                        ? `Masuk kerja: ${row.join_date_formatted}`
+                                                                                        : undefined
+                                                                                }
+                                                                                className={cn(
+                                                                                    'font-num inline-flex items-center rounded px-1.5 py-px text-[10px] font-semibold',
+                                                                                    row.payday_status === 'today'
+                                                                                        ? 'bg-emerald-100 text-emerald-800'
+                                                                                        : row.payday_status === 'soon'
+                                                                                          ? 'bg-amber-100 text-amber-900'
+                                                                                          : 'bg-slate-100 text-slate-600',
+                                                                                )}
+                                                                            >
+                                                                                Gajian tgl {row.payday_day}
+                                                                            </span>
+                                                                        </>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+
+                                                    <td className="px-3.5 py-3.5">
+                                                        <p className="text-xs font-medium text-slate-700">
+                                                            {row.department}
+                                                        </p>
+                                                        <span
+                                                            className={cn(
+                                                                'mt-0.5 inline-flex rounded-md px-1.5 py-px text-[10px] font-semibold',
+                                                                row.work_type === 'lapangan'
+                                                                    ? 'bg-amber-50 text-amber-800'
+                                                                    : 'bg-slate-100 text-slate-600',
+                                                            )}
+                                                        >
+                                                            {row.work_type === 'lapangan' ? 'Lapangan' : 'Kantor'}
+                                                        </span>
+                                                    </td>
+
+                                                    <td className="font-num px-3.5 py-3.5 text-center">
+                                                        {row.present_days > 0 ? (
+                                                            <span className="inline-flex min-w-[46px] items-center justify-center rounded-lg bg-emerald-50 px-2 py-1 font-semibold text-emerald-800">
+                                                                {row.present_days} hr
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-slate-300">—</span>
+                                                        )}
+                                                    </td>
+
+                                                    <td className="font-num px-3.5 py-3.5 text-center">
+                                                        {row.site_visit_days > 0 ? (
+                                                            <span className="inline-flex min-w-[46px] items-center justify-center rounded-lg bg-amber-50 px-2 py-1 font-semibold text-amber-800">
+                                                                {row.site_visit_days} hr
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-slate-300">—</span>
+                                                        )}
+                                                    </td>
+
+                                                    <td className="px-3.5 py-3.5 text-center">
                                                         <div className="flex flex-col items-center gap-1">
                                                             {net > 0 ? (
                                                                 <span
                                                                     title={`Kurang kotor ${raw}m · Tertutup ganti jam ${offset}m · Sisa ${net}m`}
-                                                                    className="rounded bg-warning/20 px-2 py-0.5 font-semibold text-amber-800"
+                                                                    className="font-num inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200/80"
                                                                 >
                                                                     Sisa -{net}m
                                                                 </span>
                                                             ) : raw > 0 ? (
                                                                 <span
                                                                     title={`Kurang kotor ${raw}m sudah tertutup seluruhnya oleh surplus jam kerja (+${offset}m)`}
-                                                                    className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800"
+                                                                    className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80"
                                                                 >
                                                                     Lunas ✓
                                                                 </span>
                                                             ) : (
-                                                                <span className="text-muted-foreground">0</span>
+                                                                <span className="text-slate-300">—</span>
                                                             )}
                                                             {(raw > 0 || lateCount > 0) && (
-                                                                <span className="font-sans text-[10px] text-muted-foreground">
+                                                                <span className="font-num text-[10px] text-slate-400">
                                                                     {raw > 0 && offset > 0
                                                                         ? `${raw}m · ganti +${offset}m`
                                                                         : raw > 0
-                                                                        ? `${row.kurang_jam_days}x kurang`
-                                                                        : ''}
+                                                                          ? `${row.kurang_jam_days}x kurang`
+                                                                          : ''}
                                                                     {raw > 0 && lateCount > 0 ? ' · ' : ''}
                                                                     {lateCount > 0 ? `${lateCount}x telat` : ''}
                                                                 </span>
                                                             )}
                                                         </div>
-                                                    );
-                                                })()}
+                                                    </td>
+
+                                                    <td className="font-num px-3.5 py-3.5 text-center">
+                                                        {row.leave_days > 0 ? (
+                                                            <span className="inline-flex min-w-[44px] items-center justify-center rounded-lg bg-purple-50 px-2 py-1 font-semibold text-purple-800">
+                                                                {row.leave_days} hr
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-slate-300">—</span>
+                                                        )}
+                                                    </td>
+
+                                                    <td className="font-num px-3.5 py-3.5 text-center">
+                                                        {row.ganti_hari_days > 0 ? (
+                                                            <span className="inline-flex min-w-[44px] items-center justify-center rounded-lg bg-indigo-50 px-2 py-1 font-semibold text-indigo-800">
+                                                                {row.ganti_hari_days} hr
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-slate-300">—</span>
+                                                        )}
+                                                    </td>
+
+                                                    <td className="px-3.5 py-3.5 text-center">
+                                                        {row.overtime_hours > 0 ? (
+                                                            <div className="flex flex-col items-center gap-0.5">
+                                                                <span className="font-num inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                                                                    +{row.overtime_hours} jam
+                                                                </span>
+                                                                {(row.overtime_amount ?? 0) > 0 && (
+                                                                    <span className="font-num text-[10px] text-slate-400">
+                                                                        {formatRupiah(row.overtime_amount ?? 0)}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        ) : (
+                                                            <span className="text-slate-300">—</span>
+                                                        )}
+                                                    </td>
+
+                                                    <td className="px-5 py-3.5 text-right">
+                                                        <div className="inline-flex items-center gap-1.5">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openAttendanceAdjust(row.user_id)}
+                                                                className="inline-flex h-7 items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-[#46797B]/40 hover:bg-[#EAF2F3] hover:text-[#24494B]"
+                                                            >
+                                                                <PencilLine className="size-3" />
+                                                                Absen
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openOvertimeAdjust(row.user_id)}
+                                                                className="inline-flex h-7 items-center gap-1 rounded-full border border-[#46797B]/25 bg-[#EAF2F3]/60 px-2.5 text-[11px] font-semibold text-[#24494B] transition hover:bg-[#EAF2F3]"
+                                                            >
+                                                                <Timer className="size-3" />
+                                                                + Lembur
+                                                            </button>
+                                                            {(row.overtime_hours > 0 ||
+                                                                employeesWithAnyOvertime.has(row.user_id)) && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openWaOvertimeModal(row.user_id)}
+                                                                    title={`Salin rekap lembur ${row.name} untuk WhatsApp`}
+                                                                    className="inline-flex h-7 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 text-[11px] font-semibold text-emerald-800 transition hover:bg-emerald-100"
+                                                                >
+                                                                    <MessageCircle className="size-3 text-emerald-700" />
+                                                                    WA
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })
+                                    )}
+                                </tbody>
+                                {filteredRecap.length > 0 && (
+                                    <tfoot>
+                                        <tr className="border-t border-slate-200 bg-slate-50/90 text-[11.5px] font-semibold text-slate-700">
+                                            <td colSpan={2} className="px-5 py-3">
+                                                Total Tim ({filteredRecap.length} karyawan)
                                             </td>
-                                            <td className="px-4 py-3.5 text-center font-mono text-xs">
-                                                {row.leave_days} hr
+                                            <td className="font-num px-3.5 py-3 text-center text-emerald-800">
+                                                {recapTotals.present} hr
                                             </td>
-                                            <td className="px-4 py-3.5 text-center font-mono text-xs">
-                                                {row.ganti_hari_days > 0 ? (
-                                                    <span className="rounded bg-purple-50 px-2 py-0.5 text-purple-800">
-                                                        {row.ganti_hari_days} hr
-                                                    </span>
-                                                ) : (
-                                                    <span className="text-muted-foreground">0</span>
+                                            <td className="font-num px-3.5 py-3 text-center text-amber-800">
+                                                {recapTotals.siteVisit} hr
+                                            </td>
+                                            <td className="font-num px-3.5 py-3 text-center text-amber-800">
+                                                {recapTotals.netShortage > 0
+                                                    ? `-${recapTotals.netShortage}m`
+                                                    : '0m'}
+                                            </td>
+                                            <td className="font-num px-3.5 py-3 text-center text-purple-800">
+                                                {recapTotals.leave} hr
+                                            </td>
+                                            <td className="font-num px-3.5 py-3 text-center text-indigo-800">
+                                                {recapTotals.gantiHari} hr
+                                            </td>
+                                            <td className="font-num px-3.5 py-3 text-center text-emerald-700">
+                                                +{formatHoursId(recapTotals.overtimeMinutes)} jam
+                                                {recapTotals.overtimeAmount > 0 && (
+                                                    <div className="text-[10px] font-medium text-slate-500">
+                                                        {formatRupiah(recapTotals.overtimeAmount)}
+                                                    </div>
                                                 )}
                                             </td>
-                                            <td className="px-4 py-3.5 text-center font-mono text-xs font-semibold text-success">
-                                                +{row.overtime_hours} jam
-                                            </td>
-                                            <td className="px-5 py-3.5 text-right">
-                                                <div className="inline-flex items-center gap-1.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openAttendanceAdjust(row.user_id)}
-                                                        className="inline-flex h-7 items-center gap-1 rounded-md border bg-background px-2.5 text-xs font-medium hover:bg-muted"
-                                                    >
-                                                        <PencilLine className="size-3" />
-                                                        Absen
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openOvertimeAdjust(row.user_id)}
-                                                        className="inline-flex h-7 items-center gap-1 rounded-md border bg-background px-2.5 text-xs font-medium text-primary hover:bg-accent"
-                                                    >
-                                                        <Timer className="size-3" />
-                                                        + Lembur
-                                                    </button>
-                                                    {(row.overtime_hours > 0 ||
-                                                        employeesWithAnyOvertime.has(row.user_id)) && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => openWaOvertimeModal(row.user_id)}
-                                                            title={`Salin rekap lembur ${row.name} untuk WhatsApp`}
-                                                            className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-                                                        >
-                                                            <MessageCircle className="size-3 text-emerald-700" />
-                                                            WA
-                                                        </button>
-                                                    )}
-                                                </div>
+                                            <td className="px-5 py-3 text-right text-[10.5px] font-normal text-slate-400">
+                                                {monthNames[filters.month - 1]} {filters.year}
                                             </td>
                                         </tr>
-                                    ))}
-                                </tbody>
+                                    </tfoot>
+                                )}
                             </table>
                         </div>
+                    </section>
+
+                    {/* Employee Payday Schedule Card (Derived from Join Date in Data Karyawan) */}
+                    <section className="overflow-hidden rounded-[22px] border border-slate-200/80 bg-white shadow-[0_2px_12px_-4px_rgba(15,23,42,0.05)]">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+                            <div className="flex items-center gap-3">
+                                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70">
+                                    <Banknote className="size-4" />
+                                </span>
+                                <div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <h2 className="text-[14.5px] font-bold tracking-tight text-[#151A1C]">
+                                            Jadwal Gajian Karyawan
+                                        </h2>
+                                        {upcomingPaydayCount > 0 && (
+                                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900">
+                                                {upcomingPaydayCount} gajian ≤7 hari
+                                            </span>
+                                        )}
+                                    </div>
+                                    <p className="text-xs text-slate-400">
+                                        Diambil otomatis dari <strong>Tanggal Masuk Kerja</strong> di Data Karyawan (urut dari tanggal paling awal bulan ini)
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <a
+                                    href={route('employees.index')}
+                                    className="rounded-full border border-slate-200/80 bg-white px-3 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                                >
+                                    Kelola di Data Karyawan ↗
+                                </a>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowPaydayDetail((v) => !v)}
+                                    className="rounded-full bg-[#F6F8F9] px-3 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200/70 transition hover:text-[#151A1C]"
+                                >
+                                    {showPaydayDetail ? 'Ringkas' : 'Tampilkan'}
+                                </button>
+                            </div>
+                        </div>
+
+                        {showPaydayDetail && (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead>
+                                        <tr className="border-b border-slate-100 bg-slate-50/85 text-[10.5px] font-semibold tracking-wider text-slate-500 uppercase">
+                                            <th className="px-5 py-2.5">Tgl Gajian / Bln</th>
+                                            <th className="px-4 py-2.5">Karyawan</th>
+                                            <th className="px-4 py-2.5">Tanggal Masuk Kerja</th>
+                                            <th className="px-4 py-2.5">Masa Kerja</th>
+                                            <th className="px-4 py-2.5">Gajian {monthNames[filters.month - 1]}</th>
+                                            <th className="px-5 py-2.5 text-right">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {effectivePaydaySchedule.length === 0 ? (
+                                            <tr>
+                                                <td
+                                                    colSpan={6}
+                                                    className="px-5 py-8 text-center text-xs text-slate-400"
+                                                >
+                                                    Belum ada data karyawan aktif.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            effectivePaydaySchedule.map((emp) => {
+                                                const daysLeft = emp.payday_days_remaining;
+                                                return (
+                                                    <tr
+                                                        key={emp.user_id}
+                                                        className={cn(
+                                                            'transition-colors hover:bg-[#F7FAFB]',
+                                                            emp.payday_status === 'today' && 'bg-emerald-50/45',
+                                                        )}
+                                                    >
+                                                        <td className="px-5 py-3">
+                                                            {emp.payday_day ? (
+                                                                <span className="font-num inline-flex items-center gap-1 rounded-lg bg-[#162328] px-2.5 py-1 text-[11px] font-bold text-white">
+                                                                    Tgl {String(emp.payday_day).padStart(2, '0')}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-slate-300">—</span>
+                                                            )}
+                                                        </td>
+                                                        <td className="px-4 py-3">
+                                                            <p className="font-semibold text-[#151A1C]">
+                                                                {emp.name}
+                                                            </p>
+                                                            <p className="text-[11px] text-slate-400">
+                                                                <span className="font-mono text-[#46797B]">
+                                                                    {emp.employee_code}
+                                                                </span>{' '}
+                                                                · {emp.position}
+                                                            </p>
+                                                        </td>
+                                                        <td className="font-num px-4 py-3 font-medium text-slate-700">
+                                                            {emp.join_date_formatted || (
+                                                                <span className="font-sans text-slate-400">
+                                                                    Belum diisi
+                                                                </span>
+                                                            )}
+                                                        </td>
+                                                        <td className="font-num px-4 py-3 text-slate-600">
+                                                            {emp.tenure_label || '—'}
+                                                        </td>
+                                                        <td className="font-num px-4 py-3 font-semibold text-slate-800">
+                                                            {emp.payday_date_formatted || '—'}
+                                                        </td>
+                                                        <td className="px-5 py-3 text-right">
+                                                            {emp.payday_status === 'today' ? (
+                                                                <span className="inline-flex rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-800">
+                                                                    Gajian Hari Ini
+                                                                </span>
+                                                            ) : emp.payday_status === 'soon' && daysLeft !== null ? (
+                                                                <span className="font-num inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-amber-900">
+                                                                    {daysLeft} hr lagi
+                                                                </span>
+                                                            ) : emp.payday_status === 'upcoming' && daysLeft !== null ? (
+                                                                <span className="font-num inline-flex rounded-full bg-sky-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-sky-800">
+                                                                    {daysLeft} hr lagi
+                                                                </span>
+                                                            ) : emp.payday_status === 'passed' ? (
+                                                                <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-500">
+                                                                    Sudah lewat
+                                                                </span>
+                                                            ) : (
+                                                                <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-[10.5px] text-slate-400">
+                                                                    Tgl masuk kosong
+                                                                </span>
+                                                            )}
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
                     </section>
 
                     {/* Logs Section: Tabs for Daily Attendance Logs vs Overtime Logs */}
@@ -1421,6 +1879,27 @@ export default function AttendanceMonitoring({
                                             </div>
                                         </div>
 
+                                        {selectedCell.log.is_weekend && (
+                                            <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-amber-950">
+                                                <div>
+                                                    <p className="text-[10px] font-semibold uppercase text-amber-800">
+                                                        Opsi Lembur Akhir Pekan (Weekend)
+                                                    </p>
+                                                    <p className="mt-0.5 flex items-center gap-1 font-semibold">
+                                                        <Lock className="size-3 text-amber-700" />
+                                                        {selectedCell.log.compensation_type === 'day_off_exchange'
+                                                            ? `Ganti Hari Libur (${selectedCell.log.exchange_date || '—'})`
+                                                            : selectedCell.log.compensation_type === 'none'
+                                                              ? 'Tanpa Kompensasi Weekend'
+                                                              : 'Uang Lembur Weekend'}
+                                                    </p>
+                                                </div>
+                                                <span className="rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold capitalize text-amber-900 ring-1 ring-amber-200">
+                                                    {selectedCell.log.compensation_status ?? 'none'}
+                                                </span>
+                                            </div>
+                                        )}
+
                                         {selectedCell.log.site_visit_project_name && (
                                             <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-amber-950">
                                                 <div className="flex items-center justify-between gap-2">
@@ -1539,7 +2018,7 @@ export default function AttendanceMonitoring({
                             className="fixed inset-0 bg-black/30 backdrop-blur-xs"
                             onClick={() => setAdjustModalOpen(false)}
                         />
-                        <div className="relative z-10 w-full max-w-xl rounded-xl border bg-card shadow-xl">
+                        <div className="relative z-10 max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border bg-card shadow-2xl">
                             <div className="flex items-center justify-between border-b px-6 py-4">
                                 <div>
                                     <h3 className="text-base font-semibold">
@@ -1620,7 +2099,21 @@ export default function AttendanceMonitoring({
                                                 type="date"
                                                 required
                                                 value={adjustForm.data.date}
-                                                onChange={(e) => adjustForm.setData('date', e.target.value)}
+                                                onChange={(e) => {
+                                                    const nextDate = e.target.value;
+                                                    const wk = isIsoWeekend(nextDate);
+                                                    adjustForm.setData((prev) => ({
+                                                        ...prev,
+                                                        date: nextDate,
+                                                        is_weekend: wk,
+                                                        compensation_type: wk
+                                                            ? prev.compensation_type === 'none'
+                                                                ? 'overtime'
+                                                                : prev.compensation_type
+                                                            : 'none',
+                                                        compensation_status: wk ? 'approved' : 'none',
+                                                    }));
+                                                }}
                                                 className="h-9 w-full rounded-lg border bg-background px-3 text-sm outline-none"
                                             />
                                         </div>
@@ -1694,6 +2187,112 @@ export default function AttendanceMonitoring({
                                                 className="h-9 w-full rounded-lg border bg-background px-3 font-mono text-sm outline-none"
                                             />
                                         </div>
+                                    </div>
+
+                                    {/* Weekend Compensation Option Correction (Super Admin) */}
+                                    <div
+                                        className={cn(
+                                            'rounded-xl border p-3.5 transition-colors',
+                                            adjustForm.data.is_weekend
+                                                ? 'border-amber-200 bg-amber-50/55'
+                                                : 'border-slate-200 bg-slate-50/60',
+                                        )}
+                                    >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-900">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={adjustForm.data.is_weekend}
+                                                    onChange={(e) => {
+                                                        const checked = e.target.checked;
+                                                        adjustForm.setData((prev) => ({
+                                                            ...prev,
+                                                            is_weekend: checked,
+                                                            compensation_type: checked
+                                                                ? prev.compensation_type === 'none'
+                                                                    ? 'overtime'
+                                                                    : prev.compensation_type
+                                                                : 'none',
+                                                            compensation_status: checked ? 'approved' : 'none',
+                                                        }));
+                                                    }}
+                                                    className="rounded border-slate-300 text-[#46797B] focus:ring-[#46797B]"
+                                                />
+                                                Opsi Lembur / Kerja Akhir Pekan (Weekend)
+                                            </label>
+                                            {adjustForm.data.is_weekend && (
+                                                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                                                    Bisa diubah Super Admin
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        {adjustForm.data.is_weekend && (
+                                            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                                <div>
+                                                    <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                                                        Opsi Kompensasi Weekend
+                                                    </label>
+                                                    <select
+                                                        value={adjustForm.data.compensation_type}
+                                                        onChange={(e) =>
+                                                            adjustForm.setData(
+                                                                'compensation_type',
+                                                                e.target.value as 'none' | 'overtime' | 'day_off_exchange',
+                                                            )
+                                                        }
+                                                        className="h-8 w-full rounded-lg border border-amber-200 bg-white px-2.5 text-xs font-medium outline-none focus:border-[#46797B]"
+                                                    >
+                                                        <option value="overtime">Uang Lembur Weekend</option>
+                                                        <option value="day_off_exchange">Ganti Hari Libur</option>
+                                                        <option value="none">Tanpa Kompensasi Weekend</option>
+                                                    </select>
+                                                </div>
+
+                                                {adjustForm.data.compensation_type !== 'none' && (
+                                                    <div>
+                                                        <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                                                            Status Kompensasi
+                                                        </label>
+                                                        <select
+                                                            value={adjustForm.data.compensation_status}
+                                                            onChange={(e) =>
+                                                                adjustForm.setData(
+                                                                    'compensation_status',
+                                                                    e.target.value as
+                                                                        | 'none'
+                                                                        | 'pending'
+                                                                        | 'approved'
+                                                                        | 'rejected',
+                                                                )
+                                                            }
+                                                            className="h-8 w-full rounded-lg border border-amber-200 bg-white px-2.5 text-xs font-medium outline-none focus:border-[#46797B]"
+                                                        >
+                                                            <option value="approved">Approved (Aktif &amp; Sinkron)</option>
+                                                            <option value="pending">Pending</option>
+                                                            <option value="rejected">Rejected</option>
+                                                        </select>
+                                                    </div>
+                                                )}
+
+                                                {adjustForm.data.compensation_type === 'day_off_exchange' && (
+                                                    <div className="sm:col-span-2">
+                                                        <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                                                            Tanggal Libur Pengganti (Auto-Lock) *
+                                                        </label>
+                                                        <input
+                                                            type="date"
+                                                            required
+                                                            value={adjustForm.data.exchange_date}
+                                                            onChange={(e) =>
+                                                                adjustForm.setData('exchange_date', e.target.value)
+                                                            }
+                                                            className="h-8 w-full rounded-lg border border-amber-200 bg-white px-2.5 text-xs outline-none focus:border-[#46797B]"
+                                                        />
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
 
                                     {/* Optional Quick Overtime Addition */}

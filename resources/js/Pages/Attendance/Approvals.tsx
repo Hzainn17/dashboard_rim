@@ -10,6 +10,7 @@ import {
     HardHat,
     Lock,
     MapPin,
+    PencilLine,
     Sparkles,
     Timer,
     X,
@@ -113,6 +114,44 @@ export default function AttendanceApprovals({
     const initialRole = isAdmin ? 'admin' : 'karyawan';
 
     const [activeTab, setActiveTab] = useState<'site_visit' | 'leave' | 'overtime' | 'adjustment'>('site_visit');
+    const [editingWeekend, setEditingWeekend] = useState<SiteVisitItem | null>(null);
+    const [weekendOptionType, setWeekendOptionType] = useState<'overtime' | 'day_off_exchange' | 'none'>('overtime');
+    const [weekendExchangeDate, setWeekendExchangeDate] = useState('');
+    const [weekendOptionStatus, setWeekendOptionStatus] = useState<'pending' | 'approved' | 'rejected'>('pending');
+    const [weekendOptionNote, setWeekendOptionNote] = useState('');
+    const [savingWeekendOption, setSavingWeekendOption] = useState(false);
+
+    const openWeekendOptionModal = (sv: SiteVisitItem) => {
+        setEditingWeekend(sv);
+        setWeekendOptionType(sv.compensation_type || 'overtime');
+        setWeekendExchangeDate(sv.exchange_date || '');
+        setWeekendOptionStatus(
+            sv.compensation_status === 'approved' || sv.compensation_status === 'rejected'
+                ? sv.compensation_status
+                : 'pending',
+        );
+        setWeekendOptionNote('');
+    };
+
+    const handleSaveWeekendOption = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!editingWeekend) return;
+        setSavingWeekendOption(true);
+        router.patch(
+            route('attendance.approvals.weekend-option', editingWeekend.id),
+            {
+                compensation_type: weekendOptionType,
+                exchange_date: weekendOptionType === 'day_off_exchange' ? weekendExchangeDate : null,
+                compensation_status: weekendOptionType === 'none' ? 'none' : weekendOptionStatus,
+                notes: weekendOptionNote.trim() || null,
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => setEditingWeekend(null),
+                onFinish: () => setSavingWeekendOption(false),
+            },
+        );
+    };
 
     const handleSiteVisitAction = (id: number, action: 'approve' | 'reject') => {
         router.patch(
@@ -480,12 +519,35 @@ export default function AttendanceApprovals({
                                                                     />
                                                                 )}
                                                                 {sv.is_weekend && (
-                                                                    <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900 ring-1 ring-inset ring-amber-200">
-                                                                        <Lock className="size-3" />
-                                                                        {sv.compensation_type === 'day_off_exchange'
-                                                                            ? `Ganti Hari: Lock ${sv.exchange_date}`
-                                                                            : 'Opsi: Uang Lembur Weekend'}
-                                                                    </span>
+                                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                                        <span
+                                                                            className={cn(
+                                                                                'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset',
+                                                                                sv.compensation_type === 'day_off_exchange'
+                                                                                    ? 'bg-indigo-50 text-indigo-800 ring-indigo-200'
+                                                                                    : sv.compensation_type === 'none'
+                                                                                      ? 'bg-slate-100 text-slate-600 ring-slate-200'
+                                                                                      : 'bg-amber-50 text-amber-900 ring-amber-200',
+                                                                            )}
+                                                                        >
+                                                                            <Lock className="size-3" />
+                                                                            {sv.compensation_type === 'day_off_exchange'
+                                                                                ? `Ganti Hari: ${sv.exchange_date || '—'}`
+                                                                                : sv.compensation_type === 'none'
+                                                                                  ? 'Tanpa Kompensasi'
+                                                                                  : 'Opsi: Uang Lembur Weekend'}
+                                                                        </span>
+                                                                        {auth?.user?.role === 'super_admin' && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => openWeekendOptionModal(sv)}
+                                                                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-700 transition hover:border-[#46797B]/50 hover:bg-[#EAF2F3] hover:text-[#24494B]"
+                                                                            >
+                                                                                <PencilLine className="size-2.5" />
+                                                                                Ubah Opsi
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
                                                                 )}
                                                             </div>
                                                         </td>
@@ -528,9 +590,21 @@ export default function AttendanceApprovals({
                                                                     </button>
                                                                 </div>
                                                             ) : (
-                                                                <span className="text-xs text-muted-foreground">
-                                                                    Selesai diverifikasi
-                                                                </span>
+                                                                <div className="inline-flex items-center gap-2">
+                                                                    <span className="text-xs text-muted-foreground">
+                                                                        Selesai diverifikasi
+                                                                    </span>
+                                                                    {sv.is_weekend && auth?.user?.role === 'super_admin' && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => openWeekendOptionModal(sv)}
+                                                                            className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700 transition hover:border-[#46797B]/50 hover:bg-[#EAF2F3] hover:text-[#24494B]"
+                                                                        >
+                                                                            <PencilLine className="size-3" />
+                                                                            Koreksi
+                                                                        </button>
+                                                                    )}
+                                                                </div>
                                                             )}
                                                         </td>
                                                     </tr>
@@ -947,6 +1021,162 @@ export default function AttendanceApprovals({
                         )}
                     </section>
                 </div>
+
+                {/* Modal: Koreksi Opsi Lembur Weekend (Super Admin Only) */}
+                {editingWeekend && (
+                    <div
+                        onClick={() => setEditingWeekend(null)}
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs"
+                    >
+                        <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                        >
+                            <div className="flex items-start justify-between border-b border-slate-100 px-5 py-4">
+                                <div>
+                                    <p className="text-[10.5px] font-semibold tracking-[0.12em] text-[#46797B] uppercase">
+                                        Koreksi Opsi Akhir Pekan
+                                    </p>
+                                    <h3 className="mt-0.5 text-base font-bold text-[#151A1C]">
+                                        {editingWeekend.user_name}
+                                    </h3>
+                                    <p className="font-num text-xs text-slate-500">
+                                        {editingWeekend.employee_code} · {editingWeekend.date} (
+                                        {editingWeekend.check_in_time ?? '—'} –{' '}
+                                        {editingWeekend.check_out_time ?? 'Aktif'})
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setEditingWeekend(null)}
+                                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                >
+                                    <X className="size-4" />
+                                </button>
+                            </div>
+
+                            <form onSubmit={handleSaveWeekendOption} className="space-y-4 p-5 text-xs">
+                                <div className="space-y-2">
+                                    <label className="block font-semibold text-slate-700">
+                                        Pilih Opsi Kompensasi Weekend
+                                    </label>
+                                    <div className="grid grid-cols-1 gap-2">
+                                        {(
+                                            [
+                                                {
+                                                    value: 'overtime',
+                                                    title: 'Uang Lembur Weekend',
+                                                    desc: 'Masuk ke rekap jam lembur & dihitung ke Payroll (otomatis menghapus kunci ganti hari lama).',
+                                                },
+                                                {
+                                                    value: 'day_off_exchange',
+                                                    title: 'Ganti Hari Libur',
+                                                    desc: 'Mengunci tanggal hari kerja pilihan sebagai libur pengganti (otomatis menghapus lembur weekend lama).',
+                                                },
+                                                {
+                                                    value: 'none',
+                                                    title: 'Tanpa Kompensasi Weekend',
+                                                    desc: 'Menghapus lembur weekend & kunci ganti hari terkait.',
+                                                },
+                                            ] as const
+                                        ).map((opt) => (
+                                            <label
+                                                key={opt.value}
+                                                className={cn(
+                                                    'flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition',
+                                                    weekendOptionType === opt.value
+                                                        ? 'border-[#46797B] bg-[#EAF2F3]/60 ring-1 ring-[#46797B]/25'
+                                                        : 'border-slate-200 hover:bg-slate-50',
+                                                )}
+                                            >
+                                                <input
+                                                    type="radio"
+                                                    name="weekend_option"
+                                                    value={opt.value}
+                                                    checked={weekendOptionType === opt.value}
+                                                    onChange={() => setWeekendOptionType(opt.value)}
+                                                    className="mt-0.5 text-[#46797B] focus:ring-[#46797B]"
+                                                />
+                                                <div>
+                                                    <p className="font-semibold text-slate-900">{opt.title}</p>
+                                                    <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                                                        {opt.desc}
+                                                    </p>
+                                                </div>
+                                            </label>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {weekendOptionType === 'day_off_exchange' && (
+                                    <div>
+                                        <label className="mb-1 block font-semibold text-slate-700">
+                                            Tanggal Libur Pengganti (Auto-Lock) *
+                                        </label>
+                                        <input
+                                            type="date"
+                                            required
+                                            value={weekendExchangeDate}
+                                            onChange={(e) => setWeekendExchangeDate(e.target.value)}
+                                            className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs outline-none focus:border-[#46797B]"
+                                        />
+                                    </div>
+                                )}
+
+                                {weekendOptionType !== 'none' && (
+                                    <div>
+                                        <label className="mb-1 block font-semibold text-slate-700">
+                                            Status Kompensasi
+                                        </label>
+                                        <select
+                                            value={weekendOptionStatus}
+                                            onChange={(e) =>
+                                                setWeekendOptionStatus(
+                                                    e.target.value as 'pending' | 'approved' | 'rejected',
+                                                )
+                                            }
+                                            className="h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs outline-none focus:border-[#46797B]"
+                                        >
+                                            <option value="pending">Pending (Menunggu Keputusan)</option>
+                                            <option value="approved">Approved (Langsung Setujui &amp; Sinkron)</option>
+                                            <option value="rejected">Rejected (Ditolak)</option>
+                                        </select>
+                                    </div>
+                                )}
+
+                                <div>
+                                    <label className="mb-1 block font-semibold text-slate-700">
+                                        Catatan Koreksi (Opsional)
+                                    </label>
+                                    <textarea
+                                        rows={2}
+                                        value={weekendOptionNote}
+                                        onChange={(e) => setWeekendOptionNote(e.target.value)}
+                                        placeholder="Contoh: Disepakati ganti hari di hari Selasa atas izin owner"
+                                        className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs outline-none focus:border-[#46797B]"
+                                    />
+                                </div>
+
+                                <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => setEditingWeekend(null)}
+                                        className="h-9 rounded-full border border-slate-200 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                                    >
+                                        Batal
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={savingWeekendOption}
+                                        className="h-9 rounded-full bg-[#162328] px-5 text-xs font-semibold text-white hover:bg-[#1E3B42] disabled:opacity-50"
+                                    >
+                                        {savingWeekendOption ? 'Menyimpan...' : 'Simpan Opsi Weekend'}
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                )}
             </AppShell>
         </>
     );
