@@ -2030,6 +2030,17 @@ class AttendanceModuleTest extends TestCase
             'user_id' => $earlyPay->id,
             'join_date' => '2024-06-05',
             'work_type' => 'lapangan',
+            'overtime_rate_per_hour' => '0.00',
+        ]);
+
+        Overtime::query()->create([
+            'user_id' => $earlyPay->id,
+            'source' => 'regular',
+            'start_at' => Carbon::parse('2026-12-10 19:00:00'),
+            'end_at' => Carbon::parse('2026-12-10 21:00:00'),
+            'duration_minutes' => 120,
+            'task_description' => 'Lembur pengecekan progres',
+            'status' => 'approved',
         ]);
 
         $this->actingAs($superAdmin)
@@ -2041,6 +2052,9 @@ class AttendanceModuleTest extends TestCase
                 ->where('paydaySchedule.0.name', 'Ani Tanggal 05')
                 ->where('paydaySchedule.0.payday_day', 5)
                 ->where('paydaySchedule.0.payday_status', 'passed')
+                ->where('paydaySchedule.0.overtime_hours', 2)
+                ->where('paydaySchedule.0.overtime_rate_per_hour', 25000)
+                ->where('paydaySchedule.0.overtime_amount', 50000)
                 ->where('paydaySchedule.1.name', 'Budi Tanggal 25')
                 ->where('paydaySchedule.1.payday_day', 25)
                 ->where('paydaySchedule.1.payday_status', 'soon')

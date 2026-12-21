@@ -61,11 +61,13 @@ function DropdownMenuTrigger({
 
 function DropdownMenuContent({
     align = 'start',
+    side = 'bottom',
     className,
     children,
     ...props
 }: React.ComponentProps<'div'> & {
     align?: 'start' | 'end' | 'center';
+    side?: 'bottom' | 'top';
 }) {
     const ctx = React.useContext(DropdownContext);
     if (!ctx?.open) return null;
@@ -74,7 +76,8 @@ function DropdownMenuContent({
             data-slot="dropdown-menu-content"
             role="menu"
             className={cn(
-                'absolute top-full z-50 mt-1.5 min-w-32 overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none',
+                'absolute z-50 min-w-32 overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none',
+                side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5',
                 align === 'end' ? 'right-0' : align === 'center' ? 'left-1/2 -translate-x-1/2' : 'left-0',
                 className,
             )}

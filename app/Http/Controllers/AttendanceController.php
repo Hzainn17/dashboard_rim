@@ -1451,7 +1451,8 @@ class AttendanceController extends Controller
         }
 
         $officeSetting = OfficeSetting::current();
-        $defaultOvertimeRate = (float) ($officeSetting->overtime_rate_per_hour ?: 25000);
+        $settingOtRate = (float) ($officeSetting->overtime_rate_per_hour ?? 0);
+        $defaultOvertimeRate = $settingOtRate > 0 ? $settingOtRate : 25000.0;
         $periodMonthStart = Carbon::create($year, $month, 1)->startOfDay();
         $daysInViewedMonth = $periodMonthStart->daysInMonth;
 
@@ -1482,7 +1483,8 @@ class AttendanceController extends Controller
             $gantiHariDays = $userAtts->where('status', 'ganti_hari')->count();
             $alphaDays = $userAtts->where('status', 'alpha')->count();
             $overtimeMinutes = (int) $userOts->sum('duration_minutes');
-            $overtimeRate = (int) round((float) ($u->employee?->overtime_rate_per_hour ?: $defaultOvertimeRate));
+            $empOtRate = (float) ($u->employee?->overtime_rate_per_hour ?? 0);
+            $overtimeRate = (int) round($empOtRate > 0 ? $empOtRate : $defaultOvertimeRate);
             $overtimeHoursExact = round($overtimeMinutes / 60, 2);
             $overtimeAmount = (int) round($overtimeHoursExact * $overtimeRate);
 
@@ -1582,6 +1584,14 @@ class AttendanceController extends Controller
                 'payday_days_remaining' => $r['payday_days_remaining'],
                 'payday_status' => $r['payday_status'],
                 'tenure_label' => $r['tenure_label'],
+                'present_days' => $r['present_days'],
+                'site_visit_days' => $r['site_visit_days'],
+                'net_shortage_minutes' => $r['net_shortage_minutes'],
+                'leave_days' => $r['leave_days'],
+                'overtime_minutes' => $r['overtime_minutes'],
+                'overtime_hours' => $r['overtime_hours'],
+                'overtime_rate_per_hour' => $r['overtime_rate_per_hour'],
+                'overtime_amount' => $r['overtime_amount'],
             ])
             ->sortBy(fn (array $item): int => $item['payday_day'] ?? 99)
             ->values();
