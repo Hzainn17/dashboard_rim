@@ -2090,4 +2090,110 @@ class AttendanceModuleTest extends TestCase
             'site_visit_status' => 'approved',
         ]);
     }
+
+    public function test_approvals_and_monitoring_include_resolved_employee_photo_urls(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-21 09:00:00'));
+
+        $superAdmin = User::factory()->superAdmin()->create();
+        $syifa = User::factory()->create(['name' => 'Syifa Alfira Hasanah']);
+        Employee::factory()->create([
+            'user_id' => $syifa->id,
+            'join_date' => '2024-05-05',
+            'work_type' => 'kantor',
+        ]);
+
+        $reza = User::factory()->create([
+            'name' => 'Reza Hardi',
+            'portrait_url' => '/images/team/tim-07-cutout.png',
+        ]);
+        Employee::factory()->create([
+            'user_id' => $reza->id,
+            'join_date' => '2024-05-10',
+            'work_type' => 'lapangan',
+        ]);
+
+        Attendance::query()->create([
+            'user_id' => $reza->id,
+            'date' => '2026-12-21',
+            'mode' => 'site_visit',
+            'is_weekend' => false,
+            'site_visit_status' => 'pending',
+            'check_in_at' => Carbon::parse('2026-12-21 08:15:00'),
+            'target_work_minutes' => 480,
+            'status' => 'site_visit',
+        ]);
+
+        Attendance::query()->create([
+            'user_id' => $syifa->id,
+            'date' => '2026-12-20',
+            'mode' => 'office',
+            'is_weekend' => false,
+            'check_in_at' => Carbon::parse('2026-12-20 08:00:00'),
+            'target_work_minutes' => 540,
+            'status' => 'hadir',
+            'adjustment_type' => 'check_out',
+            'adjustment_status' => 'pending',
+            'adjusted_check_out_time' => '17:00',
+            'adjustment_reason' => 'Lupa check-out',
+        ]);
+
+        LeaveRequest::query()->create([
+            'user_id' => $syifa->id,
+            'type' => 'izin_terlambat',
+            'start_date' => '2026-12-21',
+            'end_date' => '2026-12-21',
+            'estimated_arrival_time' => '09:30',
+            'total_days' => 1,
+            'reason' => 'Ban bocor di jalan',
+            'status' => 'pending',
+        ]);
+
+        Overtime::query()->create([
+            'user_id' => $syifa->id,
+            'source' => 'regular',
+            'start_at' => Carbon::parse('2026-12-19 19:00:00'),
+            'end_at' => Carbon::parse('2026-12-19 21:00:00'),
+            'duration_minutes' => 120,
+            'task_description' => 'Finalisasi gambar kerja',
+            'status' => 'approved',
+        ]);
+
+        $this->actingAs($superAdmin)
+            ->get(route('attendance.approvals'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Attendance/Approvals')
+                ->where('siteVisits.0.user_name', 'Reza Hardi')
+                ->where('siteVisits.0.user_photo_url', '/images/team/tim-07-cutout.png')
+                ->where('leaveRequests.0.user_name', 'Syifa Alfira Hasanah')
+                ->where('leaveRequests.0.user_photo_url', '/images/team/syifa-cutout.png')
+                ->where('overtimes.0.user_name', 'Syifa Alfira Hasanah')
+                ->where('overtimes.0.user_photo_url', '/images/team/syifa-cutout.png')
+                ->where('adjustments.0.user_name', 'Syifa Alfira Hasanah')
+                ->where('adjustments.0.user_photo_url', '/images/team/syifa-cutout.png')
+            );
+
+        $this->actingAs($superAdmin)
+            ->get(route('attendance.monitoring', ['month' => 12, 'year' => 2026]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Attendance/Monitoring')
+                ->where('monthlyRecap.0.name', 'Syifa Alfira Hasanah')
+                ->where('monthlyRecap.0.photo_url', '/images/team/syifa-cutout.png')
+                ->where('monthlyRecap.1.name', 'Reza Hardi')
+                ->where('monthlyRecap.1.photo_url', '/images/team/tim-07-cutout.png')
+                ->where('paydaySchedule.0.name', 'Syifa Alfira Hasanah')
+                ->where('paydaySchedule.0.photo_url', '/images/team/syifa-cutout.png')
+                ->where('paydaySchedule.1.name', 'Reza Hardi')
+                ->where('paydaySchedule.1.photo_url', '/images/team/tim-07-cutout.png')
+                ->where('todayLatePermits.0.user_photo_url', '/images/team/syifa-cutout.png')
+                ->where('recentLogs.0.user_photo_url', '/images/team/tim-07-cutout.png')
+                ->where('overtimeLogs.0.user_photo_url', '/images/team/syifa-cutout.png')
+                ->where('employees.0.photo_url', '/images/team/syifa-cutout.png')
+                ->where('employees.1.photo_url', '/images/team/tim-07-cutout.png')
+            );
+
+        Carbon::setTestNow();
+    }
 }

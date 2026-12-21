@@ -949,6 +949,9 @@ class AttendanceController extends Controller
      */
     public function approvals(): Response
     {
+        /** @var array<int, ?string> $avatarCache */
+        $avatarCache = [];
+
         $siteVisits = Attendance::query()
             ->with(['user.employee', 'siteVisitProject:id,name,location'])
             ->where(function ($q): void {
@@ -959,36 +962,42 @@ class AttendanceController extends Controller
             ->orderByRaw("CASE WHEN site_visit_status = 'pending' OR compensation_status = 'pending' THEN 0 ELSE 1 END")
             ->orderByDesc('date')
             ->get()
-            ->map(fn (Attendance $att) => [
-                ...$this->formatAttendance($att),
-                'user_name' => $att->user?->name ?? 'Karyawan',
-                'employee_code' => $att->user?->employee?->employee_code ?? 'RIM-000',
-                'position' => $att->user?->employee?->position ?? 'Arsitek',
-            ]);
+            ->map(function (Attendance $att) use (&$avatarCache): array {
+                return [
+                    ...$this->formatAttendance($att),
+                    'user_name' => $att->user?->name ?? 'Karyawan',
+                    'user_photo_url' => $this->resolveUserAvatarUrl($att->user, $avatarCache),
+                    'employee_code' => $att->user?->employee?->employee_code ?? 'RIM-000',
+                    'position' => $att->user?->employee?->position ?? 'Arsitek',
+                ];
+            });
 
         $leaveRequests = LeaveRequest::query()
             ->with('user.employee')
             ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
             ->orderByDesc('created_at')
             ->get()
-            ->map(fn (LeaveRequest $lr) => [
-                'id' => $lr->id,
-                'user_id' => $lr->user_id,
-                'user_name' => $lr->user?->name ?? 'Karyawan',
-                'employee_code' => $lr->user?->employee?->employee_code ?? 'RIM-000',
-                'position' => $lr->user?->employee?->position ?? 'Arsitek',
-                'annual_leave_quota' => $lr->user?->employee?->annual_leave_quota ?? 12,
-                'type' => $lr->type,
-                'start_date' => $lr->start_date->format('Y-m-d'),
-                'end_date' => $lr->end_date->format('Y-m-d'),
-                'estimated_arrival_time' => $lr->estimated_arrival_time,
-                'late_compensation_mode' => $lr->late_compensation_mode,
-                'total_days' => $lr->total_days,
-                'reason' => $lr->reason,
-                'status' => $lr->status,
-                'rejection_reason' => $lr->rejection_reason,
-                'created_at' => $lr->created_at?->format('Y-m-d H:i'),
-            ]);
+            ->map(function (LeaveRequest $lr) use (&$avatarCache): array {
+                return [
+                    'id' => $lr->id,
+                    'user_id' => $lr->user_id,
+                    'user_name' => $lr->user?->name ?? 'Karyawan',
+                    'user_photo_url' => $this->resolveUserAvatarUrl($lr->user, $avatarCache),
+                    'employee_code' => $lr->user?->employee?->employee_code ?? 'RIM-000',
+                    'position' => $lr->user?->employee?->position ?? 'Arsitek',
+                    'annual_leave_quota' => $lr->user?->employee?->annual_leave_quota ?? 12,
+                    'type' => $lr->type,
+                    'start_date' => $lr->start_date->format('Y-m-d'),
+                    'end_date' => $lr->end_date->format('Y-m-d'),
+                    'estimated_arrival_time' => $lr->estimated_arrival_time,
+                    'late_compensation_mode' => $lr->late_compensation_mode,
+                    'total_days' => $lr->total_days,
+                    'reason' => $lr->reason,
+                    'status' => $lr->status,
+                    'rejection_reason' => $lr->rejection_reason,
+                    'created_at' => $lr->created_at?->format('Y-m-d H:i'),
+                ];
+            });
 
         $overtimes = Overtime::query()
             ->with(['user.employee', 'project:id,name'])
@@ -996,21 +1005,24 @@ class AttendanceController extends Controller
             ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
             ->orderByDesc('start_at')
             ->get()
-            ->map(fn (Overtime $ot) => [
-                'id' => $ot->id,
-                'user_id' => $ot->user_id,
-                'user_name' => $ot->user?->name ?? 'Karyawan',
-                'employee_code' => $ot->user?->employee?->employee_code ?? 'RIM-000',
-                'position' => $ot->user?->employee?->position ?? 'Arsitek',
-                'project_name' => $ot->project?->name ?? 'Proyek Studio',
-                'source' => $ot->source,
-                'date' => $ot->start_at->format('Y-m-d'),
-                'start_time' => $ot->start_at->format('H:i'),
-                'end_time' => $ot->end_at?->format('H:i') ?? '—',
-                'duration_minutes' => $ot->duration_minutes ?? 60,
-                'task_description' => $ot->task_description,
-                'status' => $ot->status,
-            ]);
+            ->map(function (Overtime $ot) use (&$avatarCache): array {
+                return [
+                    'id' => $ot->id,
+                    'user_id' => $ot->user_id,
+                    'user_name' => $ot->user?->name ?? 'Karyawan',
+                    'user_photo_url' => $this->resolveUserAvatarUrl($ot->user, $avatarCache),
+                    'employee_code' => $ot->user?->employee?->employee_code ?? 'RIM-000',
+                    'position' => $ot->user?->employee?->position ?? 'Arsitek',
+                    'project_name' => $ot->project?->name ?? 'Proyek Studio',
+                    'source' => $ot->source,
+                    'date' => $ot->start_at->format('Y-m-d'),
+                    'start_time' => $ot->start_at->format('H:i'),
+                    'end_time' => $ot->end_at?->format('H:i') ?? '—',
+                    'duration_minutes' => $ot->duration_minutes ?? 60,
+                    'task_description' => $ot->task_description,
+                    'status' => $ot->status,
+                ];
+            });
 
         $adjustments = Attendance::query()
             ->with(['user.employee'])
@@ -1018,12 +1030,15 @@ class AttendanceController extends Controller
             ->orderByRaw("CASE WHEN adjustment_status = 'pending' THEN 0 ELSE 1 END")
             ->orderByDesc('date')
             ->get()
-            ->map(fn (Attendance $att) => [
-                ...$this->formatAttendance($att),
-                'user_name' => $att->user?->name ?? 'Karyawan',
-                'employee_code' => $att->user?->employee?->employee_code ?? 'RIM-000',
-                'position' => $att->user?->employee?->position ?? 'Arsitek',
-            ]);
+            ->map(function (Attendance $att) use (&$avatarCache): array {
+                return [
+                    ...$this->formatAttendance($att),
+                    'user_name' => $att->user?->name ?? 'Karyawan',
+                    'user_photo_url' => $this->resolveUserAvatarUrl($att->user, $avatarCache),
+                    'employee_code' => $att->user?->employee?->employee_code ?? 'RIM-000',
+                    'position' => $att->user?->employee?->position ?? 'Arsitek',
+                ];
+            });
 
         $counts = [
             'site_visit_pending' => $siteVisits->filter(
@@ -1455,6 +1470,8 @@ class AttendanceController extends Controller
         $defaultOvertimeRate = $settingOtRate > 0 ? $settingOtRate : 25000.0;
         $periodMonthStart = Carbon::create($year, $month, 1)->startOfDay();
         $daysInViewedMonth = $periodMonthStart->daysInMonth;
+        /** @var array<int, ?string> $avatarCache */
+        $avatarCache = [];
 
         $monthlyRecap = $users->map(function (User $u) use (
             $monthAttendances,
@@ -1466,6 +1483,7 @@ class AttendanceController extends Controller
             $month,
             $year,
             $daysInViewedMonth,
+            &$avatarCache,
         ): array {
             $userAtts = $monthAttendances->where('user_id', $u->id);
             $userOts = $monthOvertimes->where('user_id', $u->id);
@@ -1530,6 +1548,7 @@ class AttendanceController extends Controller
             return [
                 'user_id' => $u->id,
                 'name' => $u->name,
+                'photo_url' => $this->resolveUserAvatarUrl($u, $avatarCache),
                 'employee_code' => $u->employee?->employee_code ?? sprintf('RIM-%03d', $u->id),
                 'position' => $u->employee?->position ?? 'Arsitek',
                 'department' => $u->employee?->department ?? 'Perencanaan',
@@ -1572,6 +1591,7 @@ class AttendanceController extends Controller
             ->map(fn (array $r): array => [
                 'user_id' => $r['user_id'],
                 'name' => $r['name'],
+                'photo_url' => $r['photo_url'],
                 'employee_code' => $r['employee_code'],
                 'position' => $r['position'],
                 'department' => $r['department'],
@@ -1596,26 +1616,32 @@ class AttendanceController extends Controller
             ->sortBy(fn (array $item): int => $item['payday_day'] ?? 99)
             ->values();
 
-        $recentLogs = $monthAttendances->map(fn (Attendance $att) => [
-            ...$this->formatAttendance(
-                $att,
-                $excusedLookup["{$att->user_id}|{$att->date->format('Y-m-d')}"] ?? false,
-            ),
-            'user_name' => $att->user?->name ?? 'Karyawan',
-            'employee_code' => $att->user?->employee?->employee_code ?? 'RIM-000',
-            'site_visit_project_name' => $att->siteVisitProject?->name,
-        ]);
+        $recentLogs = $monthAttendances->map(function (Attendance $att) use ($excusedLookup, &$avatarCache): array {
+            return [
+                ...$this->formatAttendance(
+                    $att,
+                    $excusedLookup["{$att->user_id}|{$att->date->format('Y-m-d')}"] ?? false,
+                ),
+                'user_name' => $att->user?->name ?? 'Karyawan',
+                'user_photo_url' => $this->resolveUserAvatarUrl($att->user, $avatarCache),
+                'employee_code' => $att->user?->employee?->employee_code ?? 'RIM-000',
+                'site_visit_project_name' => $att->siteVisitProject?->name,
+            ];
+        });
 
-        $todayLatePermits = $todayLatePermitsCollection->map(fn (LeaveRequest $lp): array => [
-            'id' => $lp->id,
-            'user_id' => $lp->user_id,
-            'user_name' => $lp->user?->name ?? 'Karyawan',
-            'employee_code' => $lp->user?->employee?->employee_code ?? 'RIM-000',
-            'estimated_arrival_time' => $lp->estimated_arrival_time,
-            'late_compensation_mode' => $lp->late_compensation_mode,
-            'status' => $lp->status,
-            'reason' => $lp->reason,
-        ])->values();
+        $todayLatePermits = $todayLatePermitsCollection->map(function (LeaveRequest $lp) use (&$avatarCache): array {
+            return [
+                'id' => $lp->id,
+                'user_id' => $lp->user_id,
+                'user_name' => $lp->user?->name ?? 'Karyawan',
+                'user_photo_url' => $this->resolveUserAvatarUrl($lp->user, $avatarCache),
+                'employee_code' => $lp->user?->employee?->employee_code ?? 'RIM-000',
+                'estimated_arrival_time' => $lp->estimated_arrival_time,
+                'late_compensation_mode' => $lp->late_compensation_mode,
+                'status' => $lp->status,
+                'reason' => $lp->reason,
+            ];
+        })->values();
 
         $overtimeLogs = Overtime::query()
             ->with(['user.employee', 'project:id,name'])
@@ -1624,21 +1650,24 @@ class AttendanceController extends Controller
             ->whereYear('start_at', $year)
             ->orderByDesc('start_at')
             ->get()
-            ->map(fn (Overtime $ot) => [
-                'id' => $ot->id,
-                'user_id' => $ot->user_id,
-                'user_name' => $ot->user?->name ?? 'Karyawan',
-                'employee_code' => $ot->user?->employee?->employee_code ?? 'RIM-000',
-                'project_id' => $ot->project_id,
-                'project_name' => $ot->project?->name ?? 'Proyek Studio',
-                'source' => $ot->source,
-                'date' => $ot->start_at->format('Y-m-d'),
-                'start_time' => $ot->start_at->format('H:i'),
-                'end_time' => $ot->end_at?->format('H:i') ?? '21:00',
-                'duration_minutes' => $ot->duration_minutes ?? 60,
-                'task_description' => $ot->task_description ?? '',
-                'status' => $ot->status,
-            ]);
+            ->map(function (Overtime $ot) use (&$avatarCache): array {
+                return [
+                    'id' => $ot->id,
+                    'user_id' => $ot->user_id,
+                    'user_name' => $ot->user?->name ?? 'Karyawan',
+                    'user_photo_url' => $this->resolveUserAvatarUrl($ot->user, $avatarCache),
+                    'employee_code' => $ot->user?->employee?->employee_code ?? 'RIM-000',
+                    'project_id' => $ot->project_id,
+                    'project_name' => $ot->project?->name ?? 'Proyek Studio',
+                    'source' => $ot->source,
+                    'date' => $ot->start_at->format('Y-m-d'),
+                    'start_time' => $ot->start_at->format('H:i'),
+                    'end_time' => $ot->end_at?->format('H:i') ?? '21:00',
+                    'duration_minutes' => $ot->duration_minutes ?? 60,
+                    'task_description' => $ot->task_description ?? '',
+                    'status' => $ot->status,
+                ];
+            });
 
         $projects = Project::query()
             ->select(['id', 'name'])
@@ -1659,11 +1688,14 @@ class AttendanceController extends Controller
             'recentLogs' => $recentLogs->values(),
             'overtimeLogs' => $overtimeLogs->values(),
             'projects' => $projects,
-            'employees' => $users->map(fn (User $u) => [
-                'id' => $u->id,
-                'name' => $u->name,
-                'employee_code' => $u->employee?->employee_code ?? sprintf('RIM-%03d', $u->id),
-            ])->values(),
+            'employees' => $users->map(function (User $u) use (&$avatarCache): array {
+                return [
+                    'id' => $u->id,
+                    'name' => $u->name,
+                    'photo_url' => $this->resolveUserAvatarUrl($u, $avatarCache),
+                    'employee_code' => $u->employee?->employee_code ?? sprintf('RIM-%03d', $u->id),
+                ];
+            })->values(),
             'filters' => [
                 'month' => $month,
                 'year' => $year,
@@ -2412,6 +2444,26 @@ class AttendanceController extends Controller
         $upload->move($dir, $filename);
 
         return route('attendance.site-visit-photo', ['filename' => $filename], false);
+    }
+
+    /**
+     * Resolve an employee's avatar URL (uploaded photo first, then studio cutout portrait) with per-request memoization.
+     *
+     * @param  array<int, ?string>  $cache
+     */
+    private function resolveUserAvatarUrl(?User $user, array &$cache): ?string
+    {
+        if (! $user) {
+            return null;
+        }
+
+        if (array_key_exists($user->id, $cache)) {
+            return $cache[$user->id];
+        }
+
+        $cache[$user->id] = $user->photo_url ?: $user->resolvedPortraitUrl();
+
+        return $cache[$user->id];
     }
 
     /**

@@ -24,6 +24,7 @@ import {
     X,
 } from 'lucide-react';
 import { AppShell } from '@/Components/dashboard/app-shell';
+import { MemberAvatar } from '@/Components/dashboard/member-avatar';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 
@@ -31,6 +32,7 @@ type SiteVisitItem = {
     id: number;
     user_id: number;
     user_name: string;
+    user_photo_url?: string | null;
     employee_code: string;
     position: string;
     date: string;
@@ -53,6 +55,7 @@ type LeaveRequestItem = {
     id: number;
     user_id: number;
     user_name: string;
+    user_photo_url?: string | null;
     employee_code: string;
     position: string;
     annual_leave_quota: number;
@@ -70,6 +73,7 @@ type OvertimeItem = {
     id: number;
     user_id: number;
     user_name: string;
+    user_photo_url?: string | null;
     employee_code: string;
     position: string;
     project_name: string;
@@ -86,6 +90,7 @@ type AdjustmentItem = {
     id: number;
     user_id: number;
     user_name: string;
+    user_photo_url?: string | null;
     employee_code: string;
     position: string;
     date: string;
@@ -125,15 +130,6 @@ function formatDateId(dateStr: string): string {
     const dayName = SHORT_DAYS[dt.getDay()] ?? '';
     const monName = SHORT_MONTHS[m - 1] ?? '';
     return `${dayName}, ${String(d).padStart(2, '0')} ${monName} ${y}`;
-}
-
-function getInitials(name: string): string {
-    return name
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((p) => p[0]?.toUpperCase() ?? '')
-        .join('');
 }
 
 function resolveSiteVisitRowStatus(sv: SiteVisitItem): 'pending' | 'approved' | 'rejected' {
@@ -824,14 +820,29 @@ export default function AttendanceApprovals({
                                                                 {formatDateId(sv.date)} · {sv.check_in_time ?? '08:00'}–
                                                                 {sv.check_out_time ?? 'Aktif'}
                                                             </p>
-                                                            <p className="mt-1 truncate text-[13px] font-semibold text-[#151A1C]">
-                                                                {sv.user_name}
-                                                            </p>
-                                                            <p className="mt-0.5 truncate text-[11px] font-semibold text-[#46797B]">
-                                                                {sv.mode === 'site_visit'
-                                                                    ? sv.site_visit_project_name || 'Proyek Lapangan'
-                                                                    : 'Kerja Akhir Pekan'}
-                                                            </p>
+                                                            <div className="mt-1.5 flex items-center gap-2">
+                                                                <MemberAvatar
+                                                                    id={sv.user_id}
+                                                                    name={sv.user_name}
+                                                                    photoUrl={sv.user_photo_url}
+                                                                    className={cn(
+                                                                        'size-7',
+                                                                        sv.is_weekend
+                                                                            ? 'ring-1 ring-amber-200/80'
+                                                                            : 'ring-1 ring-[#46797B]/20',
+                                                                    )}
+                                                                />
+                                                                <div className="min-w-0">
+                                                                    <p className="truncate text-[13px] font-semibold text-[#151A1C]">
+                                                                        {sv.user_name}
+                                                                    </p>
+                                                                    <p className="truncate text-[11px] font-semibold text-[#46797B]">
+                                                                        {sv.mode === 'site_visit'
+                                                                            ? sv.site_visit_project_name || 'Proyek Lapangan'
+                                                                            : 'Kerja Akhir Pekan'}
+                                                                    </p>
+                                                                </div>
+                                                            </div>
                                                             {sv.notes && (
                                                                 <p className="mt-1 line-clamp-2 text-[11px] text-slate-500">
                                                                     {sv.notes}
@@ -950,16 +961,17 @@ export default function AttendanceApprovals({
                                                         >
                                                             <td className="min-w-[215px] px-5 py-3.5">
                                                                 <div className="flex items-center gap-3">
-                                                                    <span
+                                                                    <MemberAvatar
+                                                                        id={sv.user_id}
+                                                                        name={sv.user_name}
+                                                                        photoUrl={sv.user_photo_url}
                                                                         className={cn(
-                                                                            'flex size-8 shrink-0 items-center justify-center rounded-full text-[10.5px] font-bold',
+                                                                            'size-8 text-[10.5px] font-bold',
                                                                             sv.is_weekend
-                                                                                ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-200/80'
-                                                                                : 'bg-[#EAF2F3] text-[#24494B] ring-1 ring-[#46797B]/20',
+                                                                                ? 'ring-1 ring-amber-200/80'
+                                                                                : 'ring-1 ring-[#46797B]/20',
                                                                         )}
-                                                                    >
-                                                                        {getInitials(sv.user_name)}
-                                                                    </span>
+                                                                    />
                                                                     <div className="min-w-0">
                                                                         <p className="truncate text-[13px] font-semibold text-[#151A1C]">
                                                                             {sv.user_name}
@@ -1141,9 +1153,12 @@ export default function AttendanceApprovals({
                                                 <tr key={lr.id} className="transition-colors hover:bg-[#F7FAFB]">
                                                     <td className="min-w-[205px] px-5 py-3.5">
                                                         <div className="flex items-center gap-3">
-                                                            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#EAF2F3] text-[10.5px] font-bold text-[#24494B] ring-1 ring-[#46797B]/20">
-                                                                {getInitials(lr.user_name)}
-                                                            </span>
+                                                            <MemberAvatar
+                                                                id={lr.user_id}
+                                                                name={lr.user_name}
+                                                                photoUrl={lr.user_photo_url}
+                                                                className="size-8 text-[10.5px] font-bold ring-1 ring-[#46797B]/20"
+                                                            />
                                                             <div className="min-w-0">
                                                                 <p className="truncate text-[13px] font-semibold text-[#151A1C]">
                                                                     {lr.user_name}
@@ -1329,9 +1344,12 @@ export default function AttendanceApprovals({
                                                 <tr key={ot.id} className="transition-colors hover:bg-[#F7FAFB]">
                                                     <td className="min-w-[205px] px-5 py-3.5">
                                                         <div className="flex items-center gap-3">
-                                                            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-50 text-[10.5px] font-bold text-amber-800 ring-1 ring-amber-200/80">
-                                                                {getInitials(ot.user_name)}
-                                                            </span>
+                                                            <MemberAvatar
+                                                                id={ot.user_id}
+                                                                name={ot.user_name}
+                                                                photoUrl={ot.user_photo_url}
+                                                                className="size-8 text-[10.5px] font-bold ring-1 ring-amber-200/80"
+                                                            />
                                                             <div className="min-w-0">
                                                                 <p className="truncate text-[13px] font-semibold text-[#151A1C]">
                                                                     {ot.user_name}
@@ -1441,9 +1459,12 @@ export default function AttendanceApprovals({
                                                 <tr key={adj.id} className="transition-colors hover:bg-[#F7FAFB]">
                                                     <td className="min-w-[205px] px-5 py-3.5">
                                                         <div className="flex items-center gap-3">
-                                                            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-violet-50 text-[10.5px] font-bold text-violet-700 ring-1 ring-violet-200/80">
-                                                                {getInitials(adj.user_name)}
-                                                            </span>
+                                                            <MemberAvatar
+                                                                id={adj.user_id}
+                                                                name={adj.user_name}
+                                                                photoUrl={adj.user_photo_url}
+                                                                className="size-8 text-[10.5px] font-bold ring-1 ring-violet-200/80"
+                                                            />
                                                             <div className="min-w-0">
                                                                 <p className="truncate text-[13px] font-semibold text-[#151A1C]">
                                                                     {adj.user_name}
@@ -1585,18 +1606,26 @@ export default function AttendanceApprovals({
                             className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
                         >
                             <div className="flex items-start justify-between border-b border-slate-100 px-5 py-3.5">
-                                <div>
-                                    <p className="text-[10.5px] font-semibold tracking-[0.12em] text-[#46797B] uppercase">
-                                        Bukti Foto Site Visit
-                                    </p>
-                                    <h3 className="mt-0.5 text-sm font-bold text-[#151A1C]">
-                                        {photoPreview.user_name} ·{' '}
-                                        {photoPreview.site_visit_project_name || 'Proyek Lapangan'}
-                                    </h3>
-                                    <p className="font-num text-[11px] text-slate-500">
-                                        {formatDateId(photoPreview.date)} ({photoPreview.check_in_time ?? '—'} –{' '}
-                                        {photoPreview.check_out_time ?? 'Aktif'} WIB)
-                                    </p>
+                                <div className="flex items-center gap-3">
+                                    <MemberAvatar
+                                        id={photoPreview.user_id}
+                                        name={photoPreview.user_name}
+                                        photoUrl={photoPreview.user_photo_url}
+                                        className="size-9 ring-1 ring-[#46797B]/20"
+                                    />
+                                    <div>
+                                        <p className="text-[10.5px] font-semibold tracking-[0.12em] text-[#46797B] uppercase">
+                                            Bukti Foto Site Visit
+                                        </p>
+                                        <h3 className="mt-0.5 text-sm font-bold text-[#151A1C]">
+                                            {photoPreview.user_name} ·{' '}
+                                            {photoPreview.site_visit_project_name || 'Proyek Lapangan'}
+                                        </h3>
+                                        <p className="font-num text-[11px] text-slate-500">
+                                            {formatDateId(photoPreview.date)} ({photoPreview.check_in_time ?? '—'} –{' '}
+                                            {photoPreview.check_out_time ?? 'Aktif'} WIB)
+                                        </p>
+                                    </div>
                                 </div>
                                 <button
                                     type="button"

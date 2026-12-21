@@ -24,6 +24,7 @@ import {
     X,
 } from 'lucide-react';
 import { AppShell } from '@/Components/dashboard/app-shell';
+import { MemberAvatar } from '@/Components/dashboard/member-avatar';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -38,6 +39,7 @@ type TodayLatePermit = {
     id: number;
     user_id: number;
     user_name: string;
+    user_photo_url?: string | null;
     employee_code: string;
     estimated_arrival_time?: string | null;
     late_compensation_mode?: 'accumulate' | 'excused' | null;
@@ -48,6 +50,7 @@ type TodayLatePermit = {
 type RecapRow = {
     user_id: number;
     name: string;
+    photo_url?: string | null;
     employee_code: string;
     position: string;
     department: string;
@@ -88,6 +91,7 @@ type RecapRow = {
 type PaydayScheduleRow = {
     user_id: number;
     name: string;
+    photo_url?: string | null;
     employee_code: string;
     position: string;
     department: string;
@@ -114,6 +118,7 @@ type RecentLog = {
     id: number;
     user_id: number;
     user_name: string;
+    user_photo_url?: string | null;
     employee_code: string;
     date: string;
     mode: 'office' | 'site_visit' | 'wfh';
@@ -138,6 +143,7 @@ type OvertimeLog = {
     id: number;
     user_id: number;
     user_name: string;
+    user_photo_url?: string | null;
     employee_code: string;
     project_id?: number | null;
     project_name: string;
@@ -164,7 +170,7 @@ interface Props {
     recentLogs: RecentLog[];
     overtimeLogs: OvertimeLog[];
     projects: Array<{ id: number; name: string }>;
-    employees: Array<{ id: number; name: string; employee_code: string }>;
+    employees: Array<{ id: number; name: string; photo_url?: string | null; employee_code: string }>;
     filters: {
         month: number;
         year: number;
@@ -226,15 +232,6 @@ function formatOvertimeDateShort(dateStr: string): string {
     if (!y || !m || !d) return dateStr;
     const monName = shortMonthNames[m - 1] ?? '';
     return `${String(d).padStart(2, '0')} ${monName}`;
-}
-
-function getInitials(name: string): string {
-    return name
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part) => part[0]?.toUpperCase() ?? '')
-        .join('');
 }
 
 function isIsoWeekend(dateStr: string): boolean {
@@ -680,6 +677,7 @@ export default function AttendanceMonitoring({
             .map((r) => ({
                 user_id: r.user_id,
                 name: r.name,
+                photo_url: r.photo_url,
                 employee_code: r.employee_code,
                 position: r.position,
                 department: r.department,
@@ -934,6 +932,12 @@ export default function AttendanceMonitoring({
                                         key={lp.id}
                                         className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-white/90 px-3 py-1.5 text-xs"
                                     >
+                                        <MemberAvatar
+                                            id={lp.user_id}
+                                            name={lp.user_name}
+                                            photoUrl={lp.user_photo_url}
+                                            className="size-6 ring-1 ring-amber-200/80"
+                                        />
                                         <span className="font-semibold text-foreground">{lp.user_name}</span>
                                         {lp.estimated_arrival_time && (
                                             <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-900">
@@ -1089,16 +1093,17 @@ export default function AttendanceMonitoring({
                                                 >
                                                     <td className="min-w-[240px] px-5 py-3.5">
                                                         <div className="flex items-center gap-3">
-                                                            <span
+                                                            <MemberAvatar
+                                                                id={row.user_id}
+                                                                name={row.name}
+                                                                photoUrl={row.photo_url}
                                                                 className={cn(
-                                                                    'flex size-9 shrink-0 items-center justify-center rounded-full text-[11px] font-bold tracking-tight',
+                                                                    'size-9 text-[11px] font-bold tracking-tight',
                                                                     row.work_type === 'lapangan'
-                                                                        ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-200/80'
-                                                                        : 'bg-[#EAF2F3] text-[#24494B] ring-1 ring-[#46797B]/20',
+                                                                        ? 'ring-1 ring-amber-200/80'
+                                                                        : 'ring-1 ring-[#46797B]/20',
                                                                 )}
-                                                            >
-                                                                {getInitials(row.name)}
-                                                            </span>
+                                                            />
                                                             <div className="min-w-0">
                                                                 <p className="truncate text-[13px] font-semibold text-[#151A1C]">
                                                                     {row.name}
@@ -1406,16 +1411,31 @@ export default function AttendanceMonitoring({
                                                                 <span className="text-slate-300">—</span>
                                                             )}
                                                         </td>
-                                                        <td className="min-w-[200px] px-4 py-3">
-                                                            <p className="font-semibold text-[#151A1C]">
-                                                                {emp.name}
-                                                            </p>
-                                                            <p className="text-[11px] text-slate-400">
-                                                                <span className="font-mono font-semibold text-[#46797B]">
-                                                                    {emp.employee_code}
-                                                                </span>{' '}
-                                                                · {emp.position}
-                                                            </p>
+                                                        <td className="min-w-[220px] px-4 py-3">
+                                                            <div className="flex items-center gap-2.5">
+                                                                <MemberAvatar
+                                                                    id={emp.user_id}
+                                                                    name={emp.name}
+                                                                    photoUrl={emp.photo_url}
+                                                                    className={cn(
+                                                                        'size-8',
+                                                                        emp.work_type === 'lapangan'
+                                                                            ? 'ring-1 ring-amber-200/80'
+                                                                            : 'ring-1 ring-[#46797B]/20',
+                                                                    )}
+                                                                />
+                                                                <div className="min-w-0">
+                                                                    <p className="truncate font-semibold text-[#151A1C]">
+                                                                        {emp.name}
+                                                                    </p>
+                                                                    <p className="truncate text-[11px] text-slate-400">
+                                                                        <span className="font-mono font-semibold text-[#46797B]">
+                                                                            {emp.employee_code}
+                                                                        </span>{' '}
+                                                                        · {emp.position}
+                                                                    </p>
+                                                                </div>
+                                                            </div>
                                                         </td>
                                                         <td className="whitespace-nowrap px-4 py-3">
                                                             <p className="font-num font-medium text-slate-700">
@@ -1641,14 +1661,14 @@ export default function AttendanceMonitoring({
                                     <div className="relative isolate overflow-x-auto overscroll-x-contain">
                                         <table className="w-max min-w-full table-fixed border-separate border-spacing-0 text-left text-xs">
                                             <colgroup>
-                                                <col className="w-[200px]" />
+                                                <col className="w-[225px]" />
                                                 {daysInMonth.map((d) => (
                                                     <col key={d.dateStr} className="w-[44px]" />
                                                 ))}
                                             </colgroup>
                                             <thead>
                                                 <tr>
-                                                    <th className="sticky left-0 z-20 w-[200px] min-w-[200px] max-w-[200px] border-b border-r border-border bg-card px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)]">
+                                                    <th className="sticky left-0 z-20 w-[225px] min-w-[225px] max-w-[225px] border-b border-r border-border bg-card px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)]">
                                                         Karyawan
                                                     </th>
                                                     {daysInMonth.map((d) => {
@@ -1688,18 +1708,26 @@ export default function AttendanceMonitoring({
                                                     <tr key={emp.user_id} className="group hover:bg-background">
                                                         <td
                                                             title={`${emp.name} (${emp.employee_code} · ${emp.position})`}
-                                                            className="sticky left-0 z-10 w-[200px] min-w-[200px] max-w-[200px] border-b border-r border-border bg-card px-4 py-2.5 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)] transition-colors group-hover:bg-background"
+                                                            className="sticky left-0 z-10 w-[225px] min-w-[225px] max-w-[225px] border-b border-r border-border bg-card px-3.5 py-2.5 shadow-[2px_0_6px_-2px_rgba(0,0,0,0.08)] transition-colors group-hover:bg-background"
                                                         >
-                                                            <div className="min-w-0 overflow-hidden">
-                                                                <p className="truncate text-xs font-semibold text-foreground">
-                                                                    {emp.name}
-                                                                </p>
-                                                                <p className="truncate text-[10px] text-muted-foreground">
-                                                                    <span className="font-mono text-primary">
-                                                                        {emp.employee_code}
-                                                                    </span>{' '}
-                                                                    · {emp.position}
-                                                                </p>
+                                                            <div className="flex items-center gap-2.5">
+                                                                <MemberAvatar
+                                                                    id={emp.user_id}
+                                                                    name={emp.name}
+                                                                    photoUrl={emp.photo_url}
+                                                                    className="size-7 ring-1 ring-slate-200/80"
+                                                                />
+                                                                <div className="min-w-0 overflow-hidden">
+                                                                    <p className="truncate text-xs font-semibold text-foreground">
+                                                                        {emp.name}
+                                                                    </p>
+                                                                    <p className="truncate text-[10px] text-muted-foreground">
+                                                                        <span className="font-mono text-primary">
+                                                                            {emp.employee_code}
+                                                                        </span>{' '}
+                                                                        · {emp.position}
+                                                                    </p>
+                                                                </div>
                                                             </div>
                                                         </td>
                                                         {daysInMonth.map((d) => {
@@ -1794,10 +1822,20 @@ export default function AttendanceMonitoring({
                                                 <tr key={log.id} className="hover:bg-muted/30">
                                                     <td className="px-5 py-3 font-mono text-xs">{log.date}</td>
                                                     <td className="px-4 py-3 font-medium">
-                                                        {log.user_name}{' '}
-                                                        <span className="font-mono text-xs text-muted-foreground">
-                                                            ({log.employee_code})
-                                                        </span>
+                                                        <div className="flex items-center gap-2.5">
+                                                            <MemberAvatar
+                                                                id={log.user_id}
+                                                                name={log.user_name}
+                                                                photoUrl={log.user_photo_url}
+                                                                className="size-7 ring-1 ring-slate-200/80"
+                                                            />
+                                                            <div className="min-w-0">
+                                                                <span className="text-foreground">{log.user_name}</span>{' '}
+                                                                <span className="font-mono text-xs text-muted-foreground">
+                                                                    ({log.employee_code})
+                                                                </span>
+                                                            </div>
+                                                        </div>
                                                     </td>
                                                     <td className="px-4 py-3 text-xs capitalize">
                                                         {log.mode === 'wfh'
@@ -1855,10 +1893,20 @@ export default function AttendanceMonitoring({
                                                         </p>
                                                     </td>
                                                     <td className="px-4 py-3 font-medium">
-                                                        {ot.user_name}{' '}
-                                                        <span className="font-mono text-xs text-muted-foreground">
-                                                            ({ot.employee_code})
-                                                        </span>
+                                                        <div className="flex items-center gap-2.5">
+                                                            <MemberAvatar
+                                                                id={ot.user_id}
+                                                                name={ot.user_name}
+                                                                photoUrl={ot.user_photo_url}
+                                                                className="size-7 ring-1 ring-amber-200/80"
+                                                            />
+                                                            <div className="min-w-0">
+                                                                <span className="text-foreground">{ot.user_name}</span>{' '}
+                                                                <span className="font-mono text-xs text-muted-foreground">
+                                                                    ({ot.employee_code})
+                                                                </span>
+                                                            </div>
+                                                        </div>
                                                     </td>
                                                     <td className="px-4 py-3 text-xs font-medium text-primary">
                                                         {ot.project_name}
@@ -1919,17 +1967,25 @@ export default function AttendanceMonitoring({
                             className="w-full max-w-md overflow-hidden rounded-2xl border bg-card shadow-2xl"
                         >
                             <div className="flex items-start justify-between border-b px-5 py-4">
-                                <div>
-                                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                        {selectedCell.dayLabel}
-                                    </p>
-                                    <h3 className="mt-0.5 text-base font-bold text-foreground">
-                                        {selectedCell.employee.name}
-                                    </h3>
-                                    <p className="text-xs text-muted-foreground">
-                                        {selectedCell.employee.employee_code} ·{' '}
-                                        {selectedCell.employee.position}
-                                    </p>
+                                <div className="flex items-center gap-3">
+                                    <MemberAvatar
+                                        id={selectedCell.employee.user_id}
+                                        name={selectedCell.employee.name}
+                                        photoUrl={selectedCell.employee.photo_url}
+                                        className="size-10 ring-1 ring-[#46797B]/20"
+                                    />
+                                    <div>
+                                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                            {selectedCell.dayLabel}
+                                        </p>
+                                        <h3 className="mt-0.5 text-base font-bold text-foreground">
+                                            {selectedCell.employee.name}
+                                        </h3>
+                                        <p className="text-xs text-muted-foreground">
+                                            {selectedCell.employee.employee_code} ·{' '}
+                                            {selectedCell.employee.position}
+                                        </p>
+                                    </div>
                                 </div>
                                 <button
                                     type="button"
