@@ -23,28 +23,38 @@ export const PROJECT_STATUS_META: Record<
 > = {
     planning: {
         label: 'Persiapan',
-        badgeClass: 'bg-slate-100 text-slate-700 ring-1 ring-slate-200',
-        dotClass: 'bg-slate-400',
+        badgeClass: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200',
+        dotClass: 'bg-sky-500',
     },
     ongoing: {
-        label: 'Aktif',
+        label: 'Sedang Berjalan',
         badgeClass: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
         dotClass: 'bg-emerald-500',
     },
     review: {
-        label: 'Opname',
-        badgeClass: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200',
-        dotClass: 'bg-sky-500',
-    },
-    on_hold: {
-        label: 'Ditahan',
+        label: 'Inspeksi / BAST',
         badgeClass: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
         dotClass: 'bg-amber-500',
     },
+    retention: {
+        label: 'Masa Retensi',
+        badgeClass: 'bg-purple-50 text-purple-700 ring-1 ring-purple-200',
+        dotClass: 'bg-purple-500',
+    },
+    done_unpaid: {
+        label: 'Menunggu Pelunasan',
+        badgeClass: 'bg-orange-50 text-orange-800 ring-1 ring-orange-200',
+        dotClass: 'bg-orange-500',
+    },
+    on_hold: {
+        label: 'Ditunda',
+        badgeClass: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200',
+        dotClass: 'bg-rose-500',
+    },
     done: {
         label: 'Selesai',
-        badgeClass: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200',
-        dotClass: 'bg-indigo-500',
+        badgeClass: 'bg-slate-100 text-slate-700 ring-1 ring-slate-200',
+        dotClass: 'bg-slate-500',
     },
 };
 

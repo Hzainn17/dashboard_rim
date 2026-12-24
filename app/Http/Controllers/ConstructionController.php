@@ -49,9 +49,9 @@ class ConstructionController extends Controller
     private function accessibleFieldProjects(User $user): Collection
     {
         $query = Project::query()
-            ->with(['owner:id,name,photo_url', 'members:id,name,photo_url', 'constructionClientTerms.payments'])
+            ->with(['owner:id,name,photo_url', 'members.employee', 'constructionClientTerms.payments'])
             ->whereIn('project_type', Project::FIELD_TYPES)
-            ->orderByRaw("CASE WHEN status = 'ongoing' THEN 0 WHEN status = 'review' THEN 1 WHEN status = 'planning' THEN 2 WHEN status = 'on_hold' THEN 3 ELSE 4 END")
+            ->orderByRaw("CASE WHEN status = 'ongoing' THEN 0 WHEN status = 'review' THEN 1 WHEN status = 'retention' THEN 2 WHEN status = 'planning' THEN 3 WHEN status = 'done_unpaid' THEN 4 WHEN status = 'on_hold' THEN 5 ELSE 6 END")
             ->orderByDesc('updated_at');
 
         if (! $user->isAdmin()) {
@@ -234,8 +234,13 @@ class ConstructionController extends Controller
         $fieldProjects = $this->accessibleFieldProjects($user);
         $projectVirtualBalances = $canViewFinancials ? $this->finance->computeAccountBalances()['project_virtual_balances'] : [];
 
-        $projectsData = $fieldProjects->map(function (Project $p) use ($canViewFinancials, $projectVirtualBalances): array {
+        $totalContractValue = 0;
+
+        $projectsData = $fieldProjects->map(function (Project $p) use ($canViewFinancials, $projectVirtualBalances, &$totalContractValue): array {
             $metrics = $canViewFinancials ? $this->finance->computeProjectMetrics($p, $projectVirtualBalances) : null;
+            if ($canViewFinancials) {
+                $totalContractValue += (int) ($p->estimated_budget ?? 0);
+            }
 
             return [
                 'id' => $p->id,
@@ -244,6 +249,8 @@ class ConstructionController extends Controller
                 'client_name' => $p->client_name,
                 'client_phone' => $p->client_phone,
                 'location' => $p->cleanLocation(),
+                'google_maps_url' => $p->googleMapsUrl(),
+                'cover_image_url' => $p->cover_image_url,
                 'project_type' => $p->project_type ?? 'pembangunan',
                 'construction_type' => $p->construction_type ?: 'Bangunan',
                 'status' => $p->status,
@@ -257,8 +264,14 @@ class ConstructionController extends Controller
                 'health' => $canViewFinancials ? ($metrics['health'] ?? 'Sehat') : null,
                 'start_date' => $p->start_date?->format('Y-m-d'),
                 'due_date' => $p->due_date?->format('Y-m-d'),
+                'due_date_formatted' => $p->due_date?->translatedFormat('d M Y'),
                 'owner_id' => $p->owner_id,
                 'owner_name' => $p->owner?->name ?? 'Tim Lapangan',
+                'members' => $p->members->map(fn (User $m): array => [
+                    'id' => $m->id,
+                    'name' => $m->name,
+                    'photo_url' => $m->photo_url ?: $m->resolvedPortraitUrl(),
+                ])->values()->all(),
             ];
         })->values();
 
@@ -272,6 +285,12 @@ class ConstructionController extends Controller
         return Inertia::render('Construction/Projects/Index', [
             'canViewFinancials' => $canViewFinancials,
             'projects' => $projectsData,
+            'summary' => [
+                'active_count' => $fieldProjects->where('status', 'ongoing')->count(),
+                'retention_review_count' => $fieldProjects->whereIn('status', ['retention', 'review'])->count(),
+                'done_count' => $fieldProjects->whereIn('status', ['done', 'done_unpaid'])->count(),
+                'total_contract_value' => $canViewFinancials ? $totalContractValue : 0,
+            ],
             'pics' => $pics,
             'nextProjectCode' => $this->finance->nextCode('projects', 'project_code', 'PRJ', 3),
         ]);
@@ -289,6 +308,8 @@ class ConstructionController extends Controller
             'client_name' => ['required', 'string', 'max:255'],
             'client_phone' => ['nullable', 'string', 'max:64'],
             'location' => ['nullable', 'string', 'max:255'],
+            'maps_url' => ['nullable', 'url', 'max:1000'],
+            'cover_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'construction_type' => ['required', 'string', 'max:64'],
             'project_type' => ['nullable', Rule::in(Project::FIELD_TYPES)],
             'owner_id' => ['nullable', 'exists:users,id'],
@@ -296,7 +317,7 @@ class ConstructionController extends Controller
             'due_date' => ['required', 'date', 'after_or_equal:start_date'],
             'estimated_budget' => ['required', 'integer', 'min:0'],
             'retention_percent' => ['nullable', 'numeric', 'min:0', 'max:50'],
-            'status' => ['nullable', Rule::in(['planning', 'ongoing', 'on_hold', 'done'])],
+            'status' => ['nullable', Rule::in(['planning', 'ongoing', 'review', 'retention', 'done_unpaid', 'on_hold', 'done'])],
             'description' => ['nullable', 'string', 'max:2000'],
             'terms' => ['nullable', 'array'],
             'terms.*.name' => ['required_with:terms', 'string', 'max:120'],
@@ -306,7 +327,10 @@ class ConstructionController extends Controller
             'terms.*.notes' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $project = DB::transaction(function () use ($validated, $user): Project {
+        $coverUrl = $this->finance->storeUpload($request->file('cover_image'), 'cover');
+        $normalizedLoc = Project::normalizeLocationAndMaps($validated['location'] ?? null, $validated['maps_url'] ?? null);
+
+        $project = DB::transaction(function () use ($validated, $user, $coverUrl, $normalizedLoc): Project {
             $code = $this->finance->nextCode('projects', 'project_code', 'PRJ', 3);
 
             $project = Project::query()->create([
@@ -314,7 +338,9 @@ class ConstructionController extends Controller
                 'name' => trim($validated['name']),
                 'client_name' => trim($validated['client_name']),
                 'client_phone' => $validated['client_phone'] ?? null,
-                'location' => $validated['location'] ?? null,
+                'location' => $normalizedLoc['location'],
+                'maps_url' => $normalizedLoc['maps_url'],
+                'cover_image_url' => $coverUrl,
                 'project_type' => $validated['project_type'] ?? 'pembangunan',
                 'construction_type' => $validated['construction_type'],
                 'category' => $validated['construction_type'],

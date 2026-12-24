@@ -1,8 +1,9 @@
 import * as React from 'react';
 import { useMemo, useState } from 'react';
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     ArrowDownLeft,
+    ArrowLeft,
     ArrowLeftRight,
     ArrowUpRight,
     BarChart3,
@@ -148,6 +149,13 @@ export default function ConstructionFinanceIndex({
             <div className="space-y-5">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
+                        <Link
+                            href={route('construction.office.index')}
+                            className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-600 shadow-2xs transition hover:border-slate-300 hover:text-slate-900"
+                        >
+                            <ArrowLeft className="h-3 w-3" />
+                            Perusahaan / Kantor
+                        </Link>
                         <h1 className="text-xl font-bold tracking-tight text-slate-900">
                             Kas, Bank &amp; Virtual Ring-Fencing
                         </h1>

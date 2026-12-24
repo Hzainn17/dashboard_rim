@@ -5,19 +5,20 @@ import {
     AlertCircle,
     ArrowLeft,
     Bell,
+    Building2,
+    ChartNoAxesCombined,
     CheckCircle2,
     ChevronsLeft,
     ChevronsRight,
     ChevronRight,
+    Construction,
     Database,
-    Folder,
-    Landmark,
     LayoutGrid,
     LogOut,
     Menu,
-    Receipt,
     Search,
-    ShoppingCart,
+    ShoppingBasket,
+    Sparkles,
     X,
 } from 'lucide-react';
 import { MemberAvatar } from '@/Components/dashboard/member-avatar';
@@ -36,11 +37,14 @@ import { PageProps } from '@/types';
 
 export type ConstructionNavId =
     | 'dashboard'
+    | 'ai'
     | 'projects'
     | 'purchases'
+    | 'office'
+    | 'reports'
+    | 'master-data'
     | 'finance'
-    | 'debts'
-    | 'master-data';
+    | 'debts';
 
 interface ConstructionShellProps {
     activeNav: ConstructionNavId;
@@ -125,6 +129,9 @@ export function ConstructionShell({
               ? 'Admin Project'
               : 'Tim Lapangan');
 
+    const resolvedActiveNav: ConstructionNavId =
+        activeNav === 'finance' || activeNav === 'debts' ? 'office' : activeNav;
+
     const navGroups: Array<{
         title: string;
         items: Array<{
@@ -136,7 +143,7 @@ export function ConstructionShell({
         }>;
     }> = [
         {
-            title: 'UTAMA',
+            title: '',
             items: [
                 {
                     id: 'dashboard',
@@ -145,10 +152,17 @@ export function ConstructionShell({
                     icon: LayoutGrid,
                 },
                 {
+                    id: 'ai',
+                    label: 'RIM AI',
+                    href: route('construction.ai.index'),
+                    icon: Sparkles,
+                    hidden: !isAdmin,
+                },
+                {
                     id: 'projects',
-                    label: 'Proyek Konstruksi',
+                    label: 'Proyek',
                     href: route('construction.projects.index'),
-                    icon: Folder,
+                    icon: Construction,
                 },
             ],
         },
@@ -157,29 +171,29 @@ export function ConstructionShell({
             items: [
                 {
                     id: 'purchases',
-                    label: 'Pembelian & Nota',
+                    label: 'Pembelian',
                     href: route('construction.purchases.index'),
-                    icon: ShoppingCart,
+                    icon: ShoppingBasket,
                 },
                 {
-                    id: 'finance',
-                    label: 'Kas & Keuangan',
-                    href: route('construction.finance.index'),
-                    icon: Landmark,
-                    hidden: !isAdmin,
-                },
-                {
-                    id: 'debts',
-                    label: 'Hutang & Piutang',
-                    href: route('construction.debts.index'),
-                    icon: Receipt,
+                    id: 'office',
+                    label: 'Perusahaan / Kantor',
+                    href: route('construction.office.index'),
+                    icon: Building2,
                     hidden: !isAdmin,
                 },
             ],
         },
         {
-            title: 'DATA & PENGATURAN',
+            title: 'DATA & ANALITIK',
             items: [
+                {
+                    id: 'reports',
+                    label: 'Laporan & Analisis',
+                    href: route('construction.reports.index'),
+                    icon: ChartNoAxesCombined,
+                    hidden: !isAdmin,
+                },
                 {
                     id: 'master-data',
                     label: 'Master Data',
@@ -273,8 +287,8 @@ export function ConstructionShell({
                 {/* Navigation Groups */}
                 <nav aria-label="Navigasi RIM Konstruksi" className="flex flex-1 flex-col gap-4 overflow-y-auto pt-2 pb-4">
                     {visibleGroups.map((group) => (
-                        <div key={group.title}>
-                            {!isCompact && (
+                        <div key={group.title || 'primary'}>
+                            {!isCompact && group.title !== '' && (
                                 <p className="mb-1.5 px-3 text-[10px] font-semibold tracking-[0.14em] text-slate-300/60 uppercase">
                                     {group.title}
                                 </p>
@@ -282,7 +296,7 @@ export function ConstructionShell({
                             <ul className="flex flex-col gap-1">
                                 {group.items.map((item) => {
                                     const Icon = item.icon;
-                                    const isActive = activeNav === item.id;
+                                    const isActive = resolvedActiveNav === item.id;
                                     return (
                                         <li key={item.id}>
                                             <Link
