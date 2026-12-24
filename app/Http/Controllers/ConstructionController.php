@@ -612,6 +612,27 @@ class ConstructionController extends Controller
         $cashflow12m = $this->finance->computeCashflow12Months(null);
         $fieldProjects = $this->accessibleFieldProjects($user);
 
+        $clientReceivables = 0;
+        foreach ($fieldProjects as $proj) {
+            $metrics = $this->finance->computeProjectMetrics($proj, $balances['project_virtual_balances']);
+            $clientReceivables += (int) $metrics['client_receivable'];
+        }
+
+        $otherReceivables = (int) ConstructionDebt::query()
+            ->where('direction', 'receivable')
+            ->get()
+            ->sum(fn (ConstructionDebt $debt): int => $debt->remainingAmount());
+
+        $pendingReceivables = $clientReceivables + $otherReceivables;
+
+        $unpaidPayables = (int) ConstructionDebt::query()
+            ->where('direction', 'payable')
+            ->get()
+            ->sum(fn (ConstructionDebt $debt): int => $debt->remainingAmount());
+
+        $netCashPosition = (int) $balances['total_cash'] - $unpaidPayables;
+        $cashflowSparkline = array_slice($cashflow12m, -6);
+
         $transactions = ConstructionTransaction::query()
             ->with(['account:id,code,name,account_type', 'targetAccount:id,code,name', 'project:id,name,project_code', 'targetProject:id,name,project_code'])
             ->orderByDesc('transaction_date')
@@ -635,6 +656,7 @@ class ConstructionController extends Controller
                 'account_type' => $tx->account?->account_type,
                 'target_account_name' => $tx->targetAccount?->name,
                 'project_id' => $tx->project_id,
+                'project_code' => $tx->project ? $tx->project->resolvedProjectCode() : 'CMPNY',
                 'project_label' => $tx->project ? $tx->project->resolvedProjectCode().' · '.$tx->project->name : 'CMPNY · Kantor',
                 'target_project_label' => $tx->targetProject ? $tx->targetProject->resolvedProjectCode().' · '.$tx->targetProject->name : null,
                 'source_type' => $tx->source_type,
@@ -648,6 +670,10 @@ class ConstructionController extends Controller
                 'bank_cash' => $balances['bank_cash'],
                 'petty_cash' => $balances['petty_cash'],
                 'company_virtual_balance' => $balances['company_virtual_balance'],
+                'pending_receivables' => $pendingReceivables,
+                'unpaid_payables' => $unpaidPayables,
+                'net_cash_position' => $netCashPosition,
+                'cashflow_sparkline' => $cashflowSparkline,
             ],
             'accounts' => $balances['accounts'],
             'transactions' => $transactions,

@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Attendance;
 use App\Models\ConstructionClientPayment;
 use App\Models\ConstructionDailyReport;
 use App\Models\ConstructionDebt;
+use App\Models\ConstructionEquipment;
 use App\Models\ConstructionEquipmentRental;
+use App\Models\ConstructionMaterial;
 use App\Models\ConstructionPurchase;
 use App\Models\ConstructionPurchaseItem;
 use App\Models\ConstructionSubcontract;
@@ -14,6 +17,7 @@ use App\Models\ConstructionWagePayroll;
 use App\Models\ConstructionWorker;
 use App\Models\ConstructionWorkerAdvance;
 use App\Models\ConstructionWorkerAttendance;
+use App\Models\Employee;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\ConstructionFinanceService;
@@ -103,15 +107,21 @@ class ConstructionGlobalController extends Controller
     }
 
     /**
-     * Display the Perusahaan / Kantor Hub (Holsite /kantor parity).
+     * Display the Perusahaan / Kantor Hub launcher (Holsite /kantor parity).
      */
     public function office(Request $request): Response
     {
         $this->authorizeWorkspace($request);
-        $today = Carbon::today();
-        $soonCutoff = $today->copy()->addDays(7);
-        $monthStart = $today->copy()->startOfMonth()->format('Y-m-d');
 
+        return Inertia::render('Construction/Office/Index');
+    }
+
+    /**
+     * Dedicated company-wide Client Payments page (/konstruksi/kantor/pembayaran-klien).
+     */
+    public function officeClientPayments(Request $request): Response
+    {
+        $this->authorizeWorkspace($request);
         $accountBalances = $this->finance->computeAccountBalances();
         $projectVirtualBalances = $accountBalances['project_virtual_balances'];
         $projects = $this->accessibleFieldProjects();
@@ -120,43 +130,24 @@ class ConstructionGlobalController extends Controller
         $totalClientPaid = 0;
         $totalClientReceivable = 0;
 
+        $projectOptions = [];
         foreach ($projects as $project) {
             $metrics = $this->finance->computeProjectMetrics($project, $projectVirtualBalances);
             $totalContractValue += (int) $metrics['contract_value'];
             $totalClientPaid += (int) $metrics['client_paid'];
             $totalClientReceivable += (int) $metrics['client_receivable'];
+            $projectOptions[] = [
+                'id' => $project->id,
+                'code' => $project->resolvedProjectCode(),
+                'name' => $project->name,
+            ];
         }
 
-        $debts = ConstructionDebt::query()->get();
-        $totalPayable = 0;
-        $totalReceivableOther = 0;
-        $overdueCount = 0;
-        $dueSoonCount = 0;
-
-        foreach ($debts as $debt) {
-            $rem = $debt->remainingAmount();
-            if ($rem <= 0) {
-                continue;
-            }
-            if ($debt->direction === 'payable') {
-                $totalPayable += $rem;
-                if ($debt->due_date) {
-                    if ($debt->due_date->lt($today)) {
-                        $overdueCount++;
-                    } elseif ($debt->due_date->lte($soonCutoff)) {
-                        $dueSoonCount++;
-                    }
-                }
-            } else {
-                $totalReceivableOther += $rem;
-            }
-        }
-
-        $clientPayments = ConstructionClientPayment::query()
+        $payments = ConstructionClientPayment::query()
             ->with(['project:id,name,project_code', 'term:id,name', 'account:id,name,code'])
             ->orderByDesc('payment_date')
             ->orderByDesc('id')
-            ->limit(30)
+            ->limit(100)
             ->get()
             ->map(fn (ConstructionClientPayment $p): array => [
                 'id' => $p->id,
@@ -174,21 +165,57 @@ class ConstructionGlobalController extends Controller
             ])
             ->values();
 
-        $monthPurchases = ConstructionPurchase::query()
-            ->whereDate('purchase_date', '>=', $monthStart)
-            ->get();
+        return Inertia::render('Construction/Office/ClientPayments', [
+            'summary' => [
+                'total_contract_value' => $totalContractValue,
+                'total_client_paid' => $totalClientPaid,
+                'total_client_receivable' => $totalClientReceivable,
+                'payments_count' => $payments->count(),
+            ],
+            'projects' => $projectOptions,
+            'payments' => $payments,
+        ]);
+    }
 
-        $activeRentals = ConstructionEquipmentRental::query()
+    /**
+     * Dedicated company-wide Equipment Inventory & Rental Log page (/konstruksi/kantor/inventaris-alat).
+     */
+    public function officeEquipment(Request $request): Response
+    {
+        $this->authorizeWorkspace($request);
+        $today = Carbon::today();
+
+        $masterEquipments = ConstructionEquipment::query()
+            ->withCount('rentals')
+            ->orderBy('code')
+            ->get()
+            ->map(fn (ConstructionEquipment $eq): array => [
+                'id' => $eq->id,
+                'code' => $eq->code,
+                'name' => $eq->name,
+                'category' => $eq->category ?: 'Lainnya',
+                'unit' => $eq->unit ?: 'unit',
+                'ownership_type' => $eq->ownership_type ?: 'rental',
+                'ownership_label' => ConstructionEquipment::OWNERSHIP_TYPES[$eq->ownership_type] ?? ($eq->ownership_type ?: '-'),
+                'default_daily_rate' => (int) $eq->default_daily_rate,
+                'rentals_count' => (int) $eq->rentals_count,
+                'is_active' => (bool) $eq->is_active,
+            ])
+            ->values();
+
+        $rentalsRaw = ConstructionEquipmentRental::query()
             ->with(['project:id,name,project_code'])
-            ->where('status', 'active')
+            ->orderByRaw("CASE WHEN status = 'active' THEN 0 WHEN status = 'returned' THEN 1 ELSE 2 END")
             ->orderBy('end_date')
+            ->limit(100)
             ->get();
 
-        $overdueRentalCount = $activeRentals->filter(
+        $activeRentals = $rentalsRaw->where('status', 'active');
+        $overdueCount = $activeRentals->filter(
             fn (ConstructionEquipmentRental $r): bool => $r->end_date !== null && $r->end_date->lt($today)
         )->count();
 
-        $equipmentRows = $activeRentals->map(fn (ConstructionEquipmentRental $r): array => [
+        $rentals = $rentalsRaw->map(fn (ConstructionEquipmentRental $r): array => [
             'id' => $r->id,
             'ref_no' => $r->ref_no,
             'project_id' => $r->project_id,
@@ -202,62 +229,126 @@ class ConstructionGlobalController extends Controller
             'total_cost' => (int) $r->total_cost,
             'start_date_formatted' => $r->start_date?->translatedFormat('d M Y') ?? '-',
             'end_date_formatted' => $r->end_date?->translatedFormat('d M Y') ?? '-',
-            'is_overdue' => $r->end_date !== null && $r->end_date->lt($today),
+            'is_overdue' => $r->status === 'active' && $r->end_date !== null && $r->end_date->lt($today),
             'status' => $r->status,
+            'status_label' => ConstructionEquipmentRental::STATUSES[$r->status] ?? $r->status,
         ])->values();
 
-        $activeWorkersCount = ConstructionWorker::query()->where('is_active', true)->count();
+        return Inertia::render('Construction/Office/Equipment', [
+            'summary' => [
+                'master_count' => $masterEquipments->count(),
+                'owned_count' => $masterEquipments->where('ownership_type', 'owned')->count(),
+                'active_rentals_count' => $activeRentals->count(),
+                'overdue_rentals_count' => $overdueCount,
+                'active_total_cost' => (int) $activeRentals->sum('total_cost'),
+            ],
+            'equipments' => $masterEquipments,
+            'rentals' => $rentals,
+        ]);
+    }
 
-        $openAdvancesQuery = ConstructionWorkerAdvance::query()
-            ->with(['project:id,name,project_code', 'worker:id,name,code,role_type'])
-            ->orderByDesc('advance_date')
+    /**
+     * Dedicated company-wide Material Stock & Office Warehouse Receipts page (/konstruksi/kantor/stok-material).
+     */
+    public function officeMaterials(Request $request): Response
+    {
+        $this->authorizeWorkspace($request);
+
+        $officeItems = ConstructionPurchaseItem::query()
+            ->whereHas('purchase', fn ($q) => $q->whereNull('project_id'))
+            ->with(['purchase:id,ref_no,purchase_date,supplier_name', 'material:id,code'])
+            ->get();
+
+        $aggregatedStock = $officeItems
+            ->groupBy(fn (ConstructionPurchaseItem $i): string => mb_strtolower(trim($i->material_name)).'|'.mb_strtolower(trim($i->unit ?: 'pcs')))
+            ->map(function (Collection $group): array {
+                /** @var ConstructionPurchaseItem $first */
+                $first = $group->first();
+                $totalQty = (float) $group->sum('quantity');
+                $totalSpend = (int) $group->sum('total_price');
+                $lastPurchase = $group
+                    ->map(fn (ConstructionPurchaseItem $i) => $i->purchase?->purchase_date)
+                    ->filter()
+                    ->sortDesc()
+                    ->first();
+
+                return [
+                    'material_name' => $first->material_name,
+                    'material_code' => $first->material?->code ?? '-',
+                    'category' => $first->category ?: 'Umum',
+                    'unit' => $first->unit ?: 'pcs',
+                    'total_qty' => $totalQty,
+                    'avg_unit_price' => $totalQty > 0 ? (int) round($totalSpend / $totalQty) : 0,
+                    'total_spend' => $totalSpend,
+                    'receipts_count' => $group->pluck('purchase_id')->unique()->count(),
+                    'last_purchase_formatted' => $lastPurchase?->translatedFormat('d M Y') ?? '-',
+                ];
+            })
+            ->sortByDesc('total_spend')
+            ->values();
+
+        $officeReceipts = ConstructionPurchase::query()
+            ->whereNull('project_id')
+            ->withCount('items')
+            ->orderByDesc('purchase_date')
             ->orderByDesc('id')
+            ->limit(50)
             ->get()
-            ->filter(fn (ConstructionWorkerAdvance $a): bool => $a->remainingAmount() > 0);
-
-        $openAdvancesTotal = (int) $openAdvancesQuery->sum(fn (ConstructionWorkerAdvance $a): int => $a->remainingAmount());
-
-        $openAdvances = $openAdvancesQuery->take(20)->map(fn (ConstructionWorkerAdvance $a): array => [
-            'id' => $a->id,
-            'ref_no' => $a->ref_no,
-            'project_id' => $a->project_id,
-            'project_code' => $a->project?->resolvedProjectCode() ?? '-',
-            'project_name' => $a->project?->name ?? '-',
-            'worker_name' => $a->worker?->name ?? '-',
-            'worker_code' => $a->worker?->code ?? '-',
-            'advance_date_formatted' => $a->advance_date?->translatedFormat('d M Y') ?? '-',
-            'amount' => (int) $a->amount,
-            'repaid_amount' => (int) $a->repaid_amount,
-            'remaining_amount' => $a->remainingAmount(),
-            'status' => $a->computedStatus(),
-        ])->values();
-
-        $recentPayrolls = ConstructionWagePayroll::query()
-            ->with(['project:id,name,project_code'])
-            ->orderByDesc('payment_date')
-            ->orderByDesc('id')
-            ->limit(15)
-            ->get()
-            ->map(fn (ConstructionWagePayroll $p): array => [
+            ->map(fn (ConstructionPurchase $p): array => [
                 'id' => $p->id,
                 'ref_no' => $p->ref_no,
-                'project_id' => $p->project_id,
-                'project_code' => $p->project?->resolvedProjectCode() ?? '-',
-                'project_name' => $p->project?->name ?? '-',
-                'period_label' => ($p->period_start?->translatedFormat('d M') ?? '-').' – '.($p->period_end?->translatedFormat('d M Y') ?? '-'),
-                'payment_date_formatted' => $p->payment_date?->translatedFormat('d M Y') ?? '-',
-                'gross_total' => (int) $p->gross_total,
-                'kasbon_deduction_total' => (int) $p->kasbon_deduction_total,
-                'net_paid_total' => (int) $p->net_paid_total,
-                'pdf_url' => route('construction.projects.payrolls.pdf', [$p->project_id, $p->id]),
+                'purchase_date_formatted' => $p->purchase_date?->translatedFormat('d M Y') ?? '-',
+                'supplier_name' => $p->supplier_name ?: 'Supplier Umum',
+                'invoice_number' => $p->invoice_number ?: '-',
+                'payment_type' => $p->payment_type,
+                'items_count' => (int) $p->items_count,
+                'total_amount' => (int) $p->total_amount,
             ])
             ->values();
+
+        $masterMaterials = ConstructionMaterial::query()
+            ->orderBy('code')
+            ->get()
+            ->map(fn (ConstructionMaterial $m): array => [
+                'id' => $m->id,
+                'code' => $m->code,
+                'name' => $m->name,
+                'category' => $m->category ?: 'Umum',
+                'unit' => $m->unit ?: 'pcs',
+                'default_price' => (int) $m->default_price,
+                'is_active' => (bool) $m->is_active,
+            ])
+            ->values();
+
+        $projectSpendTotal = (int) ConstructionPurchase::query()
+            ->whereNotNull('project_id')
+            ->sum('total_amount');
+
+        return Inertia::render('Construction/Office/Materials', [
+            'summary' => [
+                'office_spend_total' => (int) $officeReceipts->sum('total_amount'),
+                'office_item_types' => $aggregatedStock->count(),
+                'project_spend_total' => $projectSpendTotal,
+                'master_materials_count' => $masterMaterials->count(),
+            ],
+            'officeStock' => $aggregatedStock,
+            'officeReceipts' => $officeReceipts,
+            'masterMaterials' => $masterMaterials,
+        ]);
+    }
+
+    /**
+     * Dedicated company-wide LHP (Daily Reports) page (/konstruksi/kantor/lhp).
+     */
+    public function officeDailyReports(Request $request): Response
+    {
+        $this->authorizeWorkspace($request);
 
         $dailyReportsRaw = ConstructionDailyReport::query()
             ->with(['project:id,name,project_code'])
             ->orderByDesc('report_date')
             ->orderByDesc('id')
-            ->limit(20)
+            ->limit(100)
             ->get();
 
         $attendanceCountsByKey = [];
@@ -275,7 +366,7 @@ class ConstructionGlobalController extends Controller
             }
         }
 
-        $dailyReports = $dailyReportsRaw->map(function (ConstructionDailyReport $rep) use ($attendanceCountsByKey): array {
+        $reports = $dailyReportsRaw->map(function (ConstructionDailyReport $rep) use ($attendanceCountsByKey): array {
             $dStr = $rep->report_date?->format('Y-m-d') ?? '';
             $key = "{$rep->project_id}:{$dStr}";
 
@@ -290,49 +381,204 @@ class ConstructionGlobalController extends Controller
                 'worker_count' => $attendanceCountsByKey[$key] ?? 0,
                 'progress_percent' => (int) ($rep->progress_percent ?? 0),
                 'status' => $rep->status ?? 'draft',
+                'work_summary' => $rep->work_summary,
                 'pdf_url' => route('construction.projects.daily-reports.pdf', [$rep->project_id, $rep->id]),
             ];
         })->values();
 
-        return Inertia::render('Construction/Office/Index', [
-            'financeSummary' => [
-                'total_cash' => (int) $accountBalances['total_cash'],
-                'bank_cash' => (int) $accountBalances['bank_cash'],
-                'petty_cash' => (int) $accountBalances['petty_cash'],
-                'company_virtual_balance' => (int) $accountBalances['company_virtual_balance'],
-                'accounts_count' => count($accountBalances['accounts']),
+        $projects = $this->accessibleFieldProjects()
+            ->map(fn (Project $p): array => [
+                'id' => $p->id,
+                'code' => $p->resolvedProjectCode(),
+                'name' => $p->name,
+            ])
+            ->values();
+
+        return Inertia::render('Construction/Office/DailyReports', [
+            'summary' => [
+                'total' => $reports->count(),
+                'final_count' => $reports->where('status', 'final')->count(),
+                'draft_count' => $reports->where('status', 'draft')->count(),
+                'projects_count' => $reports->pluck('project_id')->unique()->count(),
             ],
-            'debtSummary' => [
-                'total_payable' => $totalPayable,
-                'total_receivable' => $totalReceivableOther,
-                'overdue_count' => $overdueCount,
-                'due_soon_count' => $dueSoonCount,
+            'projects' => $projects,
+            'reports' => $reports,
+        ]);
+    }
+
+    /**
+     * Dedicated company-wide Office Attendance page (/konstruksi/kantor/absensi).
+     */
+    public function officeAttendance(Request $request): Response
+    {
+        $user = $this->authorizeWorkspace($request);
+        $dateRaw = (string) $request->query('date', Carbon::today()->format('Y-m-d'));
+
+        try {
+            $selectedDate = Carbon::parse($dateRaw)->format('Y-m-d');
+        } catch (\Throwable) {
+            $selectedDate = Carbon::today()->format('Y-m-d');
+        }
+
+        $officeEmployees = Employee::query()
+            ->with('user:id,name,email,photo_url')
+            ->where('work_type', 'kantor')
+            ->orderBy('employee_code')
+            ->get();
+
+        $userIds = $officeEmployees->pluck('user_id')->filter()->values();
+
+        $todayRecords = $userIds->isNotEmpty()
+            ? Attendance::query()
+                ->whereIn('user_id', $userIds)
+                ->whereDate('date', $selectedDate)
+                ->get()
+                ->keyBy('user_id')
+            : collect();
+
+        $rows = $officeEmployees->map(function (Employee $emp) use ($todayRecords): array {
+            /** @var Attendance|null $att */
+            $att = $emp->user_id ? $todayRecords->get($emp->user_id) : null;
+
+            return [
+                'employee_id' => $emp->id,
+                'employee_code' => $emp->employee_code ?: '-',
+                'name' => $emp->user?->name ?? '-',
+                'position' => $emp->position ?: 'Staf Kantor',
+                'department' => $emp->department ?: '-',
+                'photo_url' => $emp->user?->photo_url,
+                'status' => $att?->status ?? 'absent',
+                'mode' => $att?->mode,
+                'check_in' => $att?->check_in_at?->format('H:i') ?? '-',
+                'check_out' => $att?->check_out_at?->format('H:i') ?? '-',
+                'actual_work_minutes' => (int) ($att?->actual_work_minutes ?? 0),
+                'notes' => $att?->notes,
+            ];
+        })->values();
+
+        $presentCount = $rows->filter(fn (array $r): bool => in_array($r['status'], ['present', 'wfh', 'site_visit', 'on_time'], true))->count();
+        $lateOrShortCount = $rows->filter(fn (array $r): bool => in_array($r['status'], ['late', 'shortage', 'half_day'], true))->count();
+        $absentCount = $rows->filter(fn (array $r): bool => $r['status'] === 'absent')->count();
+
+        $recentLogs = $userIds->isNotEmpty()
+            ? Attendance::query()
+                ->with('user:id,name')
+                ->whereIn('user_id', $userIds)
+                ->orderByDesc('date')
+                ->orderByDesc('id')
+                ->limit(30)
+                ->get()
+                ->map(fn (Attendance $att): array => [
+                    'id' => $att->id,
+                    'date_formatted' => $att->date?->translatedFormat('d M Y') ?? '-',
+                    'name' => $att->user?->name ?? '-',
+                    'status' => $att->status,
+                    'mode' => $att->mode ?: '-',
+                    'check_in' => $att->check_in_at?->format('H:i') ?? '-',
+                    'check_out' => $att->check_out_at?->format('H:i') ?? '-',
+                    'actual_work_minutes' => (int) ($att->actual_work_minutes ?? 0),
+                ])
+                ->values()
+            : collect();
+
+        return Inertia::render('Construction/Office/Attendance', [
+            'selectedDate' => $selectedDate,
+            'selectedDateFormatted' => Carbon::parse($selectedDate)->translatedFormat('d F Y'),
+            'canOpenStudioMonitoring' => $user->role === 'super_admin',
+            'summary' => [
+                'total_office_employees' => $officeEmployees->count(),
+                'present_count' => $presentCount,
+                'late_or_short_count' => $lateOrShortCount,
+                'absent_count' => $absentCount,
             ],
-            'clientSummary' => [
-                'total_contract_value' => $totalContractValue,
-                'total_client_paid' => $totalClientPaid,
-                'total_client_receivable' => $totalClientReceivable,
-                'payments_count' => $clientPayments->count(),
+            'rows' => $rows,
+            'recentLogs' => $recentLogs,
+        ]);
+    }
+
+    /**
+     * Dedicated company-wide Employees, Wage Payroll & Kasbon page (/konstruksi/kantor/karyawan-gaji).
+     */
+    public function officeWorkforce(Request $request): Response
+    {
+        $user = $this->authorizeWorkspace($request);
+
+        $officeEmployees = Employee::query()
+            ->with('user:id,name,email,photo_url')
+            ->where('work_type', 'kantor')
+            ->orderBy('employee_code')
+            ->get()
+            ->map(fn (Employee $emp): array => [
+                'id' => $emp->id,
+                'employee_code' => $emp->employee_code ?: '-',
+                'name' => $emp->user?->name ?? '-',
+                'email' => $emp->user?->email ?? '-',
+                'position' => $emp->position ?: 'Staf Kantor',
+                'department' => $emp->department ?: '-',
+                'employment_status' => $emp->employment_status ?: 'Aktif',
+                'base_salary' => (int) $emp->base_salary,
+                'fixed_allowance' => (int) $emp->fixed_allowance,
+                'bank_name' => $emp->bank_name ?: '-',
+                'bank_account_number' => $emp->bank_account_number ?: '-',
+            ])
+            ->values();
+
+        $activeWorkersCount = ConstructionWorker::query()->where('is_active', true)->count();
+
+        $openAdvancesQuery = ConstructionWorkerAdvance::query()
+            ->with(['project:id,name,project_code', 'worker:id,name,code,role_type'])
+            ->orderByDesc('advance_date')
+            ->orderByDesc('id')
+            ->get()
+            ->filter(fn (ConstructionWorkerAdvance $a): bool => $a->remainingAmount() > 0);
+
+        $openAdvances = $openAdvancesQuery->map(fn (ConstructionWorkerAdvance $a): array => [
+            'id' => $a->id,
+            'ref_no' => $a->ref_no,
+            'project_id' => $a->project_id,
+            'project_code' => $a->project?->resolvedProjectCode() ?? '-',
+            'project_name' => $a->project?->name ?? '-',
+            'worker_name' => $a->worker?->name ?? '-',
+            'worker_code' => $a->worker?->code ?? '-',
+            'advance_date_formatted' => $a->advance_date?->translatedFormat('d M Y') ?? '-',
+            'amount' => (int) $a->amount,
+            'repaid_amount' => (int) $a->repaid_amount,
+            'remaining_amount' => $a->remainingAmount(),
+        ])->values();
+
+        $recentPayrolls = ConstructionWagePayroll::query()
+            ->with(['project:id,name,project_code'])
+            ->orderByDesc('payment_date')
+            ->orderByDesc('id')
+            ->limit(30)
+            ->get()
+            ->map(fn (ConstructionWagePayroll $p): array => [
+                'id' => $p->id,
+                'ref_no' => $p->ref_no,
+                'project_id' => $p->project_id,
+                'project_code' => $p->project?->resolvedProjectCode() ?? '-',
+                'project_name' => $p->project?->name ?? '-',
+                'period_label' => ($p->period_start?->translatedFormat('d M') ?? '-').' – '.($p->period_end?->translatedFormat('d M Y') ?? '-'),
+                'payment_date_formatted' => $p->payment_date?->translatedFormat('d M Y') ?? '-',
+                'gross_total' => (int) $p->gross_total,
+                'kasbon_deduction_total' => (int) $p->kasbon_deduction_total,
+                'net_paid_total' => (int) $p->net_paid_total,
+                'pdf_url' => route('construction.projects.payrolls.pdf', [$p->project_id, $p->id]),
+            ])
+            ->values();
+
+        return Inertia::render('Construction/Office/Workforce', [
+            'canOpenStudioPayroll' => $user->role === 'super_admin',
+            'summary' => [
+                'office_employees_count' => $officeEmployees->count(),
+                'active_field_workers_count' => $activeWorkersCount,
+                'open_advances_count' => $openAdvances->count(),
+                'open_advances_total' => (int) $openAdvances->sum('remaining_amount'),
+                'total_payroll_net' => (int) $recentPayrolls->sum('net_paid_total'),
             ],
-            'purchasesSummary' => [
-                'month_total' => (int) $monthPurchases->sum('total_amount'),
-                'month_count' => $monthPurchases->count(),
-            ],
-            'equipmentSummary' => [
-                'active_count' => $activeRentals->count(),
-                'overdue_count' => $overdueRentalCount,
-                'active_total_cost' => (int) $activeRentals->sum('total_cost'),
-                'rentals' => $equipmentRows,
-            ],
-            'workforceSummary' => [
-                'active_workers_count' => $activeWorkersCount,
-                'open_advances_count' => $openAdvancesQuery->count(),
-                'open_advances_total' => $openAdvancesTotal,
-                'open_advances' => $openAdvances,
-                'recent_payrolls' => $recentPayrolls,
-            ],
-            'clientPayments' => $clientPayments,
-            'dailyReports' => $dailyReports,
+            'officeEmployees' => $officeEmployees,
+            'openAdvances' => $openAdvances,
+            'recentPayrolls' => $recentPayrolls,
         ]);
     }
 

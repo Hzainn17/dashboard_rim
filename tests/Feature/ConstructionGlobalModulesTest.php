@@ -96,10 +96,68 @@ class ConstructionGlobalModulesTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Construction/Office/Index')
-                ->where('financeSummary.total_cash', 150000000)
-                ->where('debtSummary.total_payable', 12500000)
-                ->where('debtSummary.overdue_count', 1)
-                ->where('workforceSummary.open_advances_total', 750000)
+            );
+
+        $this->actingAs($admin)
+            ->get(route('construction.office.client-payments'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Construction/Office/ClientPayments')
+                ->where('summary.total_contract_value', 500000000)
+            );
+
+        $this->actingAs($admin)
+            ->get(route('construction.office.equipment'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Construction/Office/Equipment')
+                ->has('equipments')
+                ->has('rentals')
+            );
+
+        $this->actingAs($admin)
+            ->get(route('construction.office.materials'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Construction/Office/Materials')
+                ->where('summary.project_spend_total', 12500000)
+            );
+
+        $this->actingAs($admin)
+            ->get(route('construction.office.daily-reports'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Construction/Office/DailyReports')
+                ->has('reports')
+            );
+
+        $this->actingAs($admin)
+            ->get(route('construction.office.attendance'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Construction/Office/Attendance')
+                ->has('rows')
+            );
+
+        $this->actingAs($admin)
+            ->get(route('construction.office.workforce'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Construction/Office/Workforce')
+                ->where('summary.open_advances_total', 750000)
+                ->where('summary.active_field_workers_count', 1)
+            );
+
+        $this->actingAs($admin)
+            ->get(route('construction.finance.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Construction/Finance/Index')
+                ->where('summary.bank_cash', 150000000)
+                ->where('summary.pending_receivables', 500000000)
+                ->where('summary.unpaid_payables', 12500000)
+                ->where('summary.net_cash_position', 137500000)
+                ->has('summary.cashflow_sparkline', 6)
             );
 
         $this->actingAs($admin)
@@ -184,6 +242,12 @@ class ConstructionGlobalModulesTest extends TestCase
         ]);
 
         $this->actingAs($fieldWorker)->get(route('construction.office.index'))->assertForbidden();
+        $this->actingAs($fieldWorker)->get(route('construction.office.client-payments'))->assertForbidden();
+        $this->actingAs($fieldWorker)->get(route('construction.office.equipment'))->assertForbidden();
+        $this->actingAs($fieldWorker)->get(route('construction.office.materials'))->assertForbidden();
+        $this->actingAs($fieldWorker)->get(route('construction.office.daily-reports'))->assertForbidden();
+        $this->actingAs($fieldWorker)->get(route('construction.office.attendance'))->assertForbidden();
+        $this->actingAs($fieldWorker)->get(route('construction.office.workforce'))->assertForbidden();
         $this->actingAs($fieldWorker)->get(route('construction.reports.index'))->assertForbidden();
         $this->actingAs($fieldWorker)->get(route('construction.reports.csv'))->assertForbidden();
         $this->actingAs($fieldWorker)->get(route('construction.ai.index'))->assertForbidden();

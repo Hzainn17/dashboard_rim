@@ -117,6 +117,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::get('/master-data', [ConstructionController::class, 'masterData'])->name('master-data.index');
         Route::get('/kantor', [ConstructionGlobalController::class, 'office'])->name('office.index');
+        Route::get('/kantor/pembayaran-klien', [ConstructionGlobalController::class, 'officeClientPayments'])->name('office.client-payments');
+        Route::get('/kantor/inventaris-alat', [ConstructionGlobalController::class, 'officeEquipment'])->name('office.equipment');
+        Route::get('/kantor/stok-material', [ConstructionGlobalController::class, 'officeMaterials'])->name('office.materials');
+        Route::get('/kantor/lhp', [ConstructionGlobalController::class, 'officeDailyReports'])->name('office.daily-reports');
+        Route::get('/kantor/absensi', [ConstructionGlobalController::class, 'officeAttendance'])->name('office.attendance');
+        Route::get('/kantor/karyawan-gaji', [ConstructionGlobalController::class, 'officeWorkforce'])->name('office.workforce');
         Route::get('/laporan', [ConstructionGlobalController::class, 'reports'])->name('reports.index');
         Route::get('/laporan/csv', [ConstructionGlobalController::class, 'exportReportCsv'])->name('reports.csv');
         Route::get('/ai', [ConstructionGlobalController::class, 'ai'])->name('ai.index');
