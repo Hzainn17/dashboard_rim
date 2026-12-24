@@ -183,6 +183,13 @@ export type PageProps<
             status: 'active' | 'pending' | 'approved' | 'rejected';
         } | null;
         hasLeaveToday?: boolean;
+        todayHoliday?: {
+            date: string;
+            name: string;
+            kind: 'national' | 'studio';
+            source_label: string;
+            event_id?: number;
+        } | null;
         approvedWfhToday?: {
             id: number;
             reason: string;

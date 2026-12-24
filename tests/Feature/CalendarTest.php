@@ -142,4 +142,45 @@ class CalendarTest extends TestCase
                             && str_contains($ev['title'], 'Cuti Bersama')))
             );
     }
+
+    public function test_only_admins_can_create_or_delete_studio_holiday_events(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $employee = User::factory()->create();
+
+        $this->actingAs($employee)
+            ->post(route('calendar.events.store'), [
+                'title' => 'Libur Sepihak',
+                'type' => 'holiday',
+                'start_date' => '2026-12-28',
+                'end_date' => '2026-12-28',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->post(route('calendar.events.store'), [
+                'title' => 'Libur Studio Resmi',
+                'type' => 'holiday',
+                'start_date' => '2026-12-28',
+                'end_date' => '2026-12-29',
+            ])
+            ->assertRedirect();
+
+        $holidayEvent = CalendarEvent::query()->where('title', 'Libur Studio Resmi')->firstOrFail();
+
+        $this->actingAs($employee)
+            ->delete(route('calendar.events.destroy', $holidayEvent))
+            ->assertForbidden();
+
+        $this->actingAs($admin)
+            ->get(route('calendar.index', ['month' => 12, 'year' => 2026]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('events', fn ($events) => collect($events)
+                    ->where('raw_id', $holidayEvent->id)
+                    ->pluck('date')
+                    ->values()
+                    ->all() === ['2026-12-28', '2026-12-29'])
+            );
+    }
 }

@@ -2,7 +2,10 @@
 
 namespace App\Services;
 
+use App\Models\CalendarEvent;
+use Carbon\CarbonPeriod;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Schema;
 
 class IndonesianHolidayService
 {
@@ -154,5 +157,148 @@ class IndonesianHolidayService
         ksort($results);
 
         return array_values($results);
+    }
+
+    /**
+     * Resolve an official Indonesian National Holiday ("Libur Nasional" only, excluding Cuti Bersama)
+     * for the given date.
+     *
+     * @return array{date: string, name: string, kind: 'national', source_label: string}|null
+     */
+    public static function nationalHolidayForDate(Carbon $date): ?array
+    {
+        $dateStr = $date->toDateString();
+
+        if (isset(self::HOLIDAYS[$dateStr])) {
+            $info = self::HOLIDAYS[$dateStr];
+            if ($info['kind'] === 'national') {
+                return [
+                    'date' => $dateStr,
+                    'name' => $info['name'],
+                    'kind' => 'national',
+                    'source_label' => 'Libur Nasional',
+                ];
+            }
+
+            return null;
+        }
+
+        if ($date->year < 2025 || $date->year > 2027) {
+            $md = $date->format('m-d');
+            if (isset(self::FIXED_ANNUAL[$md])) {
+                return [
+                    'date' => $dateStr,
+                    'name' => self::FIXED_ANNUAL[$md],
+                    'kind' => 'national',
+                    'source_label' => 'Libur Nasional',
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Resolve a custom Studio Holiday ("Libur Studio") created in the Calendar for the given date.
+     *
+     * @return array{date: string, name: string, kind: 'studio', source_label: string, event_id: int}|null
+     */
+    public static function studioHolidayForDate(Carbon $date): ?array
+    {
+        if (! Schema::hasTable('calendar_events')) {
+            return null;
+        }
+
+        $dayStart = $date->copy()->startOfDay();
+        $dayEnd = $date->copy()->endOfDay();
+
+        $event = CalendarEvent::query()
+            ->where('type', 'holiday')
+            ->where('start_at', '<=', $dayEnd)
+            ->where('end_at', '>=', $dayStart)
+            ->orderBy('id')
+            ->first(['id', 'title']);
+
+        if (! $event) {
+            return null;
+        }
+
+        return [
+            'date' => $date->toDateString(),
+            'name' => $event->title,
+            'kind' => 'studio',
+            'source_label' => 'Libur Studio (Kalender)',
+            'event_id' => $event->id,
+        ];
+    }
+
+    /**
+     * Resolve an attendance-locking holiday for the given date:
+     * National Holidays (excluding Cuti Bersama) or Calendar "Libur Studio" events.
+     *
+     * @return array{date: string, name: string, kind: 'national'|'studio', source_label: string, event_id?: int}|null
+     */
+    public static function attendanceHolidayForDate(Carbon $date): ?array
+    {
+        return self::nationalHolidayForDate($date) ?? self::studioHolidayForDate($date);
+    }
+
+    /**
+     * Determine whether attendance is locked by a National Holiday or Calendar Studio Holiday.
+     */
+    public static function isAttendanceHoliday(Carbon $date): bool
+    {
+        return self::attendanceHolidayForDate($date) !== null;
+    }
+
+    /**
+     * Map all attendance-locking holiday dates (Y-m-d) within [$rangeStart, $rangeEnd] in one query.
+     *
+     * @return array<string, array{date: string, name: string, kind: 'national'|'studio', source_label: string}>
+     */
+    public static function attendanceHolidaysInRange(Carbon $rangeStart, Carbon $rangeEnd): array
+    {
+        $map = [];
+
+        foreach (self::forRange($rangeStart, $rangeEnd) as $h) {
+            if ($h['kind'] === 'national') {
+                $map[$h['date']] = [
+                    'date' => $h['date'],
+                    'name' => $h['name'],
+                    'kind' => 'national',
+                    'source_label' => 'Libur Nasional',
+                ];
+            }
+        }
+
+        if (Schema::hasTable('calendar_events')) {
+            $studioHolidays = CalendarEvent::query()
+                ->where('type', 'holiday')
+                ->where('start_at', '<=', $rangeEnd->copy()->endOfDay())
+                ->where('end_at', '>=', $rangeStart->copy()->startOfDay())
+                ->orderBy('id')
+                ->get(['id', 'title', 'start_at', 'end_at']);
+
+            foreach ($studioHolidays as $event) {
+                $evStart = $event->start_at->copy()->startOfDay()->max($rangeStart->copy()->startOfDay());
+                $evEnd = $event->end_at->copy()->startOfDay()->min($rangeEnd->copy()->startOfDay());
+
+                foreach (CarbonPeriod::create($evStart, $evEnd) as $day) {
+                    $dateStr = Carbon::instance($day)->toDateString();
+                    if (! isset($map[$dateStr])) {
+                        $map[$dateStr] = [
+                            'date' => $dateStr,
+                            'name' => $event->title,
+                            'kind' => 'studio',
+                            'source_label' => 'Libur Studio (Kalender)',
+                        ];
+                    }
+                }
+            }
+        }
+
+        ksort($map);
+
+        return $map;
     }
 }

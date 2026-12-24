@@ -809,19 +809,27 @@ export default function CalendarIndex({
                                     </label>
                                     <select
                                         value={eventForm.data.type}
-                                        onChange={(e) =>
-                                            eventForm.setData(
-                                                'type',
-                                                e.target.value as CalendarEventItem['type']
-                                            )
-                                        }
+                                        onChange={(e) => {
+                                            const nextType = e.target.value as CalendarEventItem['type'];
+                                            eventForm.setData((prev) => ({
+                                                ...prev,
+                                                type: nextType,
+                                                is_all_day: nextType === 'holiday',
+                                                end_date:
+                                                    prev.end_date && prev.end_date >= prev.start_date
+                                                        ? prev.end_date
+                                                        : prev.start_date,
+                                            }));
+                                        }}
                                         className="mt-1 h-9 w-full rounded-lg border bg-background px-3 text-xs focus:border-foreground focus:outline-none"
                                     >
                                         <option value="meeting">Rapat / Koordinasi</option>
                                         <option value="milestone">Review Klien / Asistensi</option>
                                         <option value="site_visit">Site Visit / Lapangan</option>
                                         <option value="other">Internal Studio</option>
-                                        <option value="holiday">Libur Studio</option>
+                                        {isAdmin && (
+                                            <option value="holiday">Libur Studio (Kunci Absensi)</option>
+                                        )}
                                     </select>
                                 </div>
 
@@ -844,34 +852,71 @@ export default function CalendarIndex({
                                 </div>
                             </div>
 
+                            {eventForm.data.type === 'holiday' && (
+                                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/80 px-3 py-2.5 text-xs text-rose-900">
+                                    <AlertCircle className="mt-0.5 size-4 shrink-0 text-rose-600" />
+                                    <span>
+                                        Menetapkan <strong>Libur Studio</strong> pada kalender akan otomatis mengunci sistem absensi seluruh karyawan pada tanggal tersebut (tidak bisa check-in &amp; tidak dihitung Alpha).
+                                    </span>
+                                </div>
+                            )}
+
                             {/* Date & Time */}
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className="mb-1 block text-xs font-semibold text-foreground">
-                                        Tanggal <span className="text-rose-500">*</span>
+                                        {eventForm.data.type === 'holiday' ? 'Tanggal Mulai' : 'Tanggal'}{' '}
+                                        <span className="text-rose-500">*</span>
                                     </label>
                                     <HolidayDatePicker
                                         required
                                         value={eventForm.data.start_date}
                                         onChange={(val) => {
-                                            eventForm.setData('start_date', val);
-                                            eventForm.setData('end_date', val);
+                                            eventForm.setData((prev) => ({
+                                                ...prev,
+                                                start_date: val,
+                                                end_date:
+                                                    prev.type === 'holiday' && prev.end_date && prev.end_date >= val
+                                                        ? prev.end_date
+                                                        : val,
+                                            }));
                                         }}
                                         placeholder="Pilih tanggal agenda..."
                                     />
                                 </div>
 
-                                <div>
-                                    <label className="text-xs font-semibold text-foreground">
-                                        Jam Mulai
-                                    </label>
-                                    <input
-                                        type="time"
-                                        value={eventForm.data.start_time}
-                                        onChange={(e) => eventForm.setData('start_time', e.target.value)}
-                                        className="mt-1 h-9 w-full rounded-lg border bg-background px-3 text-xs focus:border-foreground focus:outline-none"
-                                    />
-                                </div>
+                                {eventForm.data.type === 'holiday' ? (
+                                    <div>
+                                        <label className="mb-1 block text-xs font-semibold text-foreground">
+                                            Sampai Tanggal <span className="text-rose-500">*</span>
+                                        </label>
+                                        <HolidayDatePicker
+                                            required
+                                            value={eventForm.data.end_date}
+                                            onChange={(val) =>
+                                                eventForm.setData(
+                                                    'end_date',
+                                                    val < eventForm.data.start_date
+                                                        ? eventForm.data.start_date
+                                                        : val,
+                                                )
+                                            }
+                                            placeholder="Pilih tanggal selesai..."
+                                        />
+                                    </div>
+                                ) : (
+                                    <div>
+                                        <label className="text-xs font-semibold text-foreground">
+                                            Jam Mulai
+                                        </label>
+                                        <input
+                                            type="time"
+                                            value={eventForm.data.start_time}
+                                            onChange={(e) => eventForm.setData('start_time', e.target.value)}
+                                            className="mt-1 h-9 w-full rounded-lg border bg-background px-3 text-xs focus:border-foreground focus:outline-none"
+                                        />
+                                    </div>
+                                )}
                             </div>
 
                             <div>

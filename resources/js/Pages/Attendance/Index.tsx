@@ -143,6 +143,13 @@ interface Props {
     projects: ProjectOption[];
     officeSetting: OfficeSetting;
     isWeekendToday: boolean;
+    todayHoliday?: {
+        date: string;
+        name: string;
+        kind: 'national' | 'studio';
+        source_label: string;
+        event_id?: number;
+    } | null;
     canSimulateWeekend?: boolean;
     todayDate: string;
 }
@@ -184,6 +191,7 @@ export default function AttendanceIndex({
     projects,
     officeSetting,
     isWeekendToday,
+    todayHoliday: propTodayHoliday = null,
     canSimulateWeekend = false,
     todayDate,
 }: Props) {
@@ -316,14 +324,17 @@ export default function AttendanceIndex({
 
     const todayOvertime = auth?.todayOvertime ?? null;
     const hasLeaveToday = auth?.hasLeaveToday ?? false;
+    const todayHoliday = propTodayHoliday ?? auth?.todayHoliday ?? null;
+    const isWorking = !!todayAttendance?.check_in_at && !todayAttendance?.check_out_at;
+    const hasCheckedOut = !!todayAttendance?.check_out_at;
+    const isHolidayLocked = !!todayHoliday && !isWorking;
     const isLockedDay =
+        isHolidayLocked ||
         (!!todayAttendance &&
             ['ganti_hari', 'izin', 'cuti', 'sakit'].includes(todayAttendance.status)) ||
         hasLeaveToday;
     const hasCompletedOvertimeToday =
         !!todayOvertime && todayOvertime.status !== 'active';
-    const isWorking = !!todayAttendance?.check_in_at && !todayAttendance?.check_out_at;
-    const hasCheckedOut = !!todayAttendance?.check_out_at;
 
     const [workSeconds, setWorkSeconds] = useState<number>(todayAttendance?.elapsed_seconds ?? 0);
     const [cooldownSeconds, setCooldownSeconds] = useState<number>(
@@ -1152,7 +1163,7 @@ export default function AttendanceIndex({
                             </div>
 
                             <div className="flex flex-1 flex-col gap-4 p-5">
-                                {/* State 5: Auto-Locked (Ganti Hari / Izin / Cuti / Sakit) */}
+                                {/* State 5: Auto-Locked (Libur Nasional / Libur Studio Kalender / Ganti Hari / Izin / Cuti / Sakit) */}
                                 {isLockedDay ? (
                                     <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-primary/40 bg-accent/30 px-6 py-10 text-center">
                                         <span className="flex size-11 items-center justify-center rounded-full bg-primary/15 text-primary">
@@ -1160,14 +1171,20 @@ export default function AttendanceIndex({
                                         </span>
                                         <div>
                                             <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-semibold text-primary uppercase">
-                                                Status: {todayAttendance?.status.replace('_', ' ')}
+                                                {isHolidayLocked && todayHoliday
+                                                    ? todayHoliday.source_label
+                                                    : `Status: ${(todayAttendance?.status ?? 'izin').replace('_', ' ')}`}
                                             </span>
                                             <h3 className="mt-2 text-base font-semibold">
-                                                Tombol Presensi Terkunci Otomatis Hari Ini
+                                                {isHolidayLocked && todayHoliday
+                                                    ? `Hari Libur: ${todayHoliday.name}`
+                                                    : 'Tombol Presensi Terkunci Otomatis Hari Ini'}
                                             </h3>
                                             <p className="mt-1 max-w-md text-xs text-muted-foreground">
-                                                {todayAttendance?.notes ||
-                                                    'Anda tercatat sedang menjalani hari libur pengganti (Ganti Hari) atau izin/cuti yang telah disetujui Admin. Hari ini tidak dihitung Alpha dan tidak memotong gaji.'}
+                                                {isHolidayLocked && todayHoliday
+                                                    ? `Sistem absensi terkunci otomatis karena ${todayHoliday.source_label} (${todayHoliday.name}). Tidak perlu check-in, hari ini tidak dihitung Alpha dan tidak memotong gaji.`
+                                                    : todayAttendance?.notes ||
+                                                      'Anda tercatat sedang menjalani hari libur pengganti (Ganti Hari) atau izin/cuti yang telah disetujui Admin. Hari ini tidak dihitung Alpha dan tidak memotong gaji.'}
                                             </p>
                                         </div>
                                     </div>
@@ -1758,8 +1775,20 @@ export default function AttendanceIndex({
                                             Lembur Dinonaktifkan Hari Ini
                                         </p>
                                         <p className="text-xs text-muted-foreground">
-                                            Anda sedang terdaftar atau memiliki pengajuan{' '}
-                                            <strong>Izin / Cuti / Sakit / Ganti Hari</strong> untuk hari ini.
+                                            {isHolidayLocked && todayHoliday ? (
+                                                <>
+                                                    Hari ini adalah{' '}
+                                                    <strong>
+                                                        {todayHoliday.source_label}: {todayHoliday.name}
+                                                    </strong>
+                                                    , sehingga sesi lembur proyek dinonaktifkan otomatis.
+                                                </>
+                                            ) : (
+                                                <>
+                                                    Anda sedang terdaftar atau memiliki pengajuan{' '}
+                                                    <strong>Izin / Cuti / Sakit / Ganti Hari</strong> untuk hari ini.
+                                                </>
+                                            )}
                                         </p>
                                     </div>
                                 ) : activeOvertime ? (

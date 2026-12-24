@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Attendance;
+use App\Models\CalendarEvent;
 use App\Models\Employee;
 use App\Models\LeaveRequest;
 use App\Models\OfficeSetting;
@@ -2195,5 +2196,172 @@ class AttendanceModuleTest extends TestCase
             );
 
         Carbon::setTestNow();
+    }
+
+    public function test_national_holiday_locks_attendance_and_overtime_while_cuti_bersama_does_not(): void
+    {
+        $office = OfficeSetting::current();
+        $user = User::factory()->create();
+        $project = Project::factory()->create();
+
+        // 2026-12-24 is Cuti Bersama Hari Raya Natal -> attendance remains OPEN (no cuti bersama lock)
+        Carbon::setTestNow(Carbon::parse('2026-12-24 08:10:00'));
+
+        $this->actingAs($user)
+            ->get(route('attendance.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('todayHoliday', null)
+                ->where('auth.todayHoliday', null)
+            );
+
+        $this->actingAs($user)
+            ->post('/attendance/check-in', [
+                'mode' => 'office',
+                'latitude' => (float) $office->latitude,
+                'longitude' => (float) $office->longitude,
+            ])
+            ->assertSessionHas('success');
+
+        // 2026-12-25 is Hari Raya Natal (Libur Nasional) -> attendance & overtime are LOCKED
+        Carbon::setTestNow(Carbon::parse('2026-12-25 08:10:00'));
+
+        $this->actingAs($user)
+            ->get(route('attendance.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('todayHoliday.name', 'Hari Raya Natal')
+                ->where('todayHoliday.kind', 'national')
+                ->where('auth.todayHoliday.name', 'Hari Raya Natal')
+            );
+
+        $this->actingAs($user)
+            ->post('/attendance/check-in', [
+                'mode' => 'office',
+                'latitude' => (float) $office->latitude,
+                'longitude' => (float) $office->longitude,
+            ])
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseMissing('attendances', [
+            'user_id' => $user->id,
+            'date' => '2026-12-25 00:00:00',
+        ]);
+
+        $this->actingAs($user)
+            ->post('/attendance/overtime/start', [
+                'project_id' => $project->id,
+                'task_description' => 'Coba lembur di hari libur nasional',
+                'latitude' => (float) $office->latitude,
+                'longitude' => (float) $office->longitude,
+            ])
+            ->assertSessionHas('error');
+
+        Carbon::setTestNow();
+    }
+
+    public function test_calendar_studio_holiday_automatically_locks_attendance_and_deleting_unlocks_it(): void
+    {
+        $office = OfficeSetting::current();
+        $admin = User::factory()->admin()->create();
+        $employee = User::factory()->create();
+
+        // 2026-12-28 (Monday, regular working day)
+        Carbon::setTestNow(Carbon::parse('2026-12-28 08:15:00'));
+
+        $this->actingAs($admin)
+            ->post(route('calendar.events.store'), [
+                'title' => 'Libur Mendadak Studio',
+                'type' => 'holiday',
+                'start_date' => '2026-12-28',
+                'end_date' => '2026-12-29',
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($employee)
+            ->get(route('attendance.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('todayHoliday.name', 'Libur Mendadak Studio')
+                ->where('todayHoliday.kind', 'studio')
+                ->where('auth.todayHoliday.name', 'Libur Mendadak Studio')
+            );
+
+        $this->actingAs($employee)
+            ->post('/attendance/check-in', [
+                'mode' => 'office',
+                'latitude' => (float) $office->latitude,
+                'longitude' => (float) $office->longitude,
+            ])
+            ->assertSessionHas('error');
+
+        // Second day of the multi-day sudden holiday is also locked
+        Carbon::setTestNow(Carbon::parse('2026-12-29 08:15:00'));
+
+        $this->actingAs($employee)
+            ->post('/attendance/check-in', [
+                'mode' => 'office',
+                'latitude' => (float) $office->latitude,
+                'longitude' => (float) $office->longitude,
+            ])
+            ->assertSessionHas('error');
+
+        $holidayEvent = CalendarEvent::query()->where('type', 'holiday')->firstOrFail();
+
+        $this->actingAs($admin)
+            ->delete(route('calendar.events.destroy', $holidayEvent))
+            ->assertRedirect();
+
+        $this->actingAs($employee)
+            ->post('/attendance/check-in', [
+                'mode' => 'office',
+                'latitude' => (float) $office->latitude,
+                'longitude' => (float) $office->longitude,
+            ])
+            ->assertSessionHas('success');
+
+        Carbon::setTestNow();
+    }
+
+    public function test_leave_request_spanning_national_and_calendar_holiday_excludes_holiday_days(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $employee = User::factory()->create();
+
+        // Add sudden studio holiday on 2026-12-28 (Monday)
+        CalendarEvent::query()->create([
+            'title' => 'Libur Studio Akhir Tahun',
+            'type' => 'holiday',
+            'start_at' => Carbon::parse('2026-12-28 00:00:00'),
+            'end_at' => Carbon::parse('2026-12-28 23:59:59'),
+            'is_all_day' => true,
+            'created_by' => $admin->id,
+        ]);
+
+        // Range 2026-12-24 (Thu, Cuti Bersama -> workday) .. 2026-12-29 (Tue):
+        // Working days: Dec 24 (Thu), Dec 29 (Tue) = 2 days.
+        // Excluded: Dec 25 (Libur Nasional), Dec 26 (Sat), Dec 27 (Sun), Dec 28 (Libur Studio).
+        $this->actingAs($employee)
+            ->post('/attendance/leave-requests', [
+                'type' => 'cuti',
+                'start_date' => '2026-12-24',
+                'end_date' => '2026-12-29',
+                'reason' => 'Liburan keluarga akhir tahun',
+            ])
+            ->assertRedirect();
+
+        $leave = LeaveRequest::query()->where('user_id', $employee->id)->firstOrFail();
+        $this->assertSame(2, $leave->total_days);
+
+        $this->actingAs($admin)
+            ->patch("/attendance/approvals/leave/{$leave->id}", [
+                'action' => 'approve',
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('attendances', ['user_id' => $employee->id, 'date' => '2026-12-24 00:00:00', 'status' => 'cuti']);
+        $this->assertDatabaseHas('attendances', ['user_id' => $employee->id, 'date' => '2026-12-29 00:00:00', 'status' => 'cuti']);
+        $this->assertDatabaseMissing('attendances', ['user_id' => $employee->id, 'date' => '2026-12-25 00:00:00']);
+        $this->assertDatabaseMissing('attendances', ['user_id' => $employee->id, 'date' => '2026-12-28 00:00:00']);
     }
 }

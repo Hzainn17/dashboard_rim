@@ -32,6 +32,18 @@ import {
     X,
 } from 'lucide-react';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
+import { ProjectAttendanceTab } from '@/Components/construction/ProjectAttendanceTab';
+import { ProjectDailyReportsTab } from '@/Components/construction/ProjectDailyReportsTab';
+import { ProjectPayrollTab } from '@/Components/construction/ProjectPayrollTab';
+import { ProjectTeamTab } from '@/Components/construction/ProjectTeamTab';
+import {
+    DailyReportRow,
+    MasterWorkerRow,
+    ProjectWorkerRow,
+    WagePayrollRow,
+    WorkerAdvanceRow,
+    WorkerAttendanceRow,
+} from '@/Components/construction/types';
 import {
     DEBT_CATEGORY_LABELS,
     EXPENSE_CATEGORY_META,
@@ -43,7 +55,18 @@ import {
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 
-type HubTab = 'hub' | 'overview' | 'finance' | 'payments' | 'purchases' | 'inventory' | 'debts';
+type HubTab =
+    | 'hub'
+    | 'overview'
+    | 'finance'
+    | 'payments'
+    | 'purchases'
+    | 'inventory'
+    | 'debts'
+    | 'team'
+    | 'attendance'
+    | 'payroll'
+    | 'daily-reports';
 
 interface ProjectDetail {
     id: number;
@@ -137,6 +160,7 @@ interface PurchaseRow {
     ref_no: string;
     supplier_name: string;
     account_name: string | null;
+    purchase_date?: string;
     purchase_date_formatted: string;
     invoice_number: string | null;
     payment_type: 'cash' | 'credit';
@@ -222,6 +246,12 @@ interface Props extends PageProps {
         default_price: number;
     }>;
     categories: Record<string, string>;
+    projectWorkers: ProjectWorkerRow[];
+    masterWorkers: MasterWorkerRow[];
+    workerAttendances: WorkerAttendanceRow[];
+    workerAdvances: WorkerAdvanceRow[];
+    wagePayrolls: WagePayrollRow[];
+    dailyReports: DailyReportRow[];
 }
 
 export default function ConstructionProjectShow({
@@ -241,6 +271,12 @@ export default function ConstructionProjectShow({
     suppliers,
     materials,
     categories,
+    projectWorkers,
+    masterWorkers,
+    workerAttendances,
+    workerAdvances,
+    wagePayrolls,
+    dailyReports,
 }: Props) {
     const [tab, setTab] = useState<HubTab>(initialTab || 'hub');
     const [settingsModal, setSettingsModal] = useState(false);
@@ -442,6 +478,26 @@ export default function ConstructionProjectShow({
             subtitle: 'Pantau hutang supplier/subkon/alat proyek, jatuh tempo, dan catat pembayaran cicilan.',
             pillar: 'CAPITAL',
         },
+        team: {
+            title: 'Tim Proyek (Tukang)',
+            subtitle: 'Kelola kru Mandor, Tukang, & Kenek beserta tarif harian dan lembur khusus proyek.',
+            pillar: 'HUMAN',
+        },
+        attendance: {
+            title: 'Absensi Pekerja',
+            subtitle: 'Workstation harian Jam Masuk → Jam Pulang, half-day, izin, dan lembur pekerja.',
+            pillar: 'HUMAN',
+        },
+        payroll: {
+            title: 'Upah Pekerja & Kasbon',
+            subtitle: 'Rekap upah mingguan otomatis dari absensi, pencairan kasbon & potongan FIFO.',
+            pillar: 'HUMAN',
+        },
+        'daily-reports': {
+            title: 'Laporan Harian Proyek (LHP)',
+            subtitle: 'Cuaca, ringkasan pekerjaan, foto Sebelum/Sesudah & auto-tarik absensi/belanja.',
+            pillar: 'INSIGHT',
+        },
     };
 
     const hubPillars: Array<{
@@ -479,11 +535,10 @@ export default function ConstructionProjectShow({
                     id: 'daily-reports',
                     title: 'Laporan Harian (LHP)',
                     description: 'Cuaca, pekerjaan harian + foto Sebelum/Sesudah, & auto-tarik absensi/belanja.',
-                    stat: 'Fase 2',
+                    stat: `${dailyReports.length} Laporan`,
                     icon: FileText,
-                    iconBg: 'bg-slate-100',
-                    iconText: 'text-slate-400',
-                    upcoming: 'Segera · Fase 2',
+                    iconBg: 'bg-cyan-50',
+                    iconText: 'text-cyan-700',
                 },
                 {
                     id: 'reports',
@@ -571,32 +626,29 @@ export default function ConstructionProjectShow({
                     id: 'team',
                     title: 'Tim Proyek (Tukang)',
                     description: 'Daftar Mandor, Tukang, Kenek, alokasi kru & tarif upah harian proyek.',
-                    stat: 'Fase 2',
+                    stat: `${projectWorkers.filter((w) => w.is_active).length} Kru Aktif`,
                     icon: HardHat,
-                    iconBg: 'bg-slate-100',
-                    iconText: 'text-slate-400',
-                    upcoming: 'Segera · Fase 2',
+                    iconBg: 'bg-orange-50',
+                    iconText: 'text-orange-700',
                 },
                 {
                     id: 'attendance',
                     title: 'Absensi Pekerja',
                     description: 'Workstation harian Jam Masuk → Jam Pulang, lembur & potongan half-day.',
-                    stat: 'Fase 2',
+                    stat: `${workerAttendances.length} Log Absensi`,
                     icon: ClipboardCheck,
-                    iconBg: 'bg-slate-100',
-                    iconText: 'text-slate-400',
-                    upcoming: 'Segera · Fase 2',
+                    iconBg: 'bg-sky-50',
+                    iconText: 'text-sky-700',
                 },
                 {
                     id: 'payroll',
                     title: 'Upah Pekerja & Kasbon',
                     description: 'Rekap mingguan, pencairan kasbon & auto-potong kasbon saat gajian.',
-                    stat: 'Fase 2',
+                    stat: `${wagePayrolls.length} Payroll · ${workerAdvances.filter((a) => a.remaining_amount > 0).length} Kasbon`,
                     icon: Banknote,
-                    iconBg: 'bg-slate-100',
-                    iconText: 'text-slate-400',
+                    iconBg: 'bg-emerald-50',
+                    iconText: 'text-emerald-700',
                     hidden: !canViewFinancials,
-                    upcoming: 'Segera · Fase 2',
                 },
                 {
                     id: 'subcontractors',
@@ -631,6 +683,7 @@ export default function ConstructionProjectShow({
 
     const availableModules: Array<{ id: Exclude<HubTab, 'hub'>; label: string }> = [
         { id: 'overview', label: 'Overview Proyek' },
+        { id: 'daily-reports', label: 'Laporan Harian (LHP)' },
         ...(canViewFinancials
             ? [
                   { id: 'finance' as const, label: 'Keuangan Proyek' },
@@ -640,6 +693,9 @@ export default function ConstructionProjectShow({
             : []),
         { id: 'purchases', label: 'Pembelian Material' },
         { id: 'inventory', label: 'Material Proyek' },
+        { id: 'team', label: 'Tim Proyek (Tukang)' },
+        { id: 'attendance', label: 'Absensi Pekerja' },
+        ...(canViewFinancials ? [{ id: 'payroll' as const, label: 'Upah & Kasbon' }] : []),
     ];
 
     const purchaseTotal = purchaseForm.data.items.reduce(
@@ -1618,6 +1674,53 @@ export default function ConstructionProjectShow({
                             </table>
                         </div>
                     </div>
+                )}
+
+                {/* TAB: TIM PROYEK (TUKANG) */}
+                {tab === 'team' && (
+                    <ProjectTeamTab
+                        projectId={project.id}
+                        todayIso={todayIso}
+                        canViewFinancials={canViewFinancials}
+                        projectWorkers={projectWorkers}
+                        masterWorkers={masterWorkers}
+                    />
+                )}
+
+                {/* TAB: ABSENSI PEKERJA */}
+                {tab === 'attendance' && (
+                    <ProjectAttendanceTab
+                        projectId={project.id}
+                        todayIso={todayIso}
+                        projectWorkers={projectWorkers}
+                        workerAttendances={workerAttendances}
+                        onOpenTeamTab={() => openModule('team')}
+                    />
+                )}
+
+                {/* TAB: UPAH PEKERJA & KASBON */}
+                {tab === 'payroll' && canViewFinancials && (
+                    <ProjectPayrollTab
+                        projectId={project.id}
+                        todayIso={todayIso}
+                        projectWorkers={projectWorkers}
+                        workerAttendances={workerAttendances}
+                        workerAdvances={workerAdvances}
+                        wagePayrolls={wagePayrolls}
+                        accounts={accounts}
+                    />
+                )}
+
+                {/* TAB: LAPORAN HARIAN PROYEK (LHP) */}
+                {tab === 'daily-reports' && (
+                    <ProjectDailyReportsTab
+                        projectId={project.id}
+                        projectProgressPercent={project.progress_percent}
+                        todayIso={todayIso}
+                        dailyReports={dailyReports}
+                        workerAttendances={workerAttendances}
+                        purchases={purchases}
+                    />
                 )}
             </div>
 

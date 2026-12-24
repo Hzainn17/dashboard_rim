@@ -84,3 +84,60 @@ export const EXPENSE_CATEGORY_META: Array<{
     { key: 'operasional', label: 'Operasional', barClass: 'bg-slate-500' },
     { key: 'lainnya', label: 'Lainnya', barClass: 'bg-slate-300' },
 ];
+
+export const WORKER_ROLE_LABELS: Record<string, string> = {
+    mandor: 'Mandor',
+    tukang: 'Tukang',
+    kenek: 'Kenek / Pembantu',
+    operator: 'Operator Alat',
+    lainnya: 'Lainnya',
+};
+
+export const ATTENDANCE_STATUS_META: Record<
+    string,
+    { label: string; shortLabel: string; badgeClass: string; activeBtnClass: string }
+> = {
+    present: {
+        label: 'Hadir Penuh',
+        shortLabel: 'Hadir',
+        badgeClass: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
+        activeBtnClass: 'bg-emerald-600 text-white shadow-xs',
+    },
+    half_day: {
+        label: 'Setengah Hari',
+        shortLabel: '½ Hari',
+        badgeClass: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
+        activeBtnClass: 'bg-amber-500 text-white shadow-xs',
+    },
+    permit: {
+        label: 'Izin / Sakit',
+        shortLabel: 'Izin',
+        badgeClass: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200',
+        activeBtnClass: 'bg-sky-600 text-white shadow-xs',
+    },
+    absent: {
+        label: 'Tidak Hadir',
+        shortLabel: 'Absen',
+        badgeClass: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200',
+        activeBtnClass: 'bg-rose-600 text-white shadow-xs',
+    },
+};
+
+export const WEATHER_META: Record<string, { label: string; badgeClass: string }> = {
+    cerah: {
+        label: 'Cerah',
+        badgeClass: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
+    },
+    berawan: {
+        label: 'Berawan',
+        badgeClass: 'bg-slate-100 text-slate-700 ring-1 ring-slate-200',
+    },
+    hujan_ringan: {
+        label: 'Hujan Ringan',
+        badgeClass: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200',
+    },
+    hujan_deras: {
+        label: 'Hujan Deras',
+        badgeClass: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200',
+    },
+};

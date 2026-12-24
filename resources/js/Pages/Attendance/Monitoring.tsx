@@ -164,6 +164,13 @@ interface Props {
         not_yet_present: number;
         total_team: number;
     };
+    todayHoliday?: {
+        date: string;
+        name: string;
+        kind: 'national' | 'studio';
+        source_label: string;
+        event_id?: number;
+    } | null;
     todayLatePermits?: TodayLatePermit[];
     monthlyRecap: RecapRow[];
     paydaySchedule?: PaydayScheduleRow[];
@@ -244,6 +251,7 @@ function isIsoWeekend(dateStr: string): boolean {
 
 export default function AttendanceMonitoring({
     todayTracker,
+    todayHoliday = null,
     todayLatePermits = [],
     monthlyRecap,
     paydaySchedule = [],
@@ -871,6 +879,15 @@ export default function AttendanceMonitoring({
                         <div className="flex items-center gap-2.5 rounded-[18px] border border-emerald-200/80 bg-emerald-50/90 px-4 py-3 text-xs font-medium text-emerald-800 shadow-sm">
                             <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
                             <span>{flash.success}</span>
+                        </div>
+                    )}
+
+                    {todayHoliday && (
+                        <div className="flex items-center gap-2.5 rounded-[18px] border border-rose-200/80 bg-rose-50/90 px-4 py-3 text-xs font-medium text-rose-900 shadow-sm">
+                            <Lock className="size-4 shrink-0 text-rose-600" />
+                            <span>
+                                <strong>{todayHoliday.source_label}: {todayHoliday.name}</strong> — Sistem absensi terkunci otomatis hari ini untuk seluruh karyawan.
+                            </span>
                         </div>
                     )}
 

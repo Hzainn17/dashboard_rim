@@ -10,6 +10,7 @@ use App\Models\OfficeSetting;
 use App\Models\Overtime;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\IndonesianHolidayService;
 use Carbon\CarbonPeriod;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -189,6 +190,7 @@ class AttendanceController extends Controller
                 'overtime_cooldown_minutes' => $officeSetting->overtime_cooldown_minutes,
             ],
             'isWeekendToday' => $user->isOffDay($today),
+            'todayHoliday' => IndonesianHolidayService::attendanceHolidayForDate($today),
             'canSimulateWeekend' => app()->isLocal(),
             'todayDate' => $today->format('Y-m-d'),
         ]);
@@ -202,6 +204,13 @@ class AttendanceController extends Controller
         $user = $request->user();
         $today = Carbon::today();
         $officeSetting = OfficeSetting::current();
+
+        if ($holidayToday = IndonesianHolidayService::attendanceHolidayForDate($today)) {
+            return redirect()->back()->with(
+                'error',
+                "Absensi hari ini terkunci otomatis karena {$holidayToday['source_label']}: {$holidayToday['name']}.",
+            );
+        }
 
         $existing = Attendance::query()
             ->where('user_id', $user->id)
@@ -658,10 +667,14 @@ class AttendanceController extends Controller
 
             $totalDays = 1;
         } else {
-            $period = CarbonPeriod::create($validated['start_date'], $endDate);
+            $startCarbon = Carbon::parse($validated['start_date']);
+            $endCarbon = Carbon::parse($endDate);
+            $holidayDates = IndonesianHolidayService::attendanceHolidaysInRange($startCarbon, $endCarbon);
+            $period = CarbonPeriod::create($startCarbon, $endCarbon);
             $totalDays = 0;
             foreach ($period as $date) {
-                if (! $user->isOffDay(Carbon::instance($date))) {
+                $carbonDate = Carbon::instance($date);
+                if (! $user->isOffDay($carbonDate) && ! isset($holidayDates[$carbonDate->toDateString()])) {
                     $totalDays++;
                 }
             }
@@ -1214,10 +1227,17 @@ class AttendanceController extends Controller
         $leaveUser = $leaveRequest->user?->load('employee');
 
         if ($newStatus === 'approved' && in_array($leaveRequest->type, ['izin', 'cuti', 'sakit'], true)) {
+            $holidayDates = IndonesianHolidayService::attendanceHolidaysInRange(
+                $leaveRequest->start_date->copy()->startOfDay(),
+                $leaveRequest->end_date->copy()->startOfDay(),
+            );
             $period = CarbonPeriod::create($leaveRequest->start_date, $leaveRequest->end_date);
             foreach ($period as $date) {
                 $carbonDate = Carbon::instance($date);
-                if ($leaveUser ? $leaveUser->isOffDay($carbonDate) : $carbonDate->isWeekend()) {
+                if (
+                    ($leaveUser ? $leaveUser->isOffDay($carbonDate) : $carbonDate->isWeekend())
+                    || isset($holidayDates[$carbonDate->toDateString()])
+                ) {
                     continue;
                 }
 
@@ -1682,6 +1702,7 @@ class AttendanceController extends Controller
                 'not_yet_present' => $notYetPresent,
                 'total_team' => $users->count(),
             ],
+            'todayHoliday' => IndonesianHolidayService::attendanceHolidayForDate($today),
             'todayLatePermits' => $todayLatePermits,
             'monthlyRecap' => $monthlyRecap->values(),
             'paydaySchedule' => $paydaySchedule,
@@ -2024,6 +2045,10 @@ class AttendanceController extends Controller
      */
     private function validateCanStartOvertime(User $user, Carbon $today, ?Attendance $todayAttendance): ?string
     {
+        if ($holidayToday = IndonesianHolidayService::attendanceHolidayForDate($today)) {
+            return "Tidak dapat memulai lembur karena hari ini adalah {$holidayToday['source_label']}: {$holidayToday['name']}.";
+        }
+
         if ($todayAttendance && in_array($todayAttendance->status, ['ganti_hari', 'izin', 'cuti', 'sakit'], true)) {
             return "Tidak dapat memulai lembur karena status presensi hari ini adalah {$todayAttendance->status}.";
         }

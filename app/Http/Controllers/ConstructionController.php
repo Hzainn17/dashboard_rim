@@ -12,6 +12,7 @@ use App\Models\ConstructionMaterial;
 use App\Models\ConstructionPurchase;
 use App\Models\ConstructionSupplier;
 use App\Models\ConstructionTransaction;
+use App\Models\ConstructionWorker;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\ConstructionFinanceService;
@@ -894,6 +895,10 @@ class ConstructionController extends Controller
                 ->orderBy('category')
                 ->orderBy('name')
                 ->get(),
+            'workers' => ConstructionWorker::query()
+                ->withCount('projectAssignments')
+                ->orderBy('code')
+                ->get(),
             'clients' => $clients,
             'projects' => $fieldProjects->map(fn (Project $p): array => [
                 'id' => $p->id,
@@ -971,7 +976,28 @@ class ConstructionController extends Controller
             }
         }
 
-        return redirect()->back()->with('success', 'Master data awal (Rekening Bank, Kas Lapangan, Supplier & Katalog Material dasar) berhasil disiapkan.');
+        if (! ConstructionWorker::query()->exists()) {
+            $starterWorkers = [
+                ['WRK-001', 'Mandor Utama', 'mandor', 'Koordinasi Lapangan', 220000, 30000],
+                ['WRK-002', 'Tukang Batu', 'tukang', 'Struktur & Pasangan', 175000, 25000],
+                ['WRK-003', 'Tukang Kayu & Besi', 'tukang', 'Bekisting & Pembesian', 180000, 25000],
+                ['WRK-004', 'Kenek / Pembantu', 'kenek', 'Umum', 130000, 20000],
+            ];
+
+            foreach ($starterWorkers as [$code, $name, $roleType, $specialty, $dailyRate, $overtimeRate]) {
+                ConstructionWorker::query()->create([
+                    'code' => $code,
+                    'name' => $name,
+                    'role_type' => $roleType,
+                    'specialty' => $specialty,
+                    'daily_rate' => $dailyRate,
+                    'overtime_hourly_rate' => $overtimeRate,
+                    'is_active' => true,
+                ]);
+            }
+        }
+
+        return redirect()->back()->with('success', 'Master data awal (Rekening Bank, Kas Lapangan, Supplier, Material & Pekerja dasar) berhasil disiapkan.');
     }
 
     public function storeAccount(Request $request): RedirectResponse
@@ -1170,5 +1196,87 @@ class ConstructionController extends Controller
         $material->delete();
 
         return redirect()->back()->with('success', "Material {$code} berhasil dihapus.");
+    }
+
+    public function storeWorker(Request $request): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'role_type' => ['required', Rule::in(array_keys(ConstructionWorker::ROLE_TYPES))],
+            'specialty' => ['nullable', 'string', 'max:100'],
+            'phone' => ['nullable', 'string', 'max:64'],
+            'id_number' => ['nullable', 'string', 'max:64'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'daily_rate' => ['required', 'integer', 'min:0'],
+            'overtime_hourly_rate' => ['nullable', 'integer', 'min:0'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $code = $this->finance->nextCode('construction_workers', 'code', 'WRK', 3);
+
+        ConstructionWorker::query()->create([
+            'code' => $code,
+            'name' => trim($validated['name']),
+            'role_type' => $validated['role_type'],
+            'specialty' => isset($validated['specialty']) ? trim((string) $validated['specialty']) : null,
+            'phone' => $validated['phone'] ?? null,
+            'id_number' => $validated['id_number'] ?? null,
+            'address' => $validated['address'] ?? null,
+            'daily_rate' => (int) $validated['daily_rate'],
+            'overtime_hourly_rate' => (int) ($validated['overtime_hourly_rate'] ?? 0),
+            'is_active' => true,
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        return redirect()->back()->with('success', "Pekerja {$code} berhasil ditambahkan.");
+    }
+
+    public function updateWorker(Request $request, ConstructionWorker $worker): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'role_type' => ['required', Rule::in(array_keys(ConstructionWorker::ROLE_TYPES))],
+            'specialty' => ['nullable', 'string', 'max:100'],
+            'phone' => ['nullable', 'string', 'max:64'],
+            'id_number' => ['nullable', 'string', 'max:64'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'daily_rate' => ['required', 'integer', 'min:0'],
+            'overtime_hourly_rate' => ['nullable', 'integer', 'min:0'],
+            'is_active' => ['nullable', 'boolean'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $worker->update([
+            'name' => trim($validated['name']),
+            'role_type' => $validated['role_type'],
+            'specialty' => isset($validated['specialty']) ? trim((string) $validated['specialty']) : null,
+            'phone' => $validated['phone'] ?? null,
+            'id_number' => $validated['id_number'] ?? null,
+            'address' => $validated['address'] ?? null,
+            'daily_rate' => (int) $validated['daily_rate'],
+            'overtime_hourly_rate' => (int) ($validated['overtime_hourly_rate'] ?? 0),
+            'is_active' => $validated['is_active'] ?? $worker->is_active,
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        return redirect()->back()->with('success', "Data pekerja {$worker->code} berhasil diperbarui.");
+    }
+
+    public function destroyWorker(Request $request, ConstructionWorker $worker): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        if ($worker->attendances()->exists() || $worker->advances()->exists() || $worker->payrollItems()->exists()) {
+            return redirect()->back()->with('error', 'Pekerja yang sudah memiliki riwayat absensi, kasbon, atau upah tidak dapat dihapus. Nonaktifkan saja.');
+        }
+
+        $code = $worker->code;
+        $worker->delete();
+
+        return redirect()->back()->with('success', "Pekerja {$code} berhasil dihapus.");
     }
 }

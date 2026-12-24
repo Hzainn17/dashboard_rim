@@ -9,6 +9,7 @@ use App\Models\Project;
 use App\Models\ProjectStage;
 use App\Models\User;
 use App\Services\IndonesianHolidayService;
+use Carbon\CarbonPeriod;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -28,38 +29,58 @@ class CalendarController extends Controller
     {
         $calendarEvents = CalendarEvent::query()
             ->with(['creator:id,name', 'project:id,name', 'participants.employee'])
-            ->where(function ($q) use ($rangeStart, $rangeEnd): void {
-                $q->whereBetween('start_at', [$rangeStart, $rangeEnd])
-                    ->orWhereBetween('end_at', [$rangeStart, $rangeEnd]);
-            })
+            ->where('start_at', '<=', $rangeEnd)
+            ->where('end_at', '>=', $rangeStart)
             ->orderBy('start_at')
             ->get()
-            ->map(fn (CalendarEvent $e) => [
-                'id' => "event_{$e->id}",
-                'raw_id' => $e->id,
-                'title' => $e->title,
-                'description' => $e->description,
-                'checklist_items' => $e->checklist_items ?? [],
-                'is_completed' => (bool) $e->is_completed,
-                'location' => $e->location,
-                'type' => $e->type,
-                'start_at' => $e->start_at->toIso8601String(),
-                'end_at' => $e->end_at->toIso8601String(),
-                'date' => $e->start_at->format('Y-m-d'),
-                'time' => $e->is_all_day ? 'Sepanjang Hari' : $e->start_at->format('H:i'),
-                'end_time' => $e->is_all_day ? null : $e->end_at->format('H:i'),
-                'is_all_day' => (bool) $e->is_all_day,
-                'is_virtual' => false,
-                'project_id' => $e->project_id,
-                'project_name' => $e->project?->name,
-                'creator_name' => $e->creator?->name ?? 'Admin',
-                'participants' => $e->participants->map(fn (User $u) => [
-                    'id' => $u->id,
-                    'name' => $u->name,
-                    'position' => $u->employee?->position ?? 'Arsitek',
-                    'photo_url' => $u->photo_url ?: $u->resolvedPortraitUrl(),
-                ])->values()->all(),
-            ]);
+            ->flatMap(function (CalendarEvent $e) use ($rangeStart, $rangeEnd): array {
+                $basePayload = [
+                    'raw_id' => $e->id,
+                    'title' => $e->title,
+                    'description' => $e->description,
+                    'checklist_items' => $e->checklist_items ?? [],
+                    'is_completed' => (bool) $e->is_completed,
+                    'location' => $e->location,
+                    'type' => $e->type,
+                    'start_at' => $e->start_at->toIso8601String(),
+                    'end_at' => $e->end_at->toIso8601String(),
+                    'time' => $e->is_all_day ? 'Sepanjang Hari' : $e->start_at->format('H:i'),
+                    'end_time' => $e->is_all_day ? null : $e->end_at->format('H:i'),
+                    'is_all_day' => (bool) $e->is_all_day,
+                    'is_virtual' => false,
+                    'project_id' => $e->project_id,
+                    'project_name' => $e->project?->name,
+                    'creator_name' => $e->creator?->name ?? 'Admin',
+                    'participants' => $e->participants->map(fn (User $u) => [
+                        'id' => $u->id,
+                        'name' => $u->name,
+                        'position' => $u->employee?->position ?? 'Arsitek',
+                        'photo_url' => $u->photo_url ?: $u->resolvedPortraitUrl(),
+                    ])->values()->all(),
+                ];
+
+                if ($e->type === 'holiday' && $e->start_at->toDateString() !== $e->end_at->toDateString()) {
+                    $spanStart = $e->start_at->copy()->startOfDay()->max($rangeStart->copy()->startOfDay());
+                    $spanEnd = $e->end_at->copy()->startOfDay()->min($rangeEnd->copy()->startOfDay());
+                    $entries = [];
+                    foreach (CarbonPeriod::create($spanStart, $spanEnd) as $day) {
+                        $dayStr = Carbon::instance($day)->format('Y-m-d');
+                        $entries[] = [
+                            'id' => "event_{$e->id}_{$dayStr}",
+                            'date' => $dayStr,
+                            ...$basePayload,
+                        ];
+                    }
+
+                    return $entries;
+                }
+
+                return [[
+                    'id' => "event_{$e->id}",
+                    'date' => $e->start_at->format('Y-m-d'),
+                    ...$basePayload,
+                ]];
+            });
 
         // Integrate project deadlines automatically (exclude pre-dealing survey projects)
         $projectDeadlines = Project::query()
@@ -312,6 +333,10 @@ class CalendarController extends Controller
             'participant_ids.*' => ['exists:users,id'],
         ]);
 
+        if ($validated['type'] === 'holiday' && ! $user->isAdmin()) {
+            abort(403, 'Hanya Admin atau Super Admin yang dapat menetapkan hari Libur Studio.');
+        }
+
         if (! empty($validated['project_id'])) {
             $linkedProject = Project::query()->find($validated['project_id']);
             if ($linkedProject && ! $linkedProject->isAccessibleBy($user)) {
@@ -328,12 +353,14 @@ class CalendarController extends Controller
             ->values()
             ->all();
 
-        $isAllDay = $request->boolean('is_all_day');
+        $isAllDay = $validated['type'] === 'holiday' || $request->boolean('is_all_day');
         $startTime = $isAllDay ? '00:00' : (! empty($validated['start_time']) ? $validated['start_time'] : '09:00');
         $endTime = $isAllDay ? '23:59' : (! empty($validated['end_time']) ? $validated['end_time'] : '10:00');
 
         $startAt = Carbon::parse("{$validated['start_date']} {$startTime}");
-        $endAt = Carbon::parse("{$validated['end_date']} {$endTime}");
+        $endAt = $isAllDay
+            ? Carbon::parse($validated['end_date'])->endOfDay()
+            : Carbon::parse("{$validated['end_date']} {$endTime}");
 
         $event = CalendarEvent::query()->create([
             'title' => $validated['title'],
@@ -366,6 +393,13 @@ class CalendarController extends Controller
             user: $user,
         );
 
+        if ($validated['type'] === 'holiday') {
+            return redirect()->back()->with(
+                'success',
+                "Libur Studio '{$event->title}' berhasil ditambahkan ke kalender dan otomatis mengunci absensi.",
+            );
+        }
+
         return redirect()->back()->with('success', "Agenda '{$event->title}' berhasil ditambahkan ke kalender.");
     }
 
@@ -379,6 +413,10 @@ class CalendarController extends Controller
 
         if (! $user->isAdmin() && $event->created_by !== $user->id && ! $isParticipant) {
             abort(403, 'Anda tidak memiliki izin untuk mengedit jadwal ini.');
+        }
+
+        if ($event->type === 'holiday' && ! $user->isAdmin()) {
+            abort(403, 'Hanya Admin atau Super Admin yang dapat mengubah hari Libur Studio.');
         }
 
         $validated = $request->validate([
@@ -414,13 +452,15 @@ class CalendarController extends Controller
             ->values()
             ->all();
 
-        $isAllDay = $request->boolean('is_all_day');
+        $isAllDay = $event->type === 'holiday' || $request->boolean('is_all_day');
         $startTime = $isAllDay ? '00:00' : (! empty($validated['start_time']) ? $validated['start_time'] : '09:00');
         $endTime = $isAllDay ? '23:59' : (! empty($validated['end_time']) ? $validated['end_time'] : '12:00');
         $endDate = $validated['end_date'] ?? $validated['start_date'];
 
         $startAt = Carbon::parse("{$validated['start_date']} {$startTime}");
-        $endAt = Carbon::parse("{$endDate} {$endTime}");
+        $endAt = $isAllDay
+            ? Carbon::parse($endDate)->endOfDay()
+            : Carbon::parse("{$endDate} {$endTime}");
 
         $event->update([
             'title' => $validated['title'],
@@ -507,6 +547,9 @@ class CalendarController extends Controller
     public function destroy(Request $request, CalendarEvent $event): RedirectResponse
     {
         $user = $request->user();
+        if ($event->type === 'holiday' && ! $user->isAdmin()) {
+            abort(403, 'Hanya Admin atau Super Admin yang dapat menghapus hari Libur Studio.');
+        }
         if (! $user->isAdmin() && $event->created_by !== $user->id) {
             abort(403);
         }

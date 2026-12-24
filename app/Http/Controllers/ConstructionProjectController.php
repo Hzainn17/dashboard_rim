@@ -6,16 +6,23 @@ use App\Models\ActivityLog;
 use App\Models\ConstructionAccount;
 use App\Models\ConstructionClientPayment;
 use App\Models\ConstructionClientTerm;
+use App\Models\ConstructionDailyReport;
 use App\Models\ConstructionDebt;
 use App\Models\ConstructionMaterial;
+use App\Models\ConstructionProjectWorker;
 use App\Models\ConstructionPurchase;
 use App\Models\ConstructionSupplier;
 use App\Models\ConstructionTransaction;
+use App\Models\ConstructionWagePayroll;
+use App\Models\ConstructionWorker;
+use App\Models\ConstructionWorkerAdvance;
+use App\Models\ConstructionWorkerAttendance;
 use App\Models\OfficeSetting;
 use App\Models\PlanningQuote;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\ConstructionFinanceService;
+use App\Services\ConstructionPhase2Service;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -29,7 +36,10 @@ use Inertia\Response;
 
 class ConstructionProjectController extends Controller
 {
-    public function __construct(public ConstructionFinanceService $finance) {}
+    public function __construct(
+        public ConstructionFinanceService $finance,
+        public ConstructionPhase2Service $phase2,
+    ) {}
 
     private function authorizeProject(Request $request, Project $project, bool $adminOnly = false): User
     {
@@ -49,8 +59,8 @@ class ConstructionProjectController extends Controller
         $canViewFinancials = $user->isAdmin();
         $activeTab = (string) $request->query('tab', 'hub');
         $allowedTabs = $canViewFinancials
-            ? ['hub', 'overview', 'finance', 'payments', 'purchases', 'inventory', 'debts']
-            : ['hub', 'overview', 'purchases', 'inventory'];
+            ? ['hub', 'overview', 'finance', 'payments', 'purchases', 'inventory', 'debts', 'team', 'attendance', 'payroll', 'daily-reports']
+            : ['hub', 'overview', 'purchases', 'inventory', 'team', 'attendance', 'daily-reports'];
         if (! in_array($activeTab, $allowedTabs, true)) {
             $activeTab = 'hub';
         }
@@ -201,6 +211,147 @@ class ConstructionProjectController extends Controller
                 ])->values()->all()
             : [];
 
+        // Phase 2: Project Team, Attendance, Kasbon, Wage Payroll & Daily Reports (LHP)
+        $openKasbonByWorker = $project->constructionWorkerAdvances()
+            ->get()
+            ->groupBy('worker_id')
+            ->map(fn ($group): int => (int) $group->sum(fn (ConstructionWorkerAdvance $adv): int => $adv->remainingAmount()));
+
+        $projectWorkers = $project->constructionProjectWorkers()
+            ->with('worker')
+            ->get()
+            ->map(fn (ConstructionProjectWorker $pw): array => [
+                'id' => $pw->id,
+                'worker_id' => $pw->worker_id,
+                'code' => $pw->worker?->code ?? "WRK-{$pw->worker_id}",
+                'name' => $pw->worker?->name ?? 'Pekerja',
+                'role_type' => $pw->worker?->role_type ?? 'tukang',
+                'specialty' => $pw->worker?->specialty,
+                'phone' => $pw->worker?->phone,
+                'role_in_project' => $pw->role_in_project ?: (ConstructionWorker::ROLE_TYPES[$pw->worker?->role_type ?? 'tukang'] ?? 'Tukang'),
+                'daily_rate' => (int) ($pw->daily_rate > 0 ? $pw->daily_rate : ($pw->worker?->daily_rate ?? 0)),
+                'overtime_hourly_rate' => (int) ($pw->overtime_hourly_rate > 0 ? $pw->overtime_hourly_rate : ($pw->worker?->overtime_hourly_rate ?? 0)),
+                'joined_at' => $pw->joined_at?->format('Y-m-d'),
+                'is_active' => (bool) $pw->is_active,
+                'notes' => $pw->notes,
+                'unpaid_kasbon' => (int) ($openKasbonByWorker->get($pw->worker_id, 0)),
+            ])->values()->all();
+
+        $masterWorkers = ConstructionWorker::query()
+            ->where('is_active', true)
+            ->orderBy('code')
+            ->get()
+            ->map(fn (ConstructionWorker $w): array => [
+                'id' => $w->id,
+                'code' => $w->code,
+                'name' => $w->name,
+                'role_type' => $w->role_type,
+                'specialty' => $w->specialty,
+                'phone' => $w->phone,
+                'daily_rate' => (int) $w->daily_rate,
+                'overtime_hourly_rate' => (int) $w->overtime_hourly_rate,
+            ])->values()->all();
+
+        $workerAttendances = $project->constructionWorkerAttendances()
+            ->with('worker:id,code,name,role_type')
+            ->take(500)
+            ->get()
+            ->map(fn (ConstructionWorkerAttendance $att): array => [
+                'id' => $att->id,
+                'worker_id' => $att->worker_id,
+                'worker_code' => $att->worker?->code ?? '',
+                'worker_name' => $att->worker?->name ?? 'Pekerja',
+                'attendance_date' => $att->attendance_date->format('Y-m-d'),
+                'attendance_date_formatted' => $att->attendance_date->format('d M Y'),
+                'status' => $att->status,
+                'clock_in' => $att->clock_in,
+                'clock_out' => $att->clock_out,
+                'day_fraction' => (float) $att->day_fraction,
+                'overtime_hours' => (float) $att->overtime_hours,
+                'daily_rate_snapshot' => (int) $att->daily_rate_snapshot,
+                'overtime_rate_snapshot' => (int) $att->overtime_rate_snapshot,
+                'base_wage' => (int) $att->base_wage,
+                'overtime_wage' => (int) $att->overtime_wage,
+                'total_wage' => (int) $att->total_wage,
+                'notes' => $att->notes,
+            ])->values()->all();
+
+        $workerAdvances = $canViewFinancials
+            ? $project->constructionWorkerAdvances()
+                ->with(['worker:id,code,name,role_type', 'account:id,code,name'])
+                ->get()
+                ->map(fn (ConstructionWorkerAdvance $adv): array => [
+                    'id' => $adv->id,
+                    'ref_no' => $adv->ref_no,
+                    'worker_id' => $adv->worker_id,
+                    'worker_code' => $adv->worker?->code ?? '',
+                    'worker_name' => $adv->worker?->name ?? 'Pekerja',
+                    'account_name' => $adv->account?->name ?? 'Kas/Bank',
+                    'advance_date' => $adv->advance_date->format('Y-m-d'),
+                    'advance_date_formatted' => $adv->advance_date->format('d M Y'),
+                    'amount' => (int) $adv->amount,
+                    'repaid_amount' => (int) $adv->repaid_amount,
+                    'remaining_amount' => $adv->remainingAmount(),
+                    'status' => $adv->computedStatus(),
+                    'notes' => $adv->notes,
+                ])->values()->all()
+            : [];
+
+        $wagePayrolls = $canViewFinancials
+            ? $project->constructionWagePayrolls()
+                ->with(['account:id,code,name', 'items'])
+                ->get()
+                ->map(fn (ConstructionWagePayroll $pay): array => [
+                    'id' => $pay->id,
+                    'ref_no' => $pay->ref_no,
+                    'period_start' => $pay->period_start->format('Y-m-d'),
+                    'period_end' => $pay->period_end->format('Y-m-d'),
+                    'period_label' => $pay->period_start->format('d M').' – '.$pay->period_end->format('d M Y'),
+                    'payment_date' => $pay->payment_date->format('Y-m-d'),
+                    'payment_date_formatted' => $pay->payment_date->format('d M Y'),
+                    'account_name' => $pay->account?->name ?? 'Kas/Bank',
+                    'gross_total' => (int) $pay->gross_total,
+                    'kasbon_deduction_total' => (int) $pay->kasbon_deduction_total,
+                    'net_paid_total' => (int) $pay->net_paid_total,
+                    'notes' => $pay->notes,
+                    'items' => $pay->items->map(fn ($it): array => [
+                        'id' => $it->id,
+                        'worker_id' => $it->worker_id,
+                        'worker_name' => $it->worker_name,
+                        'role_label' => $it->role_label,
+                        'days_worked' => (float) $it->days_worked,
+                        'overtime_hours' => (float) $it->overtime_hours,
+                        'base_wage' => (int) $it->base_wage,
+                        'overtime_wage' => (int) $it->overtime_wage,
+                        'bonus_amount' => (int) $it->bonus_amount,
+                        'gross_wage' => (int) $it->gross_wage,
+                        'kasbon_deduction' => (int) $it->kasbon_deduction,
+                        'net_wage' => (int) $it->net_wage,
+                        'notes' => $it->notes,
+                    ])->values()->all(),
+                ])->values()->all()
+            : [];
+
+        $dailyReports = $project->constructionDailyReports()
+            ->with('creator:id,name')
+            ->get()
+            ->map(fn (ConstructionDailyReport $rep): array => [
+                'id' => $rep->id,
+                'ref_no' => $rep->ref_no,
+                'report_date' => $rep->report_date->format('Y-m-d'),
+                'report_date_formatted' => $rep->report_date->format('d M Y'),
+                'weather_morning' => $rep->weather_morning,
+                'weather_afternoon' => $rep->weather_afternoon,
+                'progress_percent' => $rep->progress_percent,
+                'work_summary' => $rep->work_summary,
+                'work_items' => $rep->work_items ?? [],
+                'issues' => $rep->issues,
+                'tomorrow_plan' => $rep->tomorrow_plan,
+                'photos' => $rep->photos ?? [],
+                'creator_name' => $rep->creator?->name ?? 'Admin',
+                'auto_snapshot' => $this->phase2->buildDailyReportAutoSnapshot($project, $rep->report_date->format('Y-m-d')),
+            ])->values()->all();
+
         // Unified Project Activity Feed
         $activityFeed = collect();
         foreach (array_slice($purchases, 0, 6) as $p) {
@@ -223,7 +374,37 @@ class ConstructionProjectController extends Controller
                 'tab' => 'payments',
             ]);
         }
-        $activityFeed = $activityFeed->sortByDesc('date')->take(8)->values()->all();
+        foreach (array_slice($wagePayrolls, 0, 4) as $wp) {
+            $activityFeed->push([
+                'tag' => 'PAYROLL',
+                'date' => $wp['payment_date'],
+                'date_formatted' => $wp['payment_date_formatted'],
+                'title' => "Upah Pekerja — {$wp['period_label']} ({$wp['ref_no']})",
+                'amount' => $wp['net_paid_total'],
+                'tab' => 'payroll',
+            ]);
+        }
+        foreach (array_slice($workerAdvances, 0, 4) as $adv) {
+            $activityFeed->push([
+                'tag' => 'KASBON',
+                'date' => $adv['advance_date'],
+                'date_formatted' => $adv['advance_date_formatted'],
+                'title' => "Kasbon Pekerja — {$adv['worker_name']} ({$adv['ref_no']})",
+                'amount' => $adv['amount'],
+                'tab' => 'payroll',
+            ]);
+        }
+        foreach (array_slice($dailyReports, 0, 4) as $rep) {
+            $activityFeed->push([
+                'tag' => 'LHP',
+                'date' => $rep['report_date'],
+                'date_formatted' => $rep['report_date_formatted'],
+                'title' => "Laporan Harian ({$rep['ref_no']}) — ".Str::limit($rep['work_summary'], 48),
+                'amount' => 0,
+                'tab' => 'daily-reports',
+            ]);
+        }
+        $activityFeed = $activityFeed->sortByDesc('date')->take(10)->values()->all();
 
         $accounts = $canViewFinancials
             ? ($accountBalances['accounts'] ?? [])
@@ -277,6 +458,12 @@ class ConstructionProjectController extends Controller
             'suppliers' => ConstructionSupplier::query()->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name', 'category']),
             'materials' => ConstructionMaterial::query()->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name', 'category', 'unit', 'default_price']),
             'categories' => ConstructionTransaction::CATEGORIES,
+            'projectWorkers' => $projectWorkers,
+            'masterWorkers' => $masterWorkers,
+            'workerAttendances' => $workerAttendances,
+            'workerAdvances' => $workerAdvances,
+            'wagePayrolls' => $wagePayrolls,
+            'dailyReports' => $dailyReports,
         ]);
     }
 

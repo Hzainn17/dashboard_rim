@@ -375,4 +375,44 @@ class Project extends Model
     {
         return $this->hasMany(ConstructionDebt::class, 'project_id')->orderByDesc('transaction_date')->orderByDesc('id');
     }
+
+    /**
+     * @return HasMany<ConstructionProjectWorker, $this>
+     */
+    public function constructionProjectWorkers(): HasMany
+    {
+        return $this->hasMany(ConstructionProjectWorker::class, 'project_id')->orderByDesc('is_active')->orderBy('id');
+    }
+
+    /**
+     * @return HasMany<ConstructionWorkerAttendance, $this>
+     */
+    public function constructionWorkerAttendances(): HasMany
+    {
+        return $this->hasMany(ConstructionWorkerAttendance::class, 'project_id')->orderByDesc('attendance_date')->orderByDesc('id');
+    }
+
+    /**
+     * @return HasMany<ConstructionWorkerAdvance, $this>
+     */
+    public function constructionWorkerAdvances(): HasMany
+    {
+        return $this->hasMany(ConstructionWorkerAdvance::class, 'project_id')->orderByDesc('advance_date')->orderByDesc('id');
+    }
+
+    /**
+     * @return HasMany<ConstructionWagePayroll, $this>
+     */
+    public function constructionWagePayrolls(): HasMany
+    {
+        return $this->hasMany(ConstructionWagePayroll::class, 'project_id')->orderByDesc('payment_date')->orderByDesc('id');
+    }
+
+    /**
+     * @return HasMany<ConstructionDailyReport, $this>
+     */
+    public function constructionDailyReports(): HasMany
+    {
+        return $this->hasMany(ConstructionDailyReport::class, 'project_id')->orderByDesc('report_date')->orderByDesc('id');
+    }
 }

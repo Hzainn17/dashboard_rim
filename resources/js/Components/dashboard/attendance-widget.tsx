@@ -62,6 +62,7 @@ export function AttendanceWidget() {
     const todayOvertime = auth?.todayOvertime ?? null;
     const activeOvertime = auth?.activeOvertime ?? null;
     const hasLeaveToday = auth?.hasLeaveToday ?? false;
+    const todayHoliday = auth?.todayHoliday ?? null;
     const approvedWfhToday = auth?.approvedWfhToday ?? null;
     const todayLatePermit = auth?.todayLatePermit ?? null;
     const isApprovedAccumulateLate =
@@ -69,9 +70,6 @@ export function AttendanceWidget() {
     const isApprovedExcusedLate =
         todayLatePermit?.status === 'approved' && todayLatePermit.late_compensation_mode === 'excused';
     const canUseWfh = !!approvedWfhToday || auth?.todayAttendance?.mode === 'wfh';
-    const isLockedDay =
-        ['ganti_hari', 'izin', 'cuti', 'sakit'].includes(auth?.todayAttendance?.status ?? '') ||
-        hasLeaveToday;
     const hasCompletedOvertimeToday = !!todayOvertime && todayOvertime.status !== 'active';
 
     const {
@@ -87,6 +85,12 @@ export function AttendanceWidget() {
         siteProject,
         setSiteProject,
     } = useAttendance();
+    const isWorking = !!checkedInAt && !checkedOutAt;
+    const isHolidayLocked = !!todayHoliday && !isWorking;
+    const isLockedDay =
+        isHolidayLocked ||
+        ['ganti_hari', 'izin', 'cuti', 'sakit'].includes(auth?.todayAttendance?.status ?? '') ||
+        hasLeaveToday;
     const [photoUrl, setPhotoUrl] = useState<string | null>(null);
     const [photoFile, setPhotoFile] = useState<File | null>(null);
     const [cameraOpen, setCameraOpen] = useState(false);
@@ -107,7 +111,6 @@ export function AttendanceWidget() {
         };
     }, [photoUrl]);
 
-    const isWorking = !!checkedInAt && !checkedOutAt;
     const elapsed = elapsedMs;
     const elapsedMinutes = Math.floor(elapsed / 60000);
     const shortageMinutes = Math.max(0, targetWorkMinutes - elapsedMinutes);
@@ -225,7 +228,7 @@ export function AttendanceWidget() {
                     )}
                 </div>
                 <div className="relative z-10">
-                    <ModeToggle mode={mode} onChange={setMode} disabled={isWorking} canUseWfh={canUseWfh} />
+                    <ModeToggle mode={mode} onChange={setMode} disabled={isWorking || isLockedDay} canUseWfh={canUseWfh} />
                 </div>
             </div>
 
@@ -537,8 +540,10 @@ export function AttendanceWidget() {
                 {/* Action Button */}
                 <div className="mt-auto">
                     {isLockedDay ? (
-                        <div className="flex h-10 w-full items-center justify-center rounded-lg border border-dashed bg-muted/40 px-3 text-xs font-medium text-muted-foreground">
-                            Hari Ini Terkunci (Izin / Cuti / Sakit / Ganti Hari)
+                        <div className="flex min-h-10 w-full items-center justify-center rounded-lg border border-dashed bg-muted/40 px-3 py-2 text-center text-xs font-medium text-muted-foreground">
+                            {isHolidayLocked && todayHoliday
+                                ? `${todayHoliday.source_label}: ${todayHoliday.name} (Absensi Terkunci)`
+                                : 'Hari Ini Terkunci (Izin / Cuti / Sakit / Ganti Hari)'}
                         </div>
                     ) : isWorking ? (
                         <div className="flex flex-col gap-1.5">

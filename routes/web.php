@@ -4,6 +4,7 @@ use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\CalendarController;
 use App\Http\Controllers\ConstructionController;
 use App\Http\Controllers\ConstructionProjectController;
+use App\Http\Controllers\ConstructionProjectPhase2Controller;
 use App\Http\Controllers\DailyTaskController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmployeeController;
@@ -66,6 +67,20 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/proyek/{project}/payments/{payment}', [ConstructionProjectController::class, 'destroyClientPayment'])->name('projects.payments.destroy');
         Route::get('/proyek/{project}/payments/{payment}/receipt', [ConstructionProjectController::class, 'pdfClientPaymentReceipt'])->name('projects.payments.receipt');
 
+        // Phase 2: Project Team, Attendance, Kasbon, Wage Payroll & Daily Reports (LHP)
+        Route::post('/proyek/{project}/team', [ConstructionProjectPhase2Controller::class, 'storeTeamMember'])->name('projects.team.store');
+        Route::put('/proyek/{project}/team/{assignment}', [ConstructionProjectPhase2Controller::class, 'updateTeamMember'])->name('projects.team.update');
+        Route::delete('/proyek/{project}/team/{assignment}', [ConstructionProjectPhase2Controller::class, 'destroyTeamMember'])->name('projects.team.destroy');
+        Route::post('/proyek/{project}/attendance', [ConstructionProjectPhase2Controller::class, 'saveAttendance'])->name('projects.attendance.save');
+        Route::post('/proyek/{project}/advances', [ConstructionProjectPhase2Controller::class, 'storeAdvance'])->name('projects.advances.store');
+        Route::delete('/proyek/{project}/advances/{advance}', [ConstructionProjectPhase2Controller::class, 'destroyAdvance'])->name('projects.advances.destroy');
+        Route::post('/proyek/{project}/payrolls', [ConstructionProjectPhase2Controller::class, 'storePayroll'])->name('projects.payrolls.store');
+        Route::delete('/proyek/{project}/payrolls/{payroll}', [ConstructionProjectPhase2Controller::class, 'destroyPayroll'])->name('projects.payrolls.destroy');
+        Route::get('/proyek/{project}/payrolls/{payroll}/pdf', [ConstructionProjectPhase2Controller::class, 'pdfPayroll'])->name('projects.payrolls.pdf');
+        Route::post('/proyek/{project}/daily-reports', [ConstructionProjectPhase2Controller::class, 'storeDailyReport'])->name('projects.daily-reports.store');
+        Route::delete('/proyek/{project}/daily-reports/{report}', [ConstructionProjectPhase2Controller::class, 'destroyDailyReport'])->name('projects.daily-reports.destroy');
+        Route::get('/proyek/{project}/daily-reports/{report}/pdf', [ConstructionProjectPhase2Controller::class, 'pdfDailyReport'])->name('projects.daily-reports.pdf');
+
         Route::get('/pembelian', [ConstructionController::class, 'purchases'])->name('purchases.index');
         Route::post('/pembelian', [ConstructionController::class, 'storePurchase'])->name('purchases.store');
         Route::post('/pembelian/bulk', [ConstructionController::class, 'storeBulkPurchases'])->name('purchases.bulk');
@@ -91,6 +106,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/master-data/materials', [ConstructionController::class, 'storeMaterial'])->name('materials.store');
         Route::put('/master-data/materials/{material}', [ConstructionController::class, 'updateMaterial'])->name('materials.update');
         Route::delete('/master-data/materials/{material}', [ConstructionController::class, 'destroyMaterial'])->name('materials.destroy');
+        Route::post('/master-data/workers', [ConstructionController::class, 'storeWorker'])->name('workers.store');
+        Route::put('/master-data/workers/{worker}', [ConstructionController::class, 'updateWorker'])->name('workers.update');
+        Route::delete('/master-data/workers/{worker}', [ConstructionController::class, 'destroyWorker'])->name('workers.destroy');
     });
     Route::post('/notifications/mark-read', [NotificationController::class, 'markRead'])->name('notifications.mark-read');
 

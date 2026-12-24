@@ -11,6 +11,7 @@ use App\Models\Overtime;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\ConstructionFinanceService;
+use App\Services\IndonesianHolidayService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
@@ -76,6 +77,8 @@ class HandleInertiaRequests extends Middleware
                 ->where('status', 'approved')
                 ->exists()
             : false;
+
+        $todayHoliday = IndonesianHolidayService::attendanceHolidayForDate(Carbon::today());
 
         $approvedWfhToday = $user
             ? LeaveRequest::query()
@@ -191,6 +194,7 @@ class HandleInertiaRequests extends Middleware
                     'status' => $todayOvertime->status,
                 ] : null,
                 'hasLeaveToday' => $hasLeaveToday,
+                'todayHoliday' => $todayHoliday,
                 'approvedWfhToday' => $approvedWfhToday ? [
                     'id' => $approvedWfhToday->id,
                     'reason' => $approvedWfhToday->reason,
