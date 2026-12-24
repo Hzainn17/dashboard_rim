@@ -415,4 +415,28 @@ class Project extends Model
     {
         return $this->hasMany(ConstructionDailyReport::class, 'project_id')->orderByDesc('report_date')->orderByDesc('id');
     }
+
+    /**
+     * @return HasMany<ConstructionSubcontract, $this>
+     */
+    public function constructionSubcontracts(): HasMany
+    {
+        return $this->hasMany(ConstructionSubcontract::class, 'project_id')->orderByDesc('start_date')->orderByDesc('id');
+    }
+
+    /**
+     * @return HasMany<ConstructionSubcontractPayment, $this>
+     */
+    public function constructionSubcontractPayments(): HasMany
+    {
+        return $this->hasMany(ConstructionSubcontractPayment::class, 'project_id')->orderByDesc('payment_date')->orderByDesc('id');
+    }
+
+    /**
+     * @return HasMany<ConstructionEquipmentRental, $this>
+     */
+    public function constructionEquipmentRentals(): HasMany
+    {
+        return $this->hasMany(ConstructionEquipmentRental::class, 'project_id')->orderByDesc('start_date')->orderByDesc('id');
+    }
 }

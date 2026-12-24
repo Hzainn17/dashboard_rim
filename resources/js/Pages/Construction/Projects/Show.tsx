@@ -34,12 +34,19 @@ import {
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { ProjectAttendanceTab } from '@/Components/construction/ProjectAttendanceTab';
 import { ProjectDailyReportsTab } from '@/Components/construction/ProjectDailyReportsTab';
+import { ProjectEquipmentTab } from '@/Components/construction/ProjectEquipmentTab';
 import { ProjectPayrollTab } from '@/Components/construction/ProjectPayrollTab';
+import { ProjectReportsTab } from '@/Components/construction/ProjectReportsTab';
+import { ProjectSubcontractorsTab } from '@/Components/construction/ProjectSubcontractorsTab';
 import { ProjectTeamTab } from '@/Components/construction/ProjectTeamTab';
 import {
     DailyReportRow,
+    EquipmentRentalRow,
+    MasterEquipmentRow,
     MasterWorkerRow,
+    ProjectReportData,
     ProjectWorkerRow,
+    SubcontractRow,
     WagePayrollRow,
     WorkerAdvanceRow,
     WorkerAttendanceRow,
@@ -66,7 +73,10 @@ type HubTab =
     | 'team'
     | 'attendance'
     | 'payroll'
-    | 'daily-reports';
+    | 'daily-reports'
+    | 'subcontractors'
+    | 'equipment'
+    | 'reports';
 
 interface ProjectDetail {
     id: number;
@@ -252,6 +262,10 @@ interface Props extends PageProps {
     workerAdvances: WorkerAdvanceRow[];
     wagePayrolls: WagePayrollRow[];
     dailyReports: DailyReportRow[];
+    subcontracts: SubcontractRow[];
+    equipmentRentals: EquipmentRentalRow[];
+    masterEquipments: MasterEquipmentRow[];
+    projectReport: ProjectReportData | null;
 }
 
 export default function ConstructionProjectShow({
@@ -277,6 +291,10 @@ export default function ConstructionProjectShow({
     workerAdvances,
     wagePayrolls,
     dailyReports,
+    subcontracts,
+    equipmentRentals,
+    masterEquipments,
+    projectReport,
 }: Props) {
     const [tab, setTab] = useState<HubTab>(initialTab || 'hub');
     const [settingsModal, setSettingsModal] = useState(false);
@@ -498,6 +516,21 @@ export default function ConstructionProjectShow({
             subtitle: 'Cuaca, ringkasan pekerjaan, foto Sebelum/Sesudah & auto-tarik absensi/belanja.',
             pillar: 'INSIGHT',
         },
+        subcontractors: {
+            title: 'Subkon & Borongan (SPK)',
+            subtitle: 'Kontrak kerja subkontraktor, log progress, syarat termin % & riwayat pembayaran.',
+            pillar: 'HUMAN',
+        },
+        equipment: {
+            title: 'Sewa Alat & Equipment',
+            subtitle: 'Rental mesin/alat berat per jam/hari/minggu/bulan & jadwal pengembalian.',
+            pillar: 'EQUIPMENT',
+        },
+        reports: {
+            title: 'Laporan & Export Proyek',
+            subtitle: 'Laba Rugi komparatif, PPh 4(2) Final, Hutang Outstanding & ekspor PDF/CSV.',
+            pillar: 'INSIGHT',
+        },
     };
 
     const hubPillars: Array<{
@@ -544,12 +577,11 @@ export default function ConstructionProjectShow({
                     id: 'reports',
                     title: 'Laporan & Export Proyek',
                     description: 'Laba Rugi proyek, PPh 4(2) Final, rekap biaya per kategori & export PDF/Excel.',
-                    stat: 'Fase 3',
+                    stat: projectReport ? `Margin ${projectReport.margin_percent}%` : '8 Sub-Laporan',
                     icon: FileBarChart2,
-                    iconBg: 'bg-slate-100',
-                    iconText: 'text-slate-400',
+                    iconBg: 'bg-violet-50',
+                    iconText: 'text-violet-700',
                     hidden: !canViewFinancials,
-                    upcoming: 'Segera · Fase 3',
                 },
             ],
         },
@@ -654,12 +686,11 @@ export default function ConstructionProjectShow({
                     id: 'subcontractors',
                     title: 'Subkon & Borongan (SPK)',
                     description: 'Kontrak borongan/volume, retensi & jadwal termin bersyarat progress %.',
-                    stat: 'Fase 3',
+                    stat: `${subcontracts.filter((s) => s.status === 'active').length} SPK Aktif`,
                     icon: Handshake,
-                    iconBg: 'bg-slate-100',
-                    iconText: 'text-slate-400',
+                    iconBg: 'bg-amber-50',
+                    iconText: 'text-amber-700',
                     hidden: !canViewFinancials,
-                    upcoming: 'Segera · Fase 3',
                 },
             ],
         },
@@ -671,11 +702,10 @@ export default function ConstructionProjectShow({
                     id: 'equipment',
                     title: 'Sewa Alat',
                     description: 'Rental alat berat/mesin per jam/hari/minggu/bulan & jadwal pengembalian.',
-                    stat: 'Fase 3',
+                    stat: `${equipmentRentals.filter((e) => e.status === 'active').length} Aktif`,
                     icon: Wrench,
-                    iconBg: 'bg-slate-100',
-                    iconText: 'text-slate-400',
-                    upcoming: 'Segera · Fase 3',
+                    iconBg: 'bg-cyan-50',
+                    iconText: 'text-cyan-700',
                 },
             ],
         },
@@ -695,7 +725,14 @@ export default function ConstructionProjectShow({
         { id: 'inventory', label: 'Material Proyek' },
         { id: 'team', label: 'Tim Proyek (Tukang)' },
         { id: 'attendance', label: 'Absensi Pekerja' },
-        ...(canViewFinancials ? [{ id: 'payroll' as const, label: 'Upah & Kasbon' }] : []),
+        ...(canViewFinancials
+            ? [
+                  { id: 'payroll' as const, label: 'Upah & Kasbon' },
+                  { id: 'subcontractors' as const, label: 'Subkon & SPK' },
+              ]
+            : []),
+        { id: 'equipment', label: 'Sewa Alat' },
+        ...(canViewFinancials ? [{ id: 'reports' as const, label: 'Laporan & Export' }] : []),
     ];
 
     const purchaseTotal = purchaseForm.data.items.reduce(
@@ -1721,6 +1758,40 @@ export default function ConstructionProjectShow({
                         workerAttendances={workerAttendances}
                         purchases={purchases}
                         onOpenAttendanceTab={() => openModule('attendance')}
+                    />
+                )}
+
+                {/* TAB: SUBKON & BORONGAN (SPK) */}
+                {tab === 'subcontractors' && canViewFinancials && (
+                    <ProjectSubcontractorsTab
+                        projectId={project.id}
+                        todayIso={todayIso}
+                        subcontracts={subcontracts}
+                        suppliers={suppliers}
+                        accounts={accounts}
+                    />
+                )}
+
+                {/* TAB: SEWA ALAT */}
+                {tab === 'equipment' && (
+                    <ProjectEquipmentTab
+                        projectId={project.id}
+                        todayIso={todayIso}
+                        canViewFinancials={canViewFinancials}
+                        equipmentRentals={equipmentRentals}
+                        masterEquipments={masterEquipments}
+                        suppliers={suppliers}
+                        accounts={accounts}
+                    />
+                )}
+
+                {/* TAB: LAPORAN & EXPORT PROYEK */}
+                {tab === 'reports' && canViewFinancials && projectReport && (
+                    <ProjectReportsTab
+                        projectId={project.id}
+                        projectCode={project.project_code}
+                        projectName={project.name}
+                        report={projectReport}
                     />
                 )}
             </div>

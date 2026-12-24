@@ -163,3 +163,25 @@ export const WEATHER_META: Record<string, { label: string; badgeClass: string }>
         badgeClass: 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200',
     },
 };
+
+export const EQUIPMENT_CATEGORIES = [
+    'Alat Ringan',
+    'Alat Berat',
+    'Scaffolding & Perancah',
+    'Mesin & Generator',
+    'Kendaraan & Angkut',
+    'Lainnya',
+];
+
+export const SUBCONTRACT_TYPE_LABELS: Record<string, string> = {
+    borongan: 'Borongan',
+    volume: 'Harga Satuan / Volume',
+    lumpsum: 'Lump Sum',
+};
+
+export const RENTAL_UNIT_LABELS: Record<string, string> = {
+    hour: 'Jam',
+    day: 'Hari',
+    week: 'Minggu',
+    month: 'Bulan',
+};

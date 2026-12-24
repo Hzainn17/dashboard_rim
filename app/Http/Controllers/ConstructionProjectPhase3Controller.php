@@ -1,0 +1,389 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\ActivityLog;
+use App\Models\ConstructionEquipmentRental;
+use App\Models\ConstructionSubcontract;
+use App\Models\ConstructionSubcontractPayment;
+use App\Models\OfficeSetting;
+use App\Models\Project;
+use App\Models\User;
+use App\Services\ConstructionFinanceService;
+use App\Services\ConstructionPhase3Service;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class ConstructionProjectPhase3Controller extends Controller
+{
+    public function __construct(
+        public ConstructionFinanceService $finance,
+        public ConstructionPhase3Service $phase3,
+    ) {}
+
+    private function authorizeProject(Request $request, Project $project): User
+    {
+        $user = $request->user();
+        abort_unless($user instanceof User && $user->isAdmin(), 403);
+        abort_unless($project->hasFieldSite(), 404);
+
+        return $user;
+    }
+
+    public function storeSubcontract(Request $request, Project $project): RedirectResponse
+    {
+        $user = $this->authorizeProject($request, $project);
+
+        $validated = $request->validate([
+            'supplier_id' => ['nullable', 'exists:construction_suppliers,id'],
+            'vendor_name' => ['nullable', 'string', 'max:255'],
+            'contract_type' => ['required', Rule::in(array_keys(ConstructionSubcontract::CONTRACT_TYPES))],
+            'scope_title' => ['required', 'string', 'max:255'],
+            'scope_notes' => ['nullable', 'string', 'max:2000'],
+            'contract_value' => ['required', 'integer', 'min:1'],
+            'retention_percent' => ['nullable', 'numeric', 'min:0', 'max:50'],
+            'start_date' => ['required', 'date'],
+            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
+            'terms' => ['nullable', 'array'],
+            'terms.*.name' => ['required_with:terms', 'string', 'max:120'],
+            'terms.*.percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'terms.*.amount' => ['required_with:terms', 'integer', 'min:0'],
+            'terms.*.required_progress_percent' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'terms.*.target_date' => ['nullable', 'date'],
+            'terms.*.notes' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $subcontract = $this->phase3->createSubcontract($project, $validated, $user->id);
+
+        ActivityLog::record(
+            action: 'construction_subcontract_created',
+            description: "{$user->name} membuat kontrak SPK {$subcontract->ref_no} ({$subcontract->vendor_name}) Rp ".number_format($subcontract->contract_value, 0, ',', '.'),
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Kontrak SPK {$subcontract->ref_no} berhasil dibuat.");
+    }
+
+    public function updateSubcontract(
+        Request $request,
+        Project $project,
+        ConstructionSubcontract $subcontract,
+    ): RedirectResponse {
+        $this->authorizeProject($request, $project);
+        abort_unless($subcontract->project_id === $project->id, 404);
+
+        $validated = $request->validate([
+            'supplier_id' => ['nullable', 'exists:construction_suppliers,id'],
+            'vendor_name' => ['nullable', 'string', 'max:255'],
+            'contract_type' => ['required', Rule::in(array_keys(ConstructionSubcontract::CONTRACT_TYPES))],
+            'scope_title' => ['required', 'string', 'max:255'],
+            'scope_notes' => ['nullable', 'string', 'max:2000'],
+            'contract_value' => ['required', 'integer', 'min:1'],
+            'retention_percent' => ['nullable', 'numeric', 'min:0', 'max:50'],
+            'start_date' => ['required', 'date'],
+            'end_date' => ['nullable', 'date'],
+            'status' => ['required', Rule::in(array_keys(ConstructionSubcontract::STATUSES))],
+        ]);
+
+        $this->phase3->updateSubcontract($subcontract, $validated);
+
+        return redirect()->back()->with('success', "Kontrak SPK {$subcontract->ref_no} berhasil diperbarui.");
+    }
+
+    public function destroySubcontract(
+        Request $request,
+        Project $project,
+        ConstructionSubcontract $subcontract,
+    ): RedirectResponse {
+        $this->authorizeProject($request, $project);
+        abort_unless($subcontract->project_id === $project->id, 404);
+
+        if ($subcontract->payments()->exists()) {
+            return redirect()->back()->with('error', 'Kontrak SPK yang sudah memiliki riwayat pembayaran tidak dapat dihapus. Hapus pembayarannya terlebih dahulu.');
+        }
+
+        $ref = $subcontract->ref_no;
+        $subcontract->delete();
+
+        return redirect()->back()->with('success', "Kontrak SPK {$ref} berhasil dihapus.");
+    }
+
+    public function syncSubcontractTerms(
+        Request $request,
+        Project $project,
+        ConstructionSubcontract $subcontract,
+    ): RedirectResponse {
+        $this->authorizeProject($request, $project);
+        abort_unless($subcontract->project_id === $project->id, 404);
+
+        $validated = $request->validate([
+            'terms' => ['required', 'array', 'min:1'],
+            'terms.*.id' => ['nullable', 'integer'],
+            'terms.*.name' => ['required', 'string', 'max:120'],
+            'terms.*.percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'terms.*.amount' => ['required', 'integer', 'min:1'],
+            'terms.*.required_progress_percent' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'terms.*.target_date' => ['nullable', 'date'],
+            'terms.*.notes' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $this->phase3->syncSubcontractTerms($subcontract, $validated['terms']);
+
+        return redirect()->back()->with('success', "Jadwal termin SPK {$subcontract->ref_no} berhasil disimpan.");
+    }
+
+    public function storeSubcontractProgress(
+        Request $request,
+        Project $project,
+        ConstructionSubcontract $subcontract,
+    ): RedirectResponse {
+        $user = $this->authorizeProject($request, $project);
+        abort_unless($subcontract->project_id === $project->id, 404);
+
+        $validated = $request->validate([
+            'progress_date' => ['required', 'date'],
+            'progress_percent' => ['required', 'integer', 'min:0', 'max:100'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $this->phase3->recordSubcontractProgress($subcontract, $validated, $user->id);
+
+        return redirect()->back()->with('success', "Progress SPK {$subcontract->ref_no} diperbarui menjadi {$validated['progress_percent']}%.");
+    }
+
+    public function storeSubcontractPayment(
+        Request $request,
+        Project $project,
+        ConstructionSubcontract $subcontract,
+    ): RedirectResponse {
+        $user = $this->authorizeProject($request, $project);
+        abort_unless($subcontract->project_id === $project->id, 404);
+
+        $validated = $request->validate([
+            'term_id' => ['required', 'exists:construction_subcontract_terms,id'],
+            'account_id' => ['required', 'exists:construction_accounts,id'],
+            'payment_date' => ['required', 'date'],
+            'amount' => ['required', 'integer', 'min:1'],
+            'reference_number' => ['nullable', 'string', 'max:100'],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'proof' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+        ]);
+
+        $validated['proof_url'] = $this->finance->storeUpload($request->file('proof'), 'sbp');
+        $payment = $this->phase3->recordSubcontractPayment($subcontract, $validated, $user->id);
+
+        ActivityLog::record(
+            action: 'construction_subcontract_payment',
+            description: "{$user->name} membayar termin subkon {$payment->ref_no} ({$subcontract->vendor_name}) Rp ".number_format($payment->amount, 0, ',', '.'),
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Pembayaran subkon {$payment->ref_no} berhasil dicatat & masuk Kas/Keuangan proyek.");
+    }
+
+    public function destroySubcontractPayment(
+        Request $request,
+        Project $project,
+        ConstructionSubcontract $subcontract,
+        ConstructionSubcontractPayment $payment,
+    ): RedirectResponse {
+        $this->authorizeProject($request, $project);
+        abort_unless($subcontract->project_id === $project->id && $payment->subcontract_id === $subcontract->id, 404);
+
+        $ref = $payment->ref_no;
+        $this->phase3->deleteSubcontractPayment($payment);
+
+        return redirect()->back()->with('success', "Pembayaran subkon {$ref} berhasil dibatalkan.");
+    }
+
+    public function storeEquipmentRental(Request $request, Project $project): RedirectResponse
+    {
+        $user = $this->authorizeProject($request, $project);
+
+        $validated = $request->validate([
+            'equipment_id' => ['nullable', 'exists:construction_equipments,id'],
+            'equipment_name' => ['nullable', 'string', 'max:255'],
+            'supplier_id' => ['nullable', 'exists:construction_suppliers,id'],
+            'vendor_name' => ['nullable', 'string', 'max:255'],
+            'account_id' => ['required_if:payment_type,cash', 'nullable', 'exists:construction_accounts,id'],
+            'rental_unit' => ['required', Rule::in(array_keys(ConstructionEquipmentRental::RENTAL_UNITS))],
+            'quantity' => ['required', 'numeric', 'gt:0'],
+            'duration' => ['required', 'numeric', 'gt:0'],
+            'unit_rate' => ['required', 'integer', 'min:0'],
+            'start_date' => ['required', 'date'],
+            'end_date' => ['required', 'date', 'after_or_equal:start_date'],
+            'payment_type' => ['required', Rule::in(['cash', 'credit'])],
+            'due_date' => ['nullable', 'date'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'receipt' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+        ]);
+
+        $validated['receipt_url'] = $this->finance->storeUpload($request->file('receipt'), 'swa');
+        $rental = $this->phase3->recordEquipmentRental($project, $validated, $user->id);
+
+        ActivityLog::record(
+            action: 'construction_equipment_rental_created',
+            description: "{$user->name} mencatat sewa alat {$rental->ref_no} ({$rental->equipment_name}) Rp ".number_format($rental->total_cost, 0, ',', '.'),
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Sewa alat {$rental->ref_no} berhasil dicatat & tersinkron ke kas/hutang proyek.");
+    }
+
+    public function returnEquipmentRental(
+        Request $request,
+        Project $project,
+        ConstructionEquipmentRental $rental,
+    ): RedirectResponse {
+        $this->authorizeProject($request, $project);
+        abort_unless($rental->project_id === $project->id, 404);
+
+        $validated = $request->validate([
+            'returned_at' => ['required', 'date'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $this->phase3->markEquipmentReturned($rental, $validated['returned_at'], $validated['notes'] ?? null);
+
+        return redirect()->back()->with('success', "Alat {$rental->equipment_name} ({$rental->ref_no}) ditandai sudah dikembalikan.");
+    }
+
+    public function destroyEquipmentRental(
+        Request $request,
+        Project $project,
+        ConstructionEquipmentRental $rental,
+    ): RedirectResponse {
+        $this->authorizeProject($request, $project);
+        abort_unless($rental->project_id === $project->id, 404);
+
+        $ref = $rental->ref_no;
+        $this->phase3->deleteEquipmentRental($rental);
+
+        return redirect()->back()->with('success', "Sewa alat {$ref} berhasil dihapus dan mutasi/hutang terkait sudah dibatalkan.");
+    }
+
+    public function exportReportPdf(Request $request, Project $project): HttpResponse
+    {
+        $this->authorizeProject($request, $project);
+
+        $from = (string) ($request->query('from') ?: Carbon::today()->startOfMonth()->format('Y-m-d'));
+        $to = (string) ($request->query('to') ?: Carbon::today()->format('Y-m-d'));
+        $pphRate = (float) ($request->query('pph_rate', 1.75));
+        $section = (string) ($request->query('section', 'overview'));
+        $orientation = $request->query('orientation') === 'landscape' ? 'landscape' : 'portrait';
+        $paper = $request->query('paper') === 'letter' ? 'letter' : 'a4';
+        $customName = Str::slug((string) $request->query('filename', ''));
+        $filename = ($customName !== '' ? $customName : 'Laporan-'.Str::slug($project->resolvedProjectCode().'-'.$section)).'.pdf';
+
+        $report = $this->phase3->buildProjectReportData($project, $from, $to, $pphRate);
+        $office = OfficeSetting::current();
+        $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
+
+        return Pdf::loadView('construction.project-report-pdf', [
+            'project' => $project,
+            'report' => $report,
+            'section' => $section,
+            'office' => $office,
+            'logoDataUri' => $logoDataUri,
+        ])
+            ->setPaper($paper, $orientation)
+            ->download($filename);
+    }
+
+    public function exportReportCsv(Request $request, Project $project): StreamedResponse
+    {
+        $this->authorizeProject($request, $project);
+
+        $from = (string) ($request->query('from') ?: Carbon::today()->startOfMonth()->format('Y-m-d'));
+        $to = (string) ($request->query('to') ?: Carbon::today()->format('Y-m-d'));
+        $pphRate = (float) ($request->query('pph_rate', 1.75));
+        $section = (string) ($request->query('section', 'pnl'));
+        $customName = Str::slug((string) $request->query('filename', ''));
+        $filename = ($customName !== '' ? $customName : 'Laporan-'.Str::slug($project->resolvedProjectCode().'-'.$section)).'.csv';
+
+        $report = $this->phase3->buildProjectReportData($project, $from, $to, $pphRate);
+
+        return response()->streamDownload(function () use ($report, $section): void {
+            $out = fopen('php://output', 'w');
+            if ($out === false) {
+                return;
+            }
+            fwrite($out, "\xEF\xBB\xBF");
+
+            if ($section === 'purchases') {
+                fputcsv($out, ['Ref', 'Tanggal', 'Supplier', 'Tipe Bayar', 'Total']);
+                foreach ($report['slices']['purchases'] as $r) {
+                    fputcsv($out, [$r['ref_no'], $r['date'], $r['supplier_name'], $r['payment_type'], $r['total_amount']]);
+                }
+            } elseif ($section === 'attendance') {
+                fputcsv($out, ['Kode', 'Nama Pekerja', 'H', 'S', 'I', 'A', 'Lembur (Jam)', 'Total Upah']);
+                foreach ($report['slices']['attendance'] as $r) {
+                    fputcsv($out, [$r['worker_code'], $r['worker_name'], $r['h'], $r['s'], $r['i'], $r['a'], $r['overtime_hours'], $r['total_wage']]);
+                }
+            } elseif ($section === 'payroll') {
+                fputcsv($out, ['Ref', 'Tanggal Bayar', 'Periode', 'Kotor', 'Pot. Kasbon', 'Neto Dibayar']);
+                foreach ($report['slices']['payrolls'] as $r) {
+                    fputcsv($out, [$r['ref_no'], $r['date'], $r['period'], $r['gross_total'], $r['kasbon_deduction_total'], $r['net_paid_total']]);
+                }
+            } elseif ($section === 'payments') {
+                fputcsv($out, ['Ref', 'Tanggal', 'Termin', 'Rekening', 'Nominal']);
+                foreach ($report['slices']['payments'] as $r) {
+                    fputcsv($out, [$r['ref_no'], $r['date'], $r['term_name'], $r['account_name'], $r['amount']]);
+                }
+            } elseif ($section === 'subcontracts') {
+                fputcsv($out, ['SPK', 'Vendor', 'Lingkup', 'Status', 'Progress %', 'Nilai Kontrak', 'Dibayar', 'Sisa']);
+                foreach ($report['slices']['subcontracts'] as $r) {
+                    fputcsv($out, [$r['ref_no'], $r['vendor_name'], $r['scope_title'], $r['status'], $r['progress_percent'], $r['contract_value'], $r['paid_amount'], $r['remaining_amount']]);
+                }
+            } elseif ($section === 'equipment') {
+                fputcsv($out, ['Ref', 'Alat', 'Vendor', 'Periode', 'Status', 'Total Biaya']);
+                foreach ($report['slices']['equipments'] as $r) {
+                    fputcsv($out, [$r['ref_no'], $r['equipment_name'], $r['vendor_name'], $r['period'], $r['status'], $r['total_cost']]);
+                }
+            } else {
+                fputcsv($out, ['Keterangan', 'Periode Ini', 'Periode Lalu', 'Perubahan (%)']);
+                $rows = [
+                    ['Total Pendapatan', 'total_revenue'],
+                    ['Pembelian Material', 'pembelian_material'],
+                    ['Gaji & Upah (incl. Kasbon)', 'gaji_upah'],
+                    ['Subkontraktor', 'subkon'],
+                    ['Sewa Alat', 'sewa_alat'],
+                    ['Operasional & Lainnya', 'operasional'],
+                    ['PPh 4(2) Final', 'pph_final'],
+                    ['Total Biaya', 'total_expenses'],
+                    ['Laba / Rugi Bersih', 'net_profit'],
+                ];
+                foreach ($rows as [$label, $key]) {
+                    fputcsv($out, [
+                        $label,
+                        $report['current'][$key],
+                        $report['previous'][$key],
+                        $report['deltas'][$key] ?? '',
+                    ]);
+                }
+            }
+
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function resolveDataUri(string $relativePath): ?string
+    {
+        $path = public_path(ltrim($relativePath, '/'));
+        if (! is_file($path)) {
+            return null;
+        }
+        $mime = mime_content_type($path) ?: 'image/png';
+
+        return "data:{$mime};base64,".base64_encode((string) file_get_contents($path));
+    }
+}

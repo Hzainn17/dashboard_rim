@@ -1,0 +1,321 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\ConstructionAccount;
+use App\Models\ConstructionDebt;
+use App\Models\ConstructionEquipment;
+use App\Models\ConstructionEquipmentRental;
+use App\Models\ConstructionSubcontract;
+use App\Models\ConstructionSubcontractPayment;
+use App\Models\ConstructionTransaction;
+use App\Models\Employee;
+use App\Models\Project;
+use App\Models\User;
+use App\Services\ConstructionFinanceService;
+use App\Services\ConstructionPhase3Service;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class ConstructionPhase3Test extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_seed_defaults_and_master_equipment_crud(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+
+        $this->actingAs($admin)
+            ->post(route('construction.master-data.seed'))
+            ->assertRedirect();
+
+        $this->assertSame(4, ConstructionEquipment::query()->count());
+        $this->assertDatabaseHas('construction_equipments', ['code' => 'ALT-001', 'name' => 'Molen Beton 350L']);
+
+        $this->actingAs($admin)
+            ->post(route('construction.equipments.store'), [
+                'name' => 'Genset 5000W',
+                'category' => 'Mesin & Generator',
+                'unit' => 'Unit',
+                'specification' => '5kVA Silent',
+                'ownership_type' => 'rental',
+                'default_daily_rate' => 300000,
+            ])
+            ->assertRedirect();
+
+        $eq = ConstructionEquipment::query()->where('code', 'ALT-005')->firstOrFail();
+        $this->assertSame('Genset 5000W', $eq->name);
+
+        $this->actingAs($admin)
+            ->put(route('construction.equipments.update', $eq), [
+                'name' => 'Genset Silent 5000W',
+                'category' => 'Mesin & Generator',
+                'unit' => 'Unit',
+                'default_daily_rate' => 350000,
+                'is_active' => true,
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(350000, $eq->fresh()->default_daily_rate);
+
+        $this->actingAs($admin)
+            ->delete(route('construction.equipments.destroy', $eq))
+            ->assertRedirect();
+
+        $this->assertDatabaseMissing('construction_equipments', ['id' => $eq->id]);
+    }
+
+    public function test_subcontract_progress_term_payment_and_reversal(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $finance = app(ConstructionFinanceService::class);
+
+        $this->actingAs($admin)->post(route('construction.master-data.seed'))->assertRedirect();
+        $bank = ConstructionAccount::query()->where('account_type', 'bank')->firstOrFail();
+        $bank->update(['opening_balance' => 100000000]);
+
+        $project = Project::factory()->create([
+            'project_code' => 'PRJ-040',
+            'name' => 'Rumah 2 Lantai Cimahi',
+            'project_type' => 'pembangunan',
+            'estimated_budget' => 300000000,
+            'owner_id' => $admin->id,
+        ]);
+
+        // Create SPK Rp 50M with 2 progress-conditioned terms
+        $this->actingAs($admin)
+            ->post(route('construction.projects.subcontracts.store', $project), [
+                'vendor_name' => 'CV Baja Mandiri',
+                'contract_type' => 'borongan',
+                'scope_title' => 'Rangka Atap Baja Ringan',
+                'contract_value' => 50000000,
+                'retention_percent' => 5,
+                'start_date' => '2026-12-01',
+                'end_date' => '2026-12-30',
+                'terms' => [
+                    ['name' => 'DP 30%', 'percentage' => 30, 'amount' => 15000000, 'required_progress_percent' => 0],
+                    ['name' => 'Pelunasan 70%', 'percentage' => 70, 'amount' => 35000000, 'required_progress_percent' => 100],
+                ],
+            ])
+            ->assertRedirect();
+
+        $spk = ConstructionSubcontract::query()->where('project_id', $project->id)->firstOrFail();
+        $this->assertSame(2, $spk->terms()->count());
+        $dpTerm = $spk->terms()->where('name', 'DP 30%')->firstOrFail();
+
+        // Record progress 60%
+        $this->actingAs($admin)
+            ->post(route('construction.projects.subcontracts.progress.store', [$project, $spk]), [
+                'progress_date' => '2026-12-10',
+                'progress_percent' => 60,
+                'notes' => 'Kuda-kuda terpasang',
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(60, $spk->fresh()->progress_percent);
+
+        // Pay DP term -> posts 'subkon' expense
+        $this->actingAs($admin)
+            ->post(route('construction.projects.subcontracts.payments.store', [$project, $spk]), [
+                'term_id' => $dpTerm->id,
+                'account_id' => $bank->id,
+                'payment_date' => '2026-12-11',
+                'amount' => 15000000,
+            ])
+            ->assertRedirect();
+
+        $payment = ConstructionSubcontractPayment::query()->where('subcontract_id', $spk->id)->firstOrFail();
+        $this->assertSame(15000000, $finance->computeProjectMetrics($project)['expense_by_category']['subkon']);
+        $this->assertSame(35000000, $spk->fresh()->remainingAmount());
+
+        // Cannot delete SPK while payment exists
+        $this->actingAs($admin)
+            ->delete(route('construction.projects.subcontracts.destroy', [$project, $spk]))
+            ->assertSessionHas('error');
+        $this->assertDatabaseHas('construction_subcontracts', ['id' => $spk->id]);
+
+        // Reverse payment -> restores balance & removes ledger expense
+        $this->actingAs($admin)
+            ->delete(route('construction.projects.subcontracts.payments.destroy', [$project, $spk, $payment]))
+            ->assertRedirect();
+
+        $this->assertSame(0, $finance->computeProjectMetrics($project)['expense_by_category']['subkon']);
+        $this->assertSame(50000000, $spk->fresh()->remainingAmount());
+    }
+
+    public function test_equipment_rental_cash_credit_margin_invariant_and_reports_export(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $finance = app(ConstructionFinanceService::class);
+        $phase3 = app(ConstructionPhase3Service::class);
+
+        $this->actingAs($admin)->post(route('construction.master-data.seed'))->assertRedirect();
+        $bank = ConstructionAccount::query()->where('account_type', 'bank')->firstOrFail();
+        $bank->update(['opening_balance' => 50000000]);
+        $molen = ConstructionEquipment::query()->where('code', 'ALT-001')->firstOrFail();
+
+        $project = Project::factory()->create([
+            'project_code' => 'PRJ-050',
+            'name' => 'Ruko Buah Batu',
+            'project_type' => 'pembangunan',
+            'estimated_budget' => 100000000,
+            'owner_id' => $admin->id,
+        ]);
+
+        // Client payment income Rp 40M on 2026-12-05
+        ConstructionTransaction::query()->create([
+            'ref_no' => 'KWT-1226-0001',
+            'account_id' => $bank->id,
+            'project_id' => $project->id,
+            'transaction_date' => '2026-12-05',
+            'type' => 'income',
+            'category' => 'pembayaran_klien',
+            'amount' => 40000000,
+            'description' => 'DP Klien',
+        ]);
+
+        // 1. Cash rental: 1 unit * 4 days * 250k = 1M
+        $this->actingAs($admin)
+            ->post(route('construction.projects.equipment.store', $project), [
+                'equipment_id' => $molen->id,
+                'equipment_name' => $molen->name,
+                'vendor_name' => 'Rental Jaya',
+                'account_id' => $bank->id,
+                'rental_unit' => 'day',
+                'quantity' => 1,
+                'duration' => 4,
+                'unit_rate' => 250000,
+                'start_date' => '2026-12-08',
+                'end_date' => '2026-12-12',
+                'payment_type' => 'cash',
+            ])
+            ->assertRedirect();
+
+        // 2. Credit rental: 10 sets * 1 month * 200k = 2M -> auto-debt
+        $this->actingAs($admin)
+            ->post(route('construction.projects.equipment.store', $project), [
+                'equipment_name' => 'Scaffolding Set',
+                'vendor_name' => 'Rental Perancah',
+                'rental_unit' => 'month',
+                'quantity' => 10,
+                'duration' => 1,
+                'unit_rate' => 200000,
+                'start_date' => '2026-12-09',
+                'end_date' => '2027-01-09',
+                'payment_type' => 'credit',
+                'due_date' => '2026-12-28',
+            ])
+            ->assertRedirect();
+
+        $creditRental = ConstructionEquipmentRental::query()->where('payment_type', 'credit')->firstOrFail();
+        $debt = ConstructionDebt::query()
+            ->where('source_type', 'equipment_rental')
+            ->where('source_id', $creditRental->id)
+            ->firstOrFail();
+        $this->assertSame(2000000, $debt->total_amount);
+
+        // Est. Margin before paying debt: 100M - 1M cash - 2M debt = 97M
+        $this->assertSame(97000000, $finance->computeProjectMetrics($project)['est_margin']);
+
+        // Pay Rp 500k against equipment debt -> Est. Margin MUST stay 97M
+        $this->actingAs($admin)
+            ->post(route('construction.debts.pay', $debt), [
+                'account_id' => $bank->id,
+                'payment_date' => '2026-12-15',
+                'amount' => 500000,
+            ])
+            ->assertRedirect();
+
+        $this->assertSame(97000000, $finance->computeProjectMetrics($project)['est_margin']);
+
+        // Mark credit rental returned
+        $this->actingAs($admin)
+            ->patch(route('construction.projects.equipment.return', [$project, $creditRental]), [
+                'returned_at' => '2026-12-20',
+                'notes' => 'Lengkap tanpa rusak',
+            ])
+            ->assertRedirect();
+        $this->assertSame('returned', $creditRental->fresh()->status);
+
+        // Verify comparative Project Report + PPh 4(2) Final (1.75% of 40M = 700,000)
+        $report = $phase3->buildProjectReportData($project, '2026-12-01', '2026-12-31', 1.75);
+        $this->assertSame(40000000, $report['current']['total_revenue']);
+        $this->assertSame(1500000, $report['current']['sewa_alat']); // 1M cash + 500k debt payment
+        $this->assertSame(700000, $report['current']['pph_final']);
+        $this->assertSame(2200000, $report['current']['total_expenses']);
+        $this->assertSame(37800000, $report['current']['net_profit']);
+        $this->assertSame(1500000, $report['outstanding_liabilities']['total']);
+
+        // Export PDF & CSV
+        $pdf = $this->actingAs($admin)->get(route('construction.projects.reports.pdf', [
+            'project' => $project->id,
+            'section' => 'pnl',
+            'from' => '2026-12-01',
+            'to' => '2026-12-31',
+            'pph_rate' => 1.75,
+        ]));
+        $pdf->assertOk();
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+
+        $csv = $this->actingAs($admin)->get(route('construction.projects.reports.csv', [
+            'project' => $project->id,
+            'section' => 'pnl',
+            'from' => '2026-12-01',
+            'to' => '2026-12-31',
+        ]));
+        $csv->assertOk();
+        $this->assertStringContainsString('text/csv', (string) $csv->headers->get('Content-Type'));
+        $this->assertStringContainsString('PPh 4(2) Final', $csv->streamedContent());
+
+        // Delete credit rental reverses debt & its payment transaction cleanly
+        $this->actingAs($admin)
+            ->delete(route('construction.projects.equipment.destroy', [$project, $creditRental]))
+            ->assertRedirect();
+        $this->assertDatabaseMissing('construction_debts', ['id' => $debt->id]);
+        $this->assertSame(1000000, $finance->computeProjectMetrics($project)['expense_by_category']['sewa_alat']);
+
+        // All Phase 3 Inertia tabs render cleanly
+        foreach (['subcontractors', 'equipment', 'reports'] as $tab) {
+            $this->actingAs($admin)->get(route('construction.projects.show', ['project' => $project->id, 'tab' => $tab]))->assertOk();
+        }
+    }
+
+    public function test_authorization_and_cross_project_isolation_phase3(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $fieldWorker = User::factory()->create();
+        Employee::factory()->create(['user_id' => $fieldWorker->id, 'work_type' => 'lapangan']);
+
+        $projectA = Project::factory()->create(['project_type' => 'pembangunan', 'owner_id' => $admin->id]);
+        $projectB = Project::factory()->create(['project_type' => 'pembangunan', 'owner_id' => $admin->id]);
+
+        $spkA = ConstructionSubcontract::query()->create([
+            'ref_no' => 'SPK-1226-0001',
+            'project_id' => $projectA->id,
+            'vendor_name' => 'Vendor A',
+            'scope_title' => 'Atap',
+            'contract_value' => 10000000,
+            'start_date' => '2026-12-01',
+        ]);
+        $rentalA = ConstructionEquipmentRental::query()->create([
+            'ref_no' => 'SWA-1226-0001',
+            'project_id' => $projectA->id,
+            'equipment_name' => 'Molen',
+            'vendor_name' => 'Vendor A',
+            'start_date' => '2026-12-01',
+            'end_date' => '2026-12-05',
+            'unit_rate' => 100000,
+            'total_cost' => 400000,
+        ]);
+
+        // Field worker forbidden
+        $this->actingAs($fieldWorker)->post(route('construction.equipments.store'), [])->assertForbidden();
+        $this->actingAs($fieldWorker)->post(route('construction.projects.subcontracts.store', $projectA), [])->assertForbidden();
+        $this->actingAs($fieldWorker)->post(route('construction.projects.equipment.store', $projectA), [])->assertForbidden();
+        $this->actingAs($fieldWorker)->get(route('construction.projects.reports.pdf', $projectA))->assertForbidden();
+
+        // Cross-project 404
+        $this->actingAs($admin)->delete(route('construction.projects.subcontracts.destroy', [$projectB, $spkA]))->assertNotFound();
+        $this->actingAs($admin)->delete(route('construction.projects.equipment.destroy', [$projectB, $rentalA]))->assertNotFound();
+    }
+}

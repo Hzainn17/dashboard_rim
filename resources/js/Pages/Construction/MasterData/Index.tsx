@@ -22,6 +22,7 @@ import {
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import {
     EMPLOYMENT_TYPE_LABELS,
+    EQUIPMENT_CATEGORIES,
     formatRp,
     PAY_CYCLE_LABELS,
     PROJECT_STATUS_META,
@@ -31,7 +32,7 @@ import {
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 
-type MasterSection = 'hub' | 'accounts' | 'suppliers' | 'materials' | 'workers' | 'clients' | 'projects';
+type MasterSection = 'hub' | 'accounts' | 'suppliers' | 'materials' | 'equipments' | 'workers' | 'clients' | 'projects';
 
 interface AccountRow {
     id: number;
@@ -74,6 +75,20 @@ interface MaterialRow {
     default_price: number;
     is_active: boolean;
     notes: string | null;
+}
+
+interface EquipmentRow {
+    id: number;
+    code: string;
+    name: string;
+    category: string;
+    unit: string;
+    specification: string | null;
+    ownership_type: string;
+    default_daily_rate: number;
+    is_active: boolean;
+    notes: string | null;
+    rentals_count: number;
 }
 
 interface WorkerRow {
@@ -124,6 +139,7 @@ interface Props extends PageProps {
     accounts: AccountRow[];
     suppliers: SupplierRow[];
     materials: MaterialRow[];
+    equipments: EquipmentRow[];
     workers: WorkerRow[];
     clients: ClientRow[];
     projects: ProjectRow[];
@@ -141,6 +157,7 @@ export default function ConstructionMasterDataIndex({
     accounts,
     suppliers,
     materials,
+    equipments,
     workers,
     clients,
     projects,
@@ -158,6 +175,10 @@ export default function ConstructionMasterDataIndex({
 
     const [materialModalOpen, setMaterialModalOpen] = useState(false);
     const [editingMaterial, setEditingMaterial] = useState<MaterialRow | null>(null);
+
+    const [equipmentModalOpen, setEquipmentModalOpen] = useState(false);
+    const [editingEquipment, setEditingEquipment] = useState<EquipmentRow | null>(null);
+    const [detailEquipment, setDetailEquipment] = useState<EquipmentRow | null>(null);
 
     const [workerModalOpen, setWorkerModalOpen] = useState(false);
     const [editingWorker, setEditingWorker] = useState<WorkerRow | null>(null);
@@ -191,6 +212,17 @@ export default function ConstructionMasterDataIndex({
         category: 'Struktur',
         unit: 'Sak',
         default_price: 0,
+        notes: '',
+    });
+
+    const equipmentForm = useForm({
+        name: '',
+        category: 'Alat Ringan',
+        unit: 'Unit',
+        specification: '',
+        ownership_type: 'rental',
+        default_daily_rate: 0,
+        is_active: true,
         notes: '',
     });
 
@@ -312,6 +344,38 @@ export default function ConstructionMasterDataIndex({
         setMaterialModalOpen(true);
     };
 
+    const openCreateEquipment = () => {
+        setEditingEquipment(null);
+        equipmentForm.clearErrors();
+        equipmentForm.setData({
+            name: '',
+            category: 'Alat Ringan',
+            unit: 'Unit',
+            specification: '',
+            ownership_type: 'rental',
+            default_daily_rate: 0,
+            is_active: true,
+            notes: '',
+        });
+        setEquipmentModalOpen(true);
+    };
+
+    const openEditEquipment = (eq: EquipmentRow) => {
+        setEditingEquipment(eq);
+        equipmentForm.clearErrors();
+        equipmentForm.setData({
+            name: eq.name,
+            category: eq.category,
+            unit: eq.unit,
+            specification: eq.specification ?? '',
+            ownership_type: eq.ownership_type || 'rental',
+            default_daily_rate: eq.default_daily_rate,
+            is_active: eq.is_active,
+            notes: eq.notes ?? '',
+        });
+        setEquipmentModalOpen(true);
+    };
+
     // Open Worker Modal
     const openCreateWorker = () => {
         setEditingWorker(null);
@@ -407,6 +471,21 @@ export default function ConstructionMasterDataIndex({
         }
     };
 
+    const submitEquipment = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (editingEquipment) {
+            equipmentForm.put(route('construction.equipments.update', editingEquipment.id), {
+                preserveScroll: true,
+                onSuccess: () => setEquipmentModalOpen(false),
+            });
+        } else {
+            equipmentForm.post(route('construction.equipments.store'), {
+                preserveScroll: true,
+                onSuccess: () => setEquipmentModalOpen(false),
+            });
+        }
+    };
+
     const submitWorker = (e: React.FormEvent) => {
         e.preventDefault();
         if (editingWorker) {
@@ -470,6 +549,19 @@ export default function ConstructionMasterDataIndex({
         });
     }, [materials, searchQuery, categoryFilter]);
 
+    const filteredEquipments = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return equipments.filter((eq) => {
+            if (categoryFilter !== 'all' && eq.category !== categoryFilter) return false;
+            if (!q) return true;
+            return (
+                eq.name.toLowerCase().includes(q) ||
+                eq.code.toLowerCase().includes(q) ||
+                (eq.specification || '').toLowerCase().includes(q)
+            );
+        });
+    }, [equipments, searchQuery, categoryFilter]);
+
     const filteredWorkers = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
         return workers.filter((w) => {
@@ -508,7 +600,7 @@ export default function ConstructionMasterDataIndex({
     }, [projects, searchQuery]);
 
     const hubCards: Array<{
-        id: MasterSection | 'equipment_f3';
+        id: MasterSection;
         title: string;
         description: string;
         countLabel: string;
@@ -579,15 +671,14 @@ export default function ConstructionMasterDataIndex({
             iconText: 'text-orange-700',
         },
         {
-            id: 'equipment_f3',
+            id: 'equipments',
             title: 'Alat & Equipment',
             description: 'Katalog mesin, scaffolding, alat berat & daftar inventaris milik studio.',
-            countLabel: 'Fase 3',
-            codeHint: 'EQP-NNN',
+            countLabel: `${equipments.length} Alat`,
+            codeHint: 'ALT-NNN',
             icon: Wrench,
-            iconBg: 'bg-slate-100',
-            iconText: 'text-slate-400',
-            lockedLabel: 'Segera Hadir · Fase 3',
+            iconBg: 'bg-cyan-50',
+            iconText: 'text-cyan-700',
         },
     ];
 
@@ -613,6 +704,12 @@ export default function ConstructionMasterDataIndex({
             addLabel: 'Tambah Material',
             onAdd: openCreateMaterial,
         },
+        equipments: {
+            title: 'Alat & Equipment',
+            subtitle: 'Master mesin, scaffolding, dan alat berat beserta spesifikasi & tarif sewa acuan.',
+            addLabel: 'Tambah Alat',
+            onAdd: openCreateEquipment,
+        },
         workers: {
             title: 'Pekerja & Tukang',
             subtitle: 'Daftar master Mandor, Tukang, Kenek, dan tarif upah harian & lembur standar.',
@@ -630,7 +727,11 @@ export default function ConstructionMasterDataIndex({
     };
 
     const needsStarterSeed =
-        accounts.length === 0 || suppliers.length === 0 || materials.length === 0 || workers.length === 0;
+        accounts.length === 0 ||
+        suppliers.length === 0 ||
+        materials.length === 0 ||
+        workers.length === 0 ||
+        equipments.length === 0;
 
     return (
         <ConstructionShell
@@ -816,6 +917,7 @@ export default function ConstructionMasterDataIndex({
                                     { key: 'accounts', label: `Rekening & Kas (${accounts.length})` },
                                     { key: 'suppliers', label: `Suppliers (${suppliers.length})` },
                                     { key: 'materials', label: `Material (${materials.length})` },
+                                    { key: 'equipments', label: `Alat (${equipments.length})` },
                                     { key: 'workers', label: `Pekerja (${workers.length})` },
                                     { key: 'clients', label: `Klien (${clients.length})` },
                                     { key: 'projects', label: `Proyek (${projects.length})` },
@@ -884,6 +986,21 @@ export default function ConstructionMasterDataIndex({
                                 >
                                     <option value="all">Semua Kategori</option>
                                     {materialCategories.map((cat) => (
+                                        <option key={cat} value={cat}>
+                                            {cat}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+
+                            {section === 'equipments' && (
+                                <select
+                                    value={categoryFilter}
+                                    onChange={(e) => setCategoryFilter(e.target.value)}
+                                    className="h-8 rounded-full border border-slate-200 bg-white px-3 text-xs"
+                                >
+                                    <option value="all">Semua Kategori</option>
+                                    {EQUIPMENT_CATEGORIES.map((cat) => (
                                         <option key={cat} value={cat}>
                                             {cat}
                                         </option>
@@ -1301,6 +1418,90 @@ export default function ConstructionMasterDataIndex({
                             </div>
                         </div>
                     )}
+                    {/* SUB-VIEW: EQUIPMENTS */}
+                    {section === 'equipments' && (
+                        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                        <tr>
+                                            <th className="px-5 py-3">Kode</th>
+                                            <th className="px-4 py-3">Nama Alat</th>
+                                            <th className="px-4 py-3">Kategori</th>
+                                            <th className="px-4 py-3">Satuan</th>
+                                            <th className="px-4 py-3">Spesifikasi</th>
+                                            <th className="px-4 py-3 text-right">Tarif Acuan / Hr</th>
+                                            <th className="px-5 py-3 text-right">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {filteredEquipments.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={7} className="px-5 py-12 text-center text-slate-400">
+                                                    Belum ada data alat. Klik <strong>+ Tambah Alat</strong> di kanan atas.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            filteredEquipments.map((eq) => (
+                                                <tr
+                                                    key={eq.id}
+                                                    onClick={() => setDetailEquipment(eq)}
+                                                    className="cursor-pointer hover:bg-slate-50/70"
+                                                >
+                                                    <td className="px-5 py-3.5 font-mono text-[11px] font-bold text-[#12203B]">
+                                                        {eq.code}
+                                                    </td>
+                                                    <td className="px-4 py-3.5">
+                                                        <p className="font-semibold text-slate-900">{eq.name}</p>
+                                                        <p className="text-[10.5px] text-slate-400">
+                                                            {eq.ownership_type === 'owned' ? 'Milik Sendiri' : 'Sewa / Vendor'} · {eq.rentals_count} riwayat
+                                                        </p>
+                                                    </td>
+                                                    <td className="px-4 py-3.5">
+                                                        <span className="rounded-full bg-cyan-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-cyan-800">
+                                                            {eq.category}
+                                                        </span>
+                                                    </td>
+                                                    <td className="px-4 py-3.5 text-slate-600">{eq.unit}</td>
+                                                    <td className="px-4 py-3.5 text-slate-500 max-w-xs truncate">
+                                                        {eq.specification || '-'}
+                                                    </td>
+                                                    <td className="font-num px-4 py-3.5 text-right font-bold text-slate-900">
+                                                        {formatRp(eq.default_daily_rate)}
+                                                    </td>
+                                                    <td className="px-5 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
+                                                        <div className="inline-flex items-center gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEditEquipment(eq)}
+                                                                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                                                            >
+                                                                <Edit3 className="h-3.5 w-3.5" />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    if (confirm(`Hapus alat ${eq.name} (${eq.code})?`)) {
+                                                                        router.delete(route('construction.equipments.destroy', eq.id), {
+                                                                            preserveScroll: true,
+                                                                        });
+                                                                    }
+                                                                }}
+                                                                className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                                                            >
+                                                                <Trash2 className="h-3.5 w-3.5" />
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+
                     {/* SUB-VIEW: WORKERS */}
                     {section === 'workers' && (
                         <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
@@ -2202,6 +2403,201 @@ export default function ConstructionMasterDataIndex({
                                     className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1B3158]"
                                 >
                                     Edit Data Pekerja
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: TAMBAH / EDIT ALAT */}
+            {equipmentModalOpen && (
+                <div
+                    onClick={() => setEquipmentModalOpen(false)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                    >
+                        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+                            <h2 className="text-sm font-bold text-slate-900">
+                                {editingEquipment ? `Edit Alat (${editingEquipment.code})` : 'Tambah Alat & Equipment'}
+                            </h2>
+                            <button type="button" onClick={() => setEquipmentModalOpen(false)} className="text-slate-400">
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+                        <form onSubmit={submitEquipment} className="space-y-3.5 p-6">
+                            <div>
+                                <label className="text-xs font-semibold text-slate-700">Nama Alat *</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={equipmentForm.data.name}
+                                    onChange={(e) => equipmentForm.setData('name', e.target.value)}
+                                    placeholder="Misal: Molen Beton 350L / Scaffolding Set"
+                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                />
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Kategori *</label>
+                                    <select
+                                        value={equipmentForm.data.category}
+                                        onChange={(e) => equipmentForm.setData('category', e.target.value)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
+                                    >
+                                        {EQUIPMENT_CATEGORIES.map((c) => (
+                                            <option key={c} value={c}>{c}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Satuan *</label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={equipmentForm.data.unit}
+                                        onChange={(e) => equipmentForm.setData('unit', e.target.value)}
+                                        placeholder="Unit / Set"
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                    />
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Kepemilikan</label>
+                                    <select
+                                        value={equipmentForm.data.ownership_type}
+                                        onChange={(e) => equipmentForm.setData('ownership_type', e.target.value)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
+                                    >
+                                        <option value="rental">Sewa / Vendor</option>
+                                        <option value="owned">Milik Sendiri</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Tarif Acuan / Hari (Rp)</label>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        value={equipmentForm.data.default_daily_rate}
+                                        onChange={(e) => equipmentForm.setData('default_daily_rate', Number(e.target.value || 0))}
+                                        className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                    />
+                                </div>
+                            </div>
+                            <div>
+                                <label className="text-xs font-semibold text-slate-700">Spesifikasi</label>
+                                <input
+                                    type="text"
+                                    value={equipmentForm.data.specification}
+                                    onChange={(e) => equipmentForm.setData('specification', e.target.value)}
+                                    placeholder="Kapasitas, daya, dimensi..."
+                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                />
+                            </div>
+                            <div>
+                                <label className="text-xs font-semibold text-slate-700">Catatan Tambahan</label>
+                                <input
+                                    type="text"
+                                    value={equipmentForm.data.notes}
+                                    onChange={(e) => equipmentForm.setData('notes', e.target.value)}
+                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                />
+                            </div>
+                            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                                <button
+                                    type="button"
+                                    onClick={() => setEquipmentModalOpen(false)}
+                                    className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={equipmentForm.processing}
+                                    className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1B3158]"
+                                >
+                                    {editingEquipment ? 'Simpan Perubahan' : 'Simpan Alat'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: DETAIL ALAT */}
+            {detailEquipment && (
+                <div
+                    onClick={() => setDetailEquipment(null)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                    >
+                        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+                            <div>
+                                <h2 className="text-sm font-bold text-slate-900">{detailEquipment.name}</h2>
+                                <p className="font-mono text-[11px] text-slate-500">{detailEquipment.code}</p>
+                            </div>
+                            <button type="button" onClick={() => setDetailEquipment(null)} className="text-slate-400">
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+                        <div className="space-y-3 p-6 text-xs">
+                            <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3.5">
+                                <div>
+                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Kategori</p>
+                                    <p className="mt-0.5 font-semibold text-slate-800">{detailEquipment.category}</p>
+                                </div>
+                                <div>
+                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Satuan</p>
+                                    <p className="mt-0.5 font-semibold text-slate-800">{detailEquipment.unit}</p>
+                                </div>
+                                <div>
+                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Tarif Acuan</p>
+                                    <p className="font-num mt-0.5 font-bold text-slate-900">
+                                        {formatRp(detailEquipment.default_daily_rate)}/hr
+                                    </p>
+                                </div>
+                                <div>
+                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Riwayat Sewa</p>
+                                    <p className="font-num mt-0.5 font-semibold text-slate-800">
+                                        {detailEquipment.rentals_count} transaksi
+                                    </p>
+                                </div>
+                            </div>
+                            <div>
+                                <p className="text-[10px] font-semibold text-slate-400 uppercase">Spesifikasi</p>
+                                <p className="mt-0.5 text-slate-700">{detailEquipment.specification || '-'}</p>
+                            </div>
+                            {detailEquipment.notes && (
+                                <div>
+                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Catatan Tambahan</p>
+                                    <p className="mt-0.5 text-slate-700">{detailEquipment.notes}</p>
+                                </div>
+                            )}
+                            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setDetailEquipment(null)}
+                                    className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
+                                >
+                                    Tutup
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const target = detailEquipment;
+                                        setDetailEquipment(null);
+                                        openEditEquipment(target);
+                                    }}
+                                    className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white"
+                                >
+                                    Edit Alat
                                 </button>
                             </div>
                         </div>

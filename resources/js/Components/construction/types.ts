@@ -175,3 +175,148 @@ export interface DailyReportRow {
     creator_name: string;
     auto_snapshot: DailyReportAutoSnapshot;
 }
+
+export interface MasterEquipmentRow {
+    id: number;
+    code: string;
+    name: string;
+    category: string;
+    unit: string;
+    default_daily_rate: number;
+    ownership_type: string;
+}
+
+export interface SubcontractTermRow {
+    id: number;
+    name: string;
+    percentage: number;
+    amount: number;
+    required_progress_percent: number;
+    target_date: string | null;
+    target_date_formatted: string | null;
+    paid_amount: number;
+    remaining_amount: number;
+    status: string;
+    notes: string | null;
+}
+
+export interface SubcontractProgressRow {
+    id: number;
+    progress_date: string;
+    progress_date_formatted: string;
+    progress_percent: number;
+    notes: string | null;
+    creator_name: string;
+}
+
+export interface SubcontractPaymentRow {
+    id: number;
+    ref_no: string;
+    term_id: number;
+    term_name: string;
+    account_name: string;
+    payment_date: string;
+    payment_date_formatted: string;
+    amount: number;
+    reference_number: string | null;
+    notes: string | null;
+    proof_url: string | null;
+}
+
+export interface SubcontractRow {
+    id: number;
+    ref_no: string;
+    supplier_id: number | null;
+    vendor_name: string;
+    contract_type: string;
+    scope_title: string;
+    scope_notes: string | null;
+    contract_value: number;
+    retention_percent: number;
+    progress_percent: number;
+    start_date: string;
+    start_date_formatted: string;
+    end_date: string | null;
+    end_date_formatted: string | null;
+    status: 'active' | 'completed' | 'cancelled';
+    paid_amount: number;
+    remaining_amount: number;
+    terms: SubcontractTermRow[];
+    progress_logs: SubcontractProgressRow[];
+    payments: SubcontractPaymentRow[];
+}
+
+export interface EquipmentRentalRow {
+    id: number;
+    ref_no: string;
+    equipment_id: number | null;
+    equipment_code: string | null;
+    equipment_name: string;
+    supplier_id: number | null;
+    vendor_name: string;
+    account_name: string | null;
+    rental_unit: string;
+    quantity: number;
+    duration: number;
+    unit_rate: number;
+    total_cost: number;
+    start_date: string;
+    start_date_formatted: string;
+    end_date: string;
+    end_date_formatted: string;
+    returned_at: string | null;
+    returned_at_formatted: string | null;
+    payment_type: 'cash' | 'credit';
+    payment_status: string;
+    due_date: string | null;
+    status: 'active' | 'returned' | 'cancelled';
+    notes: string | null;
+    receipt_url: string | null;
+}
+
+export interface ProjectReportPnL {
+    pembayaran_klien: number;
+    other_income: number;
+    total_revenue: number;
+    pembelian_material: number;
+    gaji_upah: number;
+    subkon: number;
+    sewa_alat: number;
+    operasional: number;
+    pph_final: number;
+    total_expenses: number;
+    net_profit: number;
+}
+
+export interface ProjectReportData {
+    date_from: string;
+    date_to: string;
+    prev_from: string;
+    prev_to: string;
+    pph_rate: number;
+    contract_value: number;
+    current: ProjectReportPnL;
+    previous: ProjectReportPnL;
+    deltas: Record<string, number | null>;
+    margin_percent: number;
+    cost_to_contract_percent: number;
+    sparklines: Array<{ label: string; revenue: number; expenses: number; net_profit: number }>;
+    outstanding_liabilities: {
+        items: Array<{
+            ref_no: string;
+            category: string;
+            counterparty: string;
+            due_date: string;
+            remaining_amount: number;
+        }>;
+        total: number;
+    };
+    slices: {
+        purchases: Array<{ ref_no: string; date: string; supplier_name: string; payment_type: string; total_amount: number }>;
+        attendance: Array<{ worker_code: string; worker_name: string; h: number; s: number; i: number; a: number; overtime_hours: number; total_wage: number }>;
+        payrolls: Array<{ ref_no: string; date: string; period: string; gross_total: number; kasbon_deduction_total: number; net_paid_total: number }>;
+        payments: Array<{ ref_no: string; date: string; term_name: string; account_name: string; amount: number }>;
+        subcontracts: Array<{ ref_no: string; vendor_name: string; scope_title: string; status: string; progress_percent: number; contract_value: number; paid_amount: number; remaining_amount: number }>;
+        equipments: Array<{ ref_no: string; equipment_name: string; vendor_name: string; period: string; status: string; total_cost: number }>;
+    };
+}

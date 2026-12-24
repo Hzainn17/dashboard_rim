@@ -8,9 +8,12 @@ use App\Models\ConstructionClientPayment;
 use App\Models\ConstructionClientTerm;
 use App\Models\ConstructionDailyReport;
 use App\Models\ConstructionDebt;
+use App\Models\ConstructionEquipment;
+use App\Models\ConstructionEquipmentRental;
 use App\Models\ConstructionMaterial;
 use App\Models\ConstructionProjectWorker;
 use App\Models\ConstructionPurchase;
+use App\Models\ConstructionSubcontract;
 use App\Models\ConstructionSupplier;
 use App\Models\ConstructionTransaction;
 use App\Models\ConstructionWagePayroll;
@@ -23,6 +26,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Services\ConstructionFinanceService;
 use App\Services\ConstructionPhase2Service;
+use App\Services\ConstructionPhase3Service;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -39,6 +43,7 @@ class ConstructionProjectController extends Controller
     public function __construct(
         public ConstructionFinanceService $finance,
         public ConstructionPhase2Service $phase2,
+        public ConstructionPhase3Service $phase3,
     ) {}
 
     private function authorizeProject(Request $request, Project $project, bool $adminOnly = false): User
@@ -59,8 +64,8 @@ class ConstructionProjectController extends Controller
         $canViewFinancials = $user->isAdmin();
         $activeTab = (string) $request->query('tab', 'hub');
         $allowedTabs = $canViewFinancials
-            ? ['hub', 'overview', 'finance', 'payments', 'purchases', 'inventory', 'debts', 'team', 'attendance', 'payroll', 'daily-reports']
-            : ['hub', 'overview', 'purchases', 'inventory', 'team', 'attendance', 'daily-reports'];
+            ? ['hub', 'overview', 'finance', 'payments', 'purchases', 'inventory', 'debts', 'team', 'attendance', 'payroll', 'daily-reports', 'subcontractors', 'equipment', 'reports']
+            : ['hub', 'overview', 'purchases', 'inventory', 'team', 'attendance', 'daily-reports', 'equipment'];
         if (! in_array($activeTab, $allowedTabs, true)) {
             $activeTab = 'hub';
         }
@@ -374,6 +379,111 @@ class ConstructionProjectController extends Controller
                 'auto_snapshot' => $this->phase2->buildDailyReportAutoSnapshot($project, $rep->report_date->format('Y-m-d')),
             ])->values()->all();
 
+        // Phase 3: Subcontracts (SPK), Equipment Rentals & Comparative Project Report
+        $subcontracts = $canViewFinancials
+            ? $project->constructionSubcontracts()
+                ->with(['supplier:id,code,name', 'terms.payments.account:id,name', 'progressLogs.creator:id,name', 'payments.term:id,name', 'payments.account:id,name'])
+                ->get()
+                ->map(fn (ConstructionSubcontract $s): array => [
+                    'id' => $s->id,
+                    'ref_no' => $s->ref_no,
+                    'supplier_id' => $s->supplier_id,
+                    'vendor_name' => $s->vendor_name,
+                    'contract_type' => $s->contract_type,
+                    'scope_title' => $s->scope_title,
+                    'scope_notes' => $s->scope_notes,
+                    'contract_value' => (int) $s->contract_value,
+                    'retention_percent' => (float) $s->retention_percent,
+                    'progress_percent' => (int) $s->progress_percent,
+                    'start_date' => $s->start_date->format('Y-m-d'),
+                    'start_date_formatted' => $s->start_date->format('d M Y'),
+                    'end_date' => $s->end_date?->format('Y-m-d'),
+                    'end_date_formatted' => $s->end_date?->format('d M Y'),
+                    'status' => $s->status,
+                    'paid_amount' => $s->paidAmount(),
+                    'remaining_amount' => $s->remainingAmount(),
+                    'terms' => $s->terms->map(fn ($t): array => [
+                        'id' => $t->id,
+                        'name' => $t->name,
+                        'percentage' => (float) $t->percentage,
+                        'amount' => (int) $t->amount,
+                        'required_progress_percent' => (int) $t->required_progress_percent,
+                        'target_date' => $t->target_date?->format('Y-m-d'),
+                        'target_date_formatted' => $t->target_date?->format('d M Y'),
+                        'paid_amount' => $t->paidAmount(),
+                        'remaining_amount' => $t->remainingAmount(),
+                        'status' => $t->computedStatus(),
+                        'notes' => $t->notes,
+                    ])->values()->all(),
+                    'progress_logs' => $s->progressLogs->map(fn ($pl): array => [
+                        'id' => $pl->id,
+                        'progress_date' => $pl->progress_date->format('Y-m-d'),
+                        'progress_date_formatted' => $pl->progress_date->format('d M Y'),
+                        'progress_percent' => (int) $pl->progress_percent,
+                        'notes' => $pl->notes,
+                        'creator_name' => $pl->creator?->name ?? 'Admin',
+                    ])->values()->all(),
+                    'payments' => $s->payments->map(fn ($sp): array => [
+                        'id' => $sp->id,
+                        'ref_no' => $sp->ref_no,
+                        'term_id' => $sp->term_id,
+                        'term_name' => $sp->term?->name ?? 'Termin',
+                        'account_name' => $sp->account?->name ?? 'Kas/Bank',
+                        'payment_date' => $sp->payment_date->format('Y-m-d'),
+                        'payment_date_formatted' => $sp->payment_date->format('d M Y'),
+                        'amount' => (int) $sp->amount,
+                        'reference_number' => $sp->reference_number,
+                        'notes' => $sp->notes,
+                        'proof_url' => $sp->proof_url,
+                    ])->values()->all(),
+                ])->values()->all()
+            : [];
+
+        $equipmentRentals = $project->constructionEquipmentRentals()
+            ->with(['equipment:id,code,name,category', 'supplier:id,code,name', 'account:id,name', 'debt'])
+            ->get()
+            ->map(fn (ConstructionEquipmentRental $r): array => [
+                'id' => $r->id,
+                'ref_no' => $r->ref_no,
+                'equipment_id' => $r->equipment_id,
+                'equipment_code' => $r->equipment?->code,
+                'equipment_name' => $r->equipment_name,
+                'supplier_id' => $r->supplier_id,
+                'vendor_name' => $r->vendor_name,
+                'account_name' => $r->account?->name,
+                'rental_unit' => $r->rental_unit,
+                'quantity' => (float) $r->quantity,
+                'duration' => (float) $r->duration,
+                'unit_rate' => (int) $r->unit_rate,
+                'total_cost' => (int) $r->total_cost,
+                'start_date' => $r->start_date->format('Y-m-d'),
+                'start_date_formatted' => $r->start_date->format('d M Y'),
+                'end_date' => $r->end_date->format('Y-m-d'),
+                'end_date_formatted' => $r->end_date->format('d M Y'),
+                'returned_at' => $r->returned_at?->format('Y-m-d'),
+                'returned_at_formatted' => $r->returned_at?->format('d M Y'),
+                'payment_type' => $r->payment_type,
+                'payment_status' => $r->paymentStatus(),
+                'due_date' => $r->due_date?->format('Y-m-d'),
+                'status' => $r->status,
+                'notes' => $r->notes,
+                'receipt_url' => $r->receipt_url,
+            ])->values()->all();
+
+        $masterEquipments = ConstructionEquipment::query()
+            ->where('is_active', true)
+            ->orderBy('code')
+            ->get(['id', 'code', 'name', 'category', 'unit', 'default_daily_rate', 'ownership_type'])
+            ->values()
+            ->all();
+
+        $reportFrom = (string) ($request->query('report_from') ?: $today->copy()->startOfMonth()->format('Y-m-d'));
+        $reportTo = (string) ($request->query('report_to') ?: $today->format('Y-m-d'));
+        $reportPphRate = (float) ($request->query('pph_rate', 1.75));
+        $projectReport = $canViewFinancials
+            ? $this->phase3->buildProjectReportData($project, $reportFrom, $reportTo, $reportPphRate)
+            : null;
+
         // Unified Project Activity Feed
         $activityFeed = collect();
         foreach (array_slice($purchases, 0, 6) as $p) {
@@ -426,7 +536,29 @@ class ConstructionProjectController extends Controller
                 'tab' => 'daily-reports',
             ]);
         }
-        $activityFeed = $activityFeed->sortByDesc('date')->take(10)->values()->all();
+        foreach (array_slice($equipmentRentals, 0, 3) as $eq) {
+            $activityFeed->push([
+                'tag' => 'EQUIPMENT',
+                'date' => $eq['start_date'],
+                'date_formatted' => $eq['start_date_formatted'],
+                'title' => "Sewa Alat — {$eq['equipment_name']} ({$eq['ref_no']})",
+                'amount' => $eq['total_cost'],
+                'tab' => 'equipment',
+            ]);
+        }
+        foreach (array_slice($subcontracts, 0, 3) as $sub) {
+            foreach (array_slice($sub['payments'], 0, 2) as $sp) {
+                $activityFeed->push([
+                    'tag' => 'SUBKON',
+                    'date' => $sp['payment_date'],
+                    'date_formatted' => $sp['payment_date_formatted'],
+                    'title' => "Bayar Subkon — {$sub['vendor_name']} ({$sp['ref_no']})",
+                    'amount' => $sp['amount'],
+                    'tab' => 'subcontractors',
+                ]);
+            }
+        }
+        $activityFeed = $activityFeed->sortByDesc('date')->take(12)->values()->all();
 
         $accounts = $canViewFinancials
             ? ($accountBalances['accounts'] ?? [])
@@ -486,6 +618,10 @@ class ConstructionProjectController extends Controller
             'workerAdvances' => $workerAdvances,
             'wagePayrolls' => $wagePayrolls,
             'dailyReports' => $dailyReports,
+            'subcontracts' => $subcontracts,
+            'equipmentRentals' => $equipmentRentals,
+            'masterEquipments' => $masterEquipments,
+            'projectReport' => $projectReport,
         ]);
     }
 

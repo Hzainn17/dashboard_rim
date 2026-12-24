@@ -5,6 +5,7 @@ use App\Http\Controllers\CalendarController;
 use App\Http\Controllers\ConstructionController;
 use App\Http\Controllers\ConstructionProjectController;
 use App\Http\Controllers\ConstructionProjectPhase2Controller;
+use App\Http\Controllers\ConstructionProjectPhase3Controller;
 use App\Http\Controllers\DailyTaskController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmployeeController;
@@ -83,6 +84,22 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/proyek/{project}/daily-reports/{report}', [ConstructionProjectPhase2Controller::class, 'destroyDailyReport'])->name('projects.daily-reports.destroy');
         Route::get('/proyek/{project}/daily-reports/{report}/pdf', [ConstructionProjectPhase2Controller::class, 'pdfDailyReport'])->name('projects.daily-reports.pdf');
 
+        // Phase 3: Subcontracts (SPK), Equipment Rentals & Project Reports Export
+        Route::post('/proyek/{project}/subcontracts', [ConstructionProjectPhase3Controller::class, 'storeSubcontract'])->name('projects.subcontracts.store');
+        Route::put('/proyek/{project}/subcontracts/{subcontract}', [ConstructionProjectPhase3Controller::class, 'updateSubcontract'])->name('projects.subcontracts.update');
+        Route::delete('/proyek/{project}/subcontracts/{subcontract}', [ConstructionProjectPhase3Controller::class, 'destroySubcontract'])->name('projects.subcontracts.destroy');
+        Route::put('/proyek/{project}/subcontracts/{subcontract}/terms', [ConstructionProjectPhase3Controller::class, 'syncSubcontractTerms'])->name('projects.subcontracts.terms.sync');
+        Route::post('/proyek/{project}/subcontracts/{subcontract}/progress', [ConstructionProjectPhase3Controller::class, 'storeSubcontractProgress'])->name('projects.subcontracts.progress.store');
+        Route::post('/proyek/{project}/subcontracts/{subcontract}/payments', [ConstructionProjectPhase3Controller::class, 'storeSubcontractPayment'])->name('projects.subcontracts.payments.store');
+        Route::delete('/proyek/{project}/subcontracts/{subcontract}/payments/{payment}', [ConstructionProjectPhase3Controller::class, 'destroySubcontractPayment'])->name('projects.subcontracts.payments.destroy');
+
+        Route::post('/proyek/{project}/equipment', [ConstructionProjectPhase3Controller::class, 'storeEquipmentRental'])->name('projects.equipment.store');
+        Route::patch('/proyek/{project}/equipment/{rental}/return', [ConstructionProjectPhase3Controller::class, 'returnEquipmentRental'])->name('projects.equipment.return');
+        Route::delete('/proyek/{project}/equipment/{rental}', [ConstructionProjectPhase3Controller::class, 'destroyEquipmentRental'])->name('projects.equipment.destroy');
+
+        Route::get('/proyek/{project}/reports/pdf', [ConstructionProjectPhase3Controller::class, 'exportReportPdf'])->name('projects.reports.pdf');
+        Route::get('/proyek/{project}/reports/csv', [ConstructionProjectPhase3Controller::class, 'exportReportCsv'])->name('projects.reports.csv');
+
         Route::get('/pembelian', [ConstructionController::class, 'purchases'])->name('purchases.index');
         Route::post('/pembelian', [ConstructionController::class, 'storePurchase'])->name('purchases.store');
         Route::post('/pembelian/bulk', [ConstructionController::class, 'storeBulkPurchases'])->name('purchases.bulk');
@@ -111,6 +128,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/master-data/workers', [ConstructionController::class, 'storeWorker'])->name('workers.store');
         Route::put('/master-data/workers/{worker}', [ConstructionController::class, 'updateWorker'])->name('workers.update');
         Route::delete('/master-data/workers/{worker}', [ConstructionController::class, 'destroyWorker'])->name('workers.destroy');
+        Route::post('/master-data/equipments', [ConstructionController::class, 'storeEquipment'])->name('equipments.store');
+        Route::put('/master-data/equipments/{equipment}', [ConstructionController::class, 'updateEquipment'])->name('equipments.update');
+        Route::delete('/master-data/equipments/{equipment}', [ConstructionController::class, 'destroyEquipment'])->name('equipments.destroy');
     });
     Route::post('/notifications/mark-read', [NotificationController::class, 'markRead'])->name('notifications.mark-read');
 

@@ -8,6 +8,7 @@ use App\Models\CalendarEvent;
 use App\Models\ConstructionAccount;
 use App\Models\ConstructionClientTerm;
 use App\Models\ConstructionDebt;
+use App\Models\ConstructionEquipment;
 use App\Models\ConstructionMaterial;
 use App\Models\ConstructionPurchase;
 use App\Models\ConstructionSupplier;
@@ -849,6 +850,10 @@ class ConstructionController extends Controller
             return redirect()->back()->with('error', 'Hutang ini terhubung ke nota Pembelian Material. Hapus dari menu Pembelian agar stok & pembukuan tetap sinkron.');
         }
 
+        if ($debt->source_type === 'equipment_rental') {
+            return redirect()->back()->with('error', 'Hutang ini terhubung ke transaksi Sewa Alat. Hapus dari tab Sewa Alat di dalam proyek agar pembukuan tetap sinkron.');
+        }
+
         if ($debt->payments()->exists()) {
             return redirect()->back()->with('error', 'Hutang/piutang yang sudah memiliki riwayat cicilan tidak dapat dihapus.');
         }
@@ -894,6 +899,10 @@ class ConstructionController extends Controller
             'materials' => ConstructionMaterial::query()
                 ->orderBy('category')
                 ->orderBy('name')
+                ->get(),
+            'equipments' => ConstructionEquipment::query()
+                ->withCount('rentals')
+                ->orderBy('code')
                 ->get(),
             'workers' => ConstructionWorker::query()
                 ->with(['projectAssignments' => fn ($q) => $q->where('is_active', true)->with('project:id,project_code,name')])
@@ -1029,7 +1038,29 @@ class ConstructionController extends Controller
             }
         }
 
-        return redirect()->back()->with('success', 'Master data awal (Rekening Bank, Kas Lapangan, Supplier, Material & Pekerja dasar) berhasil disiapkan.');
+        if (! ConstructionEquipment::query()->exists()) {
+            $starterEquipments = [
+                ['ALT-001', 'Molen Beton 350L', 'Mesin & Generator', 'Unit', 'Kapasitas 350 liter · Penggerak diesel', 'rental', 250000],
+                ['ALT-002', 'Vibrator Cor Beton', 'Alat Ringan', 'Unit', 'Selang 4m · Elektrik/Bensin', 'rental', 120000],
+                ['ALT-003', 'Scaffolding Set 1.7m', 'Scaffolding & Perancah', 'Set', '2 Mainframe + 2 Crossbrace + Join pin', 'rental', 45000],
+                ['ALT-004', 'Stamper Kodok', 'Alat Berat', 'Unit', 'Pemadat tanah/paving 5.5 HP', 'rental', 200000],
+            ];
+
+            foreach ($starterEquipments as [$code, $name, $cat, $unit, $spec, $owner, $rate]) {
+                ConstructionEquipment::query()->create([
+                    'code' => $code,
+                    'name' => $name,
+                    'category' => $cat,
+                    'unit' => $unit,
+                    'specification' => $spec,
+                    'ownership_type' => $owner,
+                    'default_daily_rate' => $rate,
+                    'is_active' => true,
+                ]);
+            }
+        }
+
+        return redirect()->back()->with('success', 'Master data awal (Rekening Bank, Kas Lapangan, Supplier, Material, Pekerja & Alat dasar) berhasil disiapkan.');
     }
 
     public function storeAccount(Request $request): RedirectResponse
@@ -1334,5 +1365,79 @@ class ConstructionController extends Controller
         $worker->delete();
 
         return redirect()->back()->with('success', "Pekerja {$code} berhasil dihapus.");
+    }
+
+    public function storeEquipment(Request $request): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'category' => ['required', 'string', 'max:64'],
+            'unit' => ['required', 'string', 'max:32'],
+            'specification' => ['nullable', 'string', 'max:255'],
+            'ownership_type' => ['nullable', Rule::in(array_keys(ConstructionEquipment::OWNERSHIP_TYPES))],
+            'default_daily_rate' => ['nullable', 'integer', 'min:0'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $code = $this->finance->nextCode('construction_equipments', 'code', 'ALT', 3);
+
+        ConstructionEquipment::query()->create([
+            'code' => $code,
+            'name' => trim($validated['name']),
+            'category' => trim($validated['category']),
+            'unit' => trim($validated['unit']),
+            'specification' => ! empty($validated['specification']) ? trim((string) $validated['specification']) : null,
+            'ownership_type' => $validated['ownership_type'] ?? 'rental',
+            'default_daily_rate' => (int) ($validated['default_daily_rate'] ?? 0),
+            'is_active' => true,
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        return redirect()->back()->with('success', "Alat / Equipment {$code} berhasil ditambahkan.");
+    }
+
+    public function updateEquipment(Request $request, ConstructionEquipment $equipment): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'category' => ['required', 'string', 'max:64'],
+            'unit' => ['required', 'string', 'max:32'],
+            'specification' => ['nullable', 'string', 'max:255'],
+            'ownership_type' => ['nullable', Rule::in(array_keys(ConstructionEquipment::OWNERSHIP_TYPES))],
+            'default_daily_rate' => ['nullable', 'integer', 'min:0'],
+            'is_active' => ['nullable', 'boolean'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $equipment->update([
+            'name' => trim($validated['name']),
+            'category' => trim($validated['category']),
+            'unit' => trim($validated['unit']),
+            'specification' => array_key_exists('specification', $validated) ? (! empty($validated['specification']) ? trim((string) $validated['specification']) : null) : $equipment->specification,
+            'ownership_type' => $validated['ownership_type'] ?? $equipment->ownership_type,
+            'default_daily_rate' => (int) ($validated['default_daily_rate'] ?? 0),
+            'is_active' => $validated['is_active'] ?? $equipment->is_active,
+            'notes' => $validated['notes'] ?? null,
+        ]);
+
+        return redirect()->back()->with('success', "Data alat {$equipment->code} berhasil diperbarui.");
+    }
+
+    public function destroyEquipment(Request $request, ConstructionEquipment $equipment): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        if ($equipment->rentals()->exists()) {
+            return redirect()->back()->with('error', 'Alat yang sudah memiliki riwayat sewa tidak dapat dihapus. Nonaktifkan saja.');
+        }
+
+        $code = $equipment->code;
+        $equipment->delete();
+
+        return redirect()->back()->with('success', "Alat {$code} berhasil dihapus.");
     }
 }
