@@ -23,14 +23,21 @@ class ConstructionPhase2Service
 
     /**
      * Save or update a daily attendance batch for workers on a project.
+     * Supports 2-step Holsite workflow ('check_in', 'check_out') or combined 'full' mode.
      *
      * @param  list<array<string, mixed>>  $entries
      */
-    public function saveDailyAttendanceBatch(Project $project, string $date, array $entries, ?int $userId = null): int
-    {
+    public function saveDailyAttendanceBatch(
+        Project $project,
+        string $date,
+        array $entries,
+        ?int $userId = null,
+        string $mode = 'full',
+    ): int {
         $normalizedDate = Carbon::parse($date)->format('Y-m-d');
+        $effectiveMode = in_array($mode, ['full', 'check_in', 'check_out'], true) ? $mode : 'full';
 
-        return DB::transaction(function () use ($project, $normalizedDate, $entries, $userId): int {
+        return DB::transaction(function () use ($project, $normalizedDate, $entries, $userId, $effectiveMode): int {
             $assignments = ConstructionProjectWorker::query()
                 ->with('worker')
                 ->where('project_id', $project->id)
@@ -49,10 +56,18 @@ class ConstructionPhase2Service
                     continue;
                 }
 
-                $status = (string) ($entry['status'] ?? 'present');
+                $existingAttendance = ConstructionWorkerAttendance::query()
+                    ->where('project_id', $project->id)
+                    ->where('worker_id', $worker->id)
+                    ->whereDate('attendance_date', $normalizedDate)
+                    ->first();
+
+                $status = (string) ($entry['status'] ?? $existingAttendance?->status ?? 'present');
                 if (! array_key_exists($status, ConstructionWorkerAttendance::STATUSES)) {
                     $status = 'present';
                 }
+
+                $isNonWorking = in_array($status, ['absent', 'permit', 'sick'], true);
 
                 $dayFraction = match ($status) {
                     'present' => 1.0,
@@ -60,9 +75,31 @@ class ConstructionPhase2Service
                     default => 0.0,
                 };
 
-                $overtimeHours = in_array($status, ['absent', 'permit'], true)
-                    ? 0.0
-                    : max(0.0, round((float) ($entry['overtime_hours'] ?? 0), 2));
+                if ($isNonWorking) {
+                    $clockIn = null;
+                    $clockOut = null;
+                    $overtimeHours = 0.0;
+                    $deductionAmount = 0;
+                    $workMinutes = 0;
+                } elseif ($effectiveMode === 'check_in') {
+                    $clockIn = ! empty($entry['clock_in']) ? trim((string) $entry['clock_in']) : ($existingAttendance?->clock_in ?? '08:00');
+                    $clockOut = $existingAttendance?->clock_out;
+                    $overtimeHours = (float) ($existingAttendance?->overtime_hours ?? 0);
+                    $deductionAmount = (int) ($existingAttendance?->deduction_amount ?? 0);
+                    $workMinutes = $this->calculateWorkMinutes($clockIn, $clockOut);
+                } elseif ($effectiveMode === 'check_out') {
+                    $clockIn = ! empty($entry['clock_in']) ? trim((string) $entry['clock_in']) : ($existingAttendance?->clock_in ?? '08:00');
+                    $clockOut = ! empty($entry['clock_out']) ? trim((string) $entry['clock_out']) : ($existingAttendance?->clock_out ?? '17:00');
+                    $overtimeHours = max(0.0, round((float) ($entry['overtime_hours'] ?? $existingAttendance?->overtime_hours ?? 0), 2));
+                    $deductionAmount = max(0, (int) round((float) ($entry['deduction_amount'] ?? $existingAttendance?->deduction_amount ?? 0)));
+                    $workMinutes = $this->calculateWorkMinutes($clockIn, $clockOut);
+                } else {
+                    $clockIn = ! empty($entry['clock_in']) ? trim((string) $entry['clock_in']) : null;
+                    $clockOut = ! empty($entry['clock_out']) ? trim((string) $entry['clock_out']) : null;
+                    $overtimeHours = max(0.0, round((float) ($entry['overtime_hours'] ?? 0), 2));
+                    $deductionAmount = max(0, (int) round((float) ($entry['deduction_amount'] ?? 0)));
+                    $workMinutes = $this->calculateWorkMinutes($clockIn, $clockOut);
+                }
 
                 $dailyRate = $assignment && $assignment->daily_rate > 0
                     ? (int) $assignment->daily_rate
@@ -74,20 +111,11 @@ class ConstructionPhase2Service
 
                 $baseWage = (int) round($dayFraction * $dailyRate);
                 $overtimeWage = (int) round($overtimeHours * $overtimeRate);
-                $totalWage = $baseWage + $overtimeWage;
+                $totalWage = max(0, $baseWage + $overtimeWage - $deductionAmount);
 
-                $clockIn = in_array($status, ['absent', 'permit'], true)
-                    ? null
-                    : (! empty($entry['clock_in']) ? trim((string) $entry['clock_in']) : null);
-                $clockOut = in_array($status, ['absent', 'permit'], true)
-                    ? null
-                    : (! empty($entry['clock_out']) ? trim((string) $entry['clock_out']) : null);
-
-                $existingAttendance = ConstructionWorkerAttendance::query()
-                    ->where('project_id', $project->id)
-                    ->where('worker_id', $worker->id)
-                    ->whereDate('attendance_date', $normalizedDate)
-                    ->first();
+                $notes = array_key_exists('notes', $entry)
+                    ? (! empty($entry['notes']) ? trim((string) $entry['notes']) : null)
+                    : $existingAttendance?->notes;
 
                 $attendancePayload = [
                     'attendance_date' => $normalizedDate,
@@ -96,12 +124,14 @@ class ConstructionPhase2Service
                     'clock_out' => $clockOut,
                     'day_fraction' => $dayFraction,
                     'overtime_hours' => $overtimeHours,
+                    'work_minutes' => $workMinutes,
                     'daily_rate_snapshot' => $dailyRate,
                     'overtime_rate_snapshot' => $overtimeRate,
                     'base_wage' => $baseWage,
                     'overtime_wage' => $overtimeWage,
+                    'deduction_amount' => $deductionAmount,
                     'total_wage' => $totalWage,
-                    'notes' => ! empty($entry['notes']) ? trim((string) $entry['notes']) : null,
+                    'notes' => $notes,
                     'recorded_by' => $userId,
                 ];
 
@@ -120,6 +150,27 @@ class ConstructionPhase2Service
 
             return $savedCount;
         });
+    }
+
+    /**
+     * Calculate work duration in minutes between two HH:mm strings.
+     */
+    private function calculateWorkMinutes(?string $clockIn, ?string $clockOut): int
+    {
+        if (! $clockIn || ! $clockOut) {
+            return 0;
+        }
+        if (preg_match('/^(\d{1,2}):(\d{2})/', $clockIn, $m1) !== 1) {
+            return 0;
+        }
+        if (preg_match('/^(\d{1,2}):(\d{2})/', $clockOut, $m2) !== 1) {
+            return 0;
+        }
+
+        $start = ((int) $m1[1]) * 60 + ((int) $m1[2]);
+        $end = ((int) $m2[1]) * 60 + ((int) $m2[2]);
+
+        return $end > $start ? $end - $start : 0;
     }
 
     /**
@@ -201,14 +252,21 @@ class ConstructionPhase2Service
                 ->get()
                 ->keyBy('worker_id');
 
+            $cycleType = in_array($data['cycle_type'] ?? 'weekly', ['weekly', 'biweekly', 'monthly'], true)
+                ? (string) ($data['cycle_type'] ?? 'weekly')
+                : 'weekly';
+
             $payroll = ConstructionWagePayroll::query()->create([
                 'ref_no' => $refNo,
                 'project_id' => $project->id,
                 'period_start' => $periodStart->format('Y-m-d'),
                 'period_end' => $periodEnd->format('Y-m-d'),
                 'payment_date' => $paymentDate->format('Y-m-d'),
+                'cycle_type' => $cycleType,
                 'account_id' => (int) $data['account_id'],
                 'gross_total' => 0,
+                'pph21_total' => 0,
+                'other_deduction_total' => 0,
                 'kasbon_deduction_total' => 0,
                 'net_paid_total' => 0,
                 'notes' => ! empty($data['notes']) ? trim((string) $data['notes']) : null,
@@ -216,6 +274,8 @@ class ConstructionPhase2Service
             ]);
 
             $grossTotal = 0;
+            $pph21Total = 0;
+            $otherDeductionTotal = 0;
             $kasbonDeductionTotal = 0;
             $netPaidTotal = 0;
 
@@ -239,6 +299,9 @@ class ConstructionPhase2Service
                 $overtimeWage = max(0, (int) round((float) ($row['overtime_wage'] ?? 0)));
                 $bonusAmount = max(0, (int) round((float) ($row['bonus_amount'] ?? 0)));
                 $grossWage = $baseWage + $overtimeWage + $bonusAmount;
+                $pph21Amount = min($grossWage, max(0, (int) round((float) ($row['pph21_amount'] ?? 0))));
+                $otherDeduction = min(max(0, $grossWage - $pph21Amount), max(0, (int) round((float) ($row['other_deduction'] ?? 0))));
+                $afterTaxAndOther = max(0, $grossWage - $pph21Amount - $otherDeduction);
 
                 $openAdvances = ConstructionWorkerAdvance::query()
                     ->where('project_id', $project->id)
@@ -254,8 +317,8 @@ class ConstructionPhase2Service
                 );
 
                 $requestedDeduction = max(0, (int) round((float) ($row['kasbon_deduction'] ?? 0)));
-                $kasbonDeduction = min($requestedDeduction, $grossWage, $workerOpenKasbon);
-                $netWage = max(0, $grossWage - $kasbonDeduction);
+                $kasbonDeduction = min($requestedDeduction, $afterTaxAndOther, $workerOpenKasbon);
+                $netWage = max(0, $afterTaxAndOther - $kasbonDeduction);
 
                 $payrollItem = ConstructionWagePayrollItem::query()->create([
                     'payroll_id' => $payroll->id,
@@ -268,6 +331,8 @@ class ConstructionPhase2Service
                     'overtime_wage' => $overtimeWage,
                     'bonus_amount' => $bonusAmount,
                     'gross_wage' => $grossWage,
+                    'pph21_amount' => $pph21Amount,
+                    'other_deduction' => $otherDeduction,
                     'kasbon_deduction' => $kasbonDeduction,
                     'net_wage' => $netWage,
                     'notes' => ! empty($row['notes']) ? trim((string) $row['notes']) : null,
@@ -299,6 +364,8 @@ class ConstructionPhase2Service
                 }
 
                 $grossTotal += $grossWage;
+                $pph21Total += $pph21Amount;
+                $otherDeductionTotal += $otherDeduction;
                 $kasbonDeductionTotal += $kasbonDeduction;
                 $netPaidTotal += $netWage;
             }
@@ -323,6 +390,8 @@ class ConstructionPhase2Service
 
             $payroll->update([
                 'gross_total' => $grossTotal,
+                'pph21_total' => $pph21Total,
+                'other_deduction_total' => $otherDeductionTotal,
                 'kasbon_deduction_total' => $kasbonDeductionTotal,
                 'net_paid_total' => $netPaidTotal,
                 'transaction_id' => $transactionId,
@@ -369,6 +438,7 @@ class ConstructionPhase2Service
      *     attendance: array{
      *         present_count: int,
      *         half_day_count: int,
+     *         sick_count: int,
      *         absent_count: int,
      *         permit_count: int,
      *         total_workers_present: int,
@@ -400,6 +470,7 @@ class ConstructionPhase2Service
 
         $presentCount = 0;
         $halfDayCount = 0;
+        $sickCount = 0;
         $absentCount = 0;
         $permitCount = 0;
         $totalOvertime = 0.0;
@@ -411,6 +482,7 @@ class ConstructionPhase2Service
             match ($att->status) {
                 'present' => $presentCount++,
                 'half_day' => $halfDayCount++,
+                'sick' => $sickCount++,
                 'permit' => $permitCount++,
                 default => $absentCount++,
             };
@@ -457,6 +529,7 @@ class ConstructionPhase2Service
             'attendance' => [
                 'present_count' => $presentCount,
                 'half_day_count' => $halfDayCount,
+                'sick_count' => $sickCount,
                 'absent_count' => $absentCount,
                 'permit_count' => $permitCount,
                 'total_workers_present' => $presentCount + $halfDayCount,
@@ -502,7 +575,7 @@ class ConstructionPhase2Service
                     ->first();
             }
 
-            /** @var list<array{type: string, url: string, caption: string|null}> $photos */
+            /** @var list<array{type: string, url: string, caption: string|null, work_item_index: int|null}> $photos */
             $photos = [];
             $allowedPhotoTypes = ['before', 'after', 'progress'];
 
@@ -511,17 +584,22 @@ class ConstructionPhase2Service
                     continue;
                 }
                 $type = in_array($photo['type'] ?? '', $allowedPhotoTypes, true) ? $photo['type'] : 'progress';
+                $workItemIdx = isset($photo['work_item_index']) && $photo['work_item_index'] !== '' && $photo['work_item_index'] !== null
+                    ? max(0, (int) $photo['work_item_index'])
+                    : null;
                 $photos[] = [
                     'type' => $type,
                     'url' => (string) $photo['url'],
                     'caption' => isset($photo['caption']) && trim((string) $photo['caption']) !== ''
                         ? trim((string) $photo['caption'])
                         : null,
+                    'work_item_index' => $workItemIdx,
                 ];
             }
 
             $newTypes = $data['new_photo_types'] ?? [];
             $newCaptions = $data['new_photo_captions'] ?? [];
+            $newWorkItemIndices = $data['new_photo_work_item_indices'] ?? [];
 
             foreach ($uploadedPhotos as $idx => $file) {
                 if (! $file instanceof UploadedFile) {
@@ -535,15 +613,19 @@ class ConstructionPhase2Service
                 $caption = isset($newCaptions[$idx]) && trim((string) $newCaptions[$idx]) !== ''
                     ? trim((string) $newCaptions[$idx])
                     : null;
+                $workItemIdx = isset($newWorkItemIndices[$idx]) && $newWorkItemIndices[$idx] !== '' && $newWorkItemIndices[$idx] !== null
+                    ? max(0, (int) $newWorkItemIndices[$idx])
+                    : null;
 
                 $photos[] = [
                     'type' => $type,
                     'url' => $storedUrl,
                     'caption' => $caption,
+                    'work_item_index' => $workItemIdx,
                 ];
             }
 
-            /** @var list<array{title: string, area: string|null, volume: string|null, status: string}> $workItems */
+            /** @var list<array{title: string, area: string|null, volume: string|null, status: string, notes: string|null}> $workItems */
             $workItems = [];
             foreach ($data['work_items'] ?? [] as $item) {
                 if (! is_array($item) || trim((string) ($item['title'] ?? '')) === '') {
@@ -556,6 +638,7 @@ class ConstructionPhase2Service
                     'status' => in_array($item['status'] ?? '', ['proses', 'selesai', 'kendala'], true)
                         ? (string) $item['status']
                         : 'proses',
+                    'notes' => ! empty($item['notes']) ? trim((string) $item['notes']) : null,
                 ];
             }
 
@@ -566,6 +649,10 @@ class ConstructionPhase2Service
                 ? (string) $data['weather_afternoon']
                 : 'cerah';
 
+            $status = in_array($data['status'] ?? 'final', ['draft', 'final'], true)
+                ? (string) ($data['status'] ?? 'final')
+                : 'final';
+
             $progressPercent = isset($data['progress_percent']) && $data['progress_percent'] !== '' && $data['progress_percent'] !== null
                 ? max(0, min(100, (int) $data['progress_percent']))
                 : null;
@@ -575,6 +662,7 @@ class ConstructionPhase2Service
                 'weather_morning' => $weatherMorning,
                 'weather_afternoon' => $weatherAfternoon,
                 'progress_percent' => $progressPercent,
+                'status' => $status,
                 'work_summary' => trim((string) $data['work_summary']),
                 'work_items' => $workItems,
                 'issues' => ! empty($data['issues']) ? trim((string) $data['issues']) : null,

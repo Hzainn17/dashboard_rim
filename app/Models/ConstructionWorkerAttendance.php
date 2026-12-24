@@ -8,8 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'project_id', 'worker_id', 'attendance_date', 'status', 'clock_in', 'clock_out',
-    'day_fraction', 'overtime_hours', 'daily_rate_snapshot', 'overtime_rate_snapshot',
-    'base_wage', 'overtime_wage', 'total_wage', 'notes', 'recorded_by',
+    'day_fraction', 'overtime_hours', 'work_minutes', 'daily_rate_snapshot', 'overtime_rate_snapshot',
+    'base_wage', 'overtime_wage', 'deduction_amount', 'total_wage', 'notes', 'recorded_by',
 ])]
 class ConstructionWorkerAttendance extends Model
 {
@@ -21,8 +21,9 @@ class ConstructionWorkerAttendance extends Model
     public const STATUSES = [
         'present' => 'Hadir Penuh',
         'half_day' => 'Setengah Hari',
-        'absent' => 'Tidak Hadir',
-        'permit' => 'Izin / Sakit',
+        'sick' => 'Sakit',
+        'permit' => 'Izin',
+        'absent' => 'Alpa / Tidak Hadir',
     ];
 
     /**
@@ -34,10 +35,12 @@ class ConstructionWorkerAttendance extends Model
             'attendance_date' => 'date',
             'day_fraction' => 'float',
             'overtime_hours' => 'float',
+            'work_minutes' => 'integer',
             'daily_rate_snapshot' => 'integer',
             'overtime_rate_snapshot' => 'integer',
             'base_wage' => 'integer',
             'overtime_wage' => 'integer',
+            'deduction_amount' => 'integer',
             'total_wage' => 'integer',
         ];
     }

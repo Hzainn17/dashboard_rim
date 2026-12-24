@@ -72,12 +72,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('/proyek/{project}/team/{assignment}', [ConstructionProjectPhase2Controller::class, 'updateTeamMember'])->name('projects.team.update');
         Route::delete('/proyek/{project}/team/{assignment}', [ConstructionProjectPhase2Controller::class, 'destroyTeamMember'])->name('projects.team.destroy');
         Route::post('/proyek/{project}/attendance', [ConstructionProjectPhase2Controller::class, 'saveAttendance'])->name('projects.attendance.save');
+        Route::get('/proyek/{project}/attendance/export', [ConstructionProjectPhase2Controller::class, 'exportAttendanceCsv'])->name('projects.attendance.export');
         Route::post('/proyek/{project}/advances', [ConstructionProjectPhase2Controller::class, 'storeAdvance'])->name('projects.advances.store');
         Route::delete('/proyek/{project}/advances/{advance}', [ConstructionProjectPhase2Controller::class, 'destroyAdvance'])->name('projects.advances.destroy');
         Route::post('/proyek/{project}/payrolls', [ConstructionProjectPhase2Controller::class, 'storePayroll'])->name('projects.payrolls.store');
         Route::delete('/proyek/{project}/payrolls/{payroll}', [ConstructionProjectPhase2Controller::class, 'destroyPayroll'])->name('projects.payrolls.destroy');
         Route::get('/proyek/{project}/payrolls/{payroll}/pdf', [ConstructionProjectPhase2Controller::class, 'pdfPayroll'])->name('projects.payrolls.pdf');
         Route::post('/proyek/{project}/daily-reports', [ConstructionProjectPhase2Controller::class, 'storeDailyReport'])->name('projects.daily-reports.store');
+        Route::patch('/proyek/{project}/daily-reports/{report}/status', [ConstructionProjectPhase2Controller::class, 'updateDailyReportStatus'])->name('projects.daily-reports.status');
         Route::delete('/proyek/{project}/daily-reports/{report}', [ConstructionProjectPhase2Controller::class, 'destroyDailyReport'])->name('projects.daily-reports.destroy');
         Route::get('/proyek/{project}/daily-reports/{report}/pdf', [ConstructionProjectPhase2Controller::class, 'pdfDailyReport'])->name('projects.daily-reports.pdf');
 

@@ -8,8 +8,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
-    'ref_no', 'project_id', 'period_start', 'period_end', 'payment_date', 'account_id',
-    'gross_total', 'kasbon_deduction_total', 'net_paid_total', 'notes', 'transaction_id', 'created_by',
+    'ref_no', 'project_id', 'period_start', 'period_end', 'payment_date', 'cycle_type', 'account_id',
+    'gross_total', 'pph21_total', 'other_deduction_total', 'kasbon_deduction_total', 'net_paid_total',
+    'notes', 'transaction_id', 'created_by',
 ])]
 class ConstructionWagePayroll extends Model
 {
@@ -23,6 +24,8 @@ class ConstructionWagePayroll extends Model
             'period_end' => 'date',
             'payment_date' => 'date',
             'gross_total' => 'integer',
+            'pph21_total' => 'integer',
+            'other_deduction_total' => 'integer',
             'kasbon_deduction_total' => 'integer',
             'net_paid_total' => 'integer',
         ];

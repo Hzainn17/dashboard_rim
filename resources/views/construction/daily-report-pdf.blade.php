@@ -45,7 +45,12 @@
             </td>
             <td style="width: 60%; vertical-align: top;">
                 <div class="doc-title">LAPORAN HARIAN PROYEK (LHP)</div>
-                <div class="doc-sub">RIM KONSTRUKSI — {{ $report->ref_no }}</div>
+                <div class="doc-sub">
+                    RIM KONSTRUKSI — {{ $report->ref_no }} &nbsp;·&nbsp;
+                    <span class="badge {{ ($report->status ?? 'final') === 'final' ? 'badge-after' : 'badge-before' }}">
+                        {{ strtoupper($report->status ?? 'final') }}
+                    </span>
+                </div>
             </td>
         </tr>
     </table>
@@ -79,8 +84,10 @@
     <table class="kpi-table">
         <tr>
             <td>
-                <div class="kpi-label">Pekerja Hadir</div>
-                <div class="kpi-value">{{ $snapshot['attendance']['total_workers_present'] }} Org</div>
+                <div class="kpi-label">Kehadiran (H/S/I/A)</div>
+                <div class="kpi-value" style="font-size: 11px;">
+                    {{ $snapshot['attendance']['present_count'] + $snapshot['attendance']['half_day_count'] }}/{{ $snapshot['attendance']['sick_count'] ?? 0 }}/{{ $snapshot['attendance']['permit_count'] }}/{{ $snapshot['attendance']['absent_count'] }}
+                </div>
             </td>
             <td>
                 <div class="kpi-label">Total Lembur</div>
@@ -124,7 +131,12 @@
                 @foreach ($report->work_items as $idx => $wi)
                     <tr>
                         <td>{{ $idx + 1 }}</td>
-                        <td>{{ $wi['title'] ?? '-' }}</td>
+                        <td>
+                            <strong>{{ $wi['title'] ?? '-' }}</strong>
+                            @if (! empty($wi['notes']))
+                                <div style="font-size: 8px; color: #64748b;">{{ $wi['notes'] }}</div>
+                            @endif
+                        </td>
                         <td>{{ $wi['area'] ?? '-' }}</td>
                         <td>{{ $wi['volume'] ?? '-' }}</td>
                         <td>{{ ucfirst($wi['status'] ?? 'proses') }}</td>

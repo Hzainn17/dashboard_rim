@@ -90,8 +90,24 @@ export const WORKER_ROLE_LABELS: Record<string, string> = {
     tukang: 'Tukang',
     kenek: 'Kenek / Pembantu',
     operator: 'Operator Alat',
+    pengawas: 'Pengawas Lapangan',
+    arsitek: 'Arsitek / Drafter',
+    admin_proyek: 'Admin Proyek',
     lainnya: 'Lainnya',
 };
+
+export const PAY_CYCLE_LABELS: Record<string, string> = {
+    daily: 'Per Hari',
+    monthly: 'Per Bulan',
+};
+
+export const EMPLOYMENT_TYPE_LABELS: Record<string, string> = {
+    harian: 'Harian Lepas',
+    tetap: 'Pekerja Tetap',
+    kontrak: 'Kontrak Proyek',
+};
+
+export const PTKP_OPTIONS = ['TK/0', 'TK/1', 'TK/2', 'TK/3', 'K/0', 'K/1', 'K/2', 'K/3'];
 
 export const ATTENDANCE_STATUS_META: Record<
     string,
@@ -109,15 +125,21 @@ export const ATTENDANCE_STATUS_META: Record<
         badgeClass: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
         activeBtnClass: 'bg-amber-500 text-white shadow-xs',
     },
+    sick: {
+        label: 'Sakit',
+        shortLabel: 'Sakit',
+        badgeClass: 'bg-violet-50 text-violet-700 ring-1 ring-violet-200',
+        activeBtnClass: 'bg-violet-600 text-white shadow-xs',
+    },
     permit: {
-        label: 'Izin / Sakit',
+        label: 'Izin',
         shortLabel: 'Izin',
         badgeClass: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200',
         activeBtnClass: 'bg-sky-600 text-white shadow-xs',
     },
     absent: {
-        label: 'Tidak Hadir',
-        shortLabel: 'Absen',
+        label: 'Alpa / Tidak Hadir',
+        shortLabel: 'Alpa',
         badgeClass: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200',
         activeBtnClass: 'bg-rose-600 text-white shadow-xs',
     },

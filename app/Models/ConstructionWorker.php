@@ -8,7 +8,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'code', 'name', 'role_type', 'specialty', 'phone', 'id_number',
-    'address', 'daily_rate', 'overtime_hourly_rate', 'is_active', 'notes',
+    'address', 'daily_rate', 'overtime_hourly_rate', 'pay_cycle',
+    'employment_type', 'ptkp_status', 'bank_name', 'bank_account',
+    'bank_account_holder', 'is_active', 'notes',
 ])]
 class ConstructionWorker extends Model
 {
@@ -22,7 +24,41 @@ class ConstructionWorker extends Model
         'tukang' => 'Tukang',
         'kenek' => 'Kenek / Pembantu',
         'operator' => 'Operator Alat',
+        'pengawas' => 'Pengawas Lapangan',
+        'arsitek' => 'Arsitek / Drafter',
+        'admin_proyek' => 'Admin Proyek',
         'lainnya' => 'Lainnya',
+    ];
+
+    /**
+     * Pay cycle options.
+     *
+     * @var array<string, string>
+     */
+    public const PAY_CYCLES = [
+        'daily' => 'Per Hari',
+        'monthly' => 'Per Bulan',
+    ];
+
+    /**
+     * Employment contract type options.
+     *
+     * @var array<string, string>
+     */
+    public const EMPLOYMENT_TYPES = [
+        'harian' => 'Harian Lepas',
+        'tetap' => 'Pekerja Tetap',
+        'kontrak' => 'Kontrak Proyek',
+    ];
+
+    /**
+     * Indonesian PTKP statuses for PPh 21 reference.
+     *
+     * @var list<string>
+     */
+    public const PTKP_OPTIONS = [
+        'TK/0', 'TK/1', 'TK/2', 'TK/3',
+        'K/0', 'K/1', 'K/2', 'K/3',
     ];
 
     /**

@@ -15,6 +15,10 @@ export interface MasterWorkerRow {
     phone: string | null;
     daily_rate: number;
     overtime_hourly_rate: number;
+    pay_cycle?: string;
+    employment_type?: string;
+    ptkp_status?: string | null;
+    active_project_codes?: string[];
 }
 
 export interface ProjectWorkerRow {
@@ -28,6 +32,11 @@ export interface ProjectWorkerRow {
     role_in_project: string;
     daily_rate: number;
     overtime_hourly_rate: number;
+    pay_cycle?: string;
+    employment_type?: string;
+    ptkp_status?: string | null;
+    bank_name?: string | null;
+    bank_account?: string | null;
     joined_at: string | null;
     is_active: boolean;
     notes: string | null;
@@ -41,15 +50,17 @@ export interface WorkerAttendanceRow {
     worker_name: string;
     attendance_date: string;
     attendance_date_formatted: string;
-    status: 'present' | 'half_day' | 'absent' | 'permit';
+    status: 'present' | 'half_day' | 'sick' | 'permit' | 'absent';
     clock_in: string | null;
     clock_out: string | null;
     day_fraction: number;
     overtime_hours: number;
+    work_minutes: number;
     daily_rate_snapshot: number;
     overtime_rate_snapshot: number;
     base_wage: number;
     overtime_wage: number;
+    deduction_amount: number;
     total_wage: number;
     notes: string | null;
 }
@@ -81,6 +92,8 @@ export interface WagePayrollItemRow {
     overtime_wage: number;
     bonus_amount: number;
     gross_wage: number;
+    pph21_amount: number;
+    other_deduction: number;
     kasbon_deduction: number;
     net_wage: number;
     notes: string | null;
@@ -94,8 +107,11 @@ export interface WagePayrollRow {
     period_label: string;
     payment_date: string;
     payment_date_formatted: string;
+    cycle_type: string;
     account_name: string;
     gross_total: number;
+    pph21_total: number;
+    other_deduction_total: number;
     kasbon_deduction_total: number;
     net_paid_total: number;
     notes: string | null;
@@ -107,18 +123,21 @@ export interface DailyReportWorkItem {
     area: string | null;
     volume: string | null;
     status: 'proses' | 'selesai' | 'kendala';
+    notes?: string | null;
 }
 
 export interface DailyReportPhoto {
     type: 'before' | 'after' | 'progress';
     url: string;
     caption: string | null;
+    work_item_index?: number | null;
 }
 
 export interface DailyReportAutoSnapshot {
     attendance: {
         present_count: number;
         half_day_count: number;
+        sick_count: number;
         absent_count: number;
         permit_count: number;
         total_workers_present: number;
@@ -147,6 +166,7 @@ export interface DailyReportRow {
     weather_morning: string;
     weather_afternoon: string;
     progress_percent: number | null;
+    status: 'draft' | 'final';
     work_summary: string;
     work_items: DailyReportWorkItem[];
     issues: string | null;

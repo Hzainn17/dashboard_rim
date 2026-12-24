@@ -22,6 +22,7 @@ use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ConstructionProjectPhase2Controller extends Controller
 {
@@ -162,30 +163,95 @@ class ConstructionProjectPhase2Controller extends Controller
 
         $validated = $request->validate([
             'attendance_date' => ['required', 'date'],
+            'mode' => ['nullable', Rule::in(['full', 'check_in', 'check_out'])],
             'entries' => ['required', 'array', 'min:1'],
             'entries.*.worker_id' => ['required', 'exists:construction_workers,id'],
             'entries.*.status' => ['required', Rule::in(array_keys(ConstructionWorkerAttendance::STATUSES))],
             'entries.*.clock_in' => ['nullable', 'string', 'max:10'],
             'entries.*.clock_out' => ['nullable', 'string', 'max:10'],
             'entries.*.overtime_hours' => ['nullable', 'numeric', 'min:0', 'max:16'],
+            'entries.*.deduction_amount' => ['nullable', 'integer', 'min:0'],
             'entries.*.notes' => ['nullable', 'string', 'max:255'],
         ]);
+
+        $mode = (string) ($validated['mode'] ?? 'full');
 
         $count = $this->phase2->saveDailyAttendanceBatch(
             $project,
             $validated['attendance_date'],
             $validated['entries'],
             $user->id,
+            $mode,
         );
+
+        $modeLabel = match ($mode) {
+            'check_in' => 'Absensi Pagi (Jam Masuk)',
+            'check_out' => 'Absensi Sore (Jam Pulang)',
+            default => 'Absensi',
+        };
 
         ActivityLog::record(
             action: 'construction_attendance_saved',
-            description: "{$user->name} menyimpan absensi {$count} pekerja proyek {$project->resolvedProjectCode()} tanggal {$validated['attendance_date']}",
+            description: "{$user->name} menyimpan {$modeLabel} {$count} pekerja proyek {$project->resolvedProjectCode()} tanggal {$validated['attendance_date']}",
             reference: $project,
             user: $user,
         );
 
-        return redirect()->back()->with('success', "Absensi {$count} pekerja tanggal {$validated['attendance_date']} berhasil disimpan.");
+        return redirect()->back()->with('success', "{$modeLabel} {$count} pekerja tanggal {$validated['attendance_date']} berhasil disimpan.");
+    }
+
+    /**
+     * Export project worker attendance recap as CSV (UTF-8 BOM for Excel).
+     */
+    public function exportAttendanceCsv(Request $request, Project $project): StreamedResponse
+    {
+        $this->authorizeProject($request, $project);
+
+        $date = $request->query('date');
+        $query = $project->constructionWorkerAttendances()
+            ->with('worker:id,code,name,role_type')
+            ->orderByDesc('attendance_date')
+            ->orderBy('worker_id');
+
+        if (is_string($date) && $date !== '') {
+            $query->whereDate('attendance_date', $date);
+        }
+
+        $rows = $query->get();
+        $suffix = is_string($date) && $date !== '' ? $date : 'semua';
+        $filename = 'Rekap-Absensi-'.Str::slug($project->resolvedProjectCode()).'-'.$suffix.'.csv';
+
+        return response()->streamDownload(function () use ($rows): void {
+            $out = fopen('php://output', 'w');
+            if ($out === false) {
+                return;
+            }
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, [
+                'Tanggal', 'Kode', 'Nama Pekerja', 'Status', 'Jam Masuk', 'Jam Pulang',
+                'Durasi (Menit)', 'Lembur (Jam)', 'Upah Pokok', 'Upah Lembur', 'Potongan', 'Total Upah', 'Catatan',
+            ]);
+            foreach ($rows as $row) {
+                fputcsv($out, [
+                    $row->attendance_date->format('Y-m-d'),
+                    $row->worker?->code ?? '',
+                    $row->worker?->name ?? '',
+                    ConstructionWorkerAttendance::STATUSES[$row->status] ?? $row->status,
+                    $row->clock_in ?? '',
+                    $row->clock_out ?? '',
+                    (int) $row->work_minutes,
+                    (float) $row->overtime_hours,
+                    (int) $row->base_wage,
+                    (int) $row->overtime_wage,
+                    (int) $row->deduction_amount,
+                    (int) $row->total_wage,
+                    $row->notes ?? '',
+                ]);
+            }
+            fclose($out);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
     }
 
     /**
@@ -247,6 +313,7 @@ class ConstructionProjectPhase2Controller extends Controller
             'period_start' => ['required', 'date'],
             'period_end' => ['required', 'date', 'after_or_equal:period_start'],
             'payment_date' => ['required', 'date'],
+            'cycle_type' => ['nullable', Rule::in(['weekly', 'biweekly', 'monthly'])],
             'account_id' => ['required', 'exists:construction_accounts,id'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1'],
@@ -256,6 +323,8 @@ class ConstructionProjectPhase2Controller extends Controller
             'items.*.base_wage' => ['required', 'integer', 'min:0'],
             'items.*.overtime_wage' => ['nullable', 'integer', 'min:0'],
             'items.*.bonus_amount' => ['nullable', 'integer', 'min:0'],
+            'items.*.pph21_amount' => ['nullable', 'integer', 'min:0'],
+            'items.*.other_deduction' => ['nullable', 'integer', 'min:0'],
             'items.*.kasbon_deduction' => ['nullable', 'integer', 'min:0'],
             'items.*.notes' => ['nullable', 'string', 'max:255'],
         ]);
@@ -340,6 +409,7 @@ class ConstructionProjectPhase2Controller extends Controller
             'weather_morning' => ['required', Rule::in(array_keys(ConstructionDailyReport::WEATHERS))],
             'weather_afternoon' => ['required', Rule::in(array_keys(ConstructionDailyReport::WEATHERS))],
             'progress_percent' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'status' => ['nullable', Rule::in(['draft', 'final'])],
             'sync_project_progress' => ['nullable', 'boolean'],
             'work_summary' => ['required', 'string', 'max:3000'],
             'work_items' => ['nullable', 'array'],
@@ -347,18 +417,22 @@ class ConstructionProjectPhase2Controller extends Controller
             'work_items.*.area' => ['nullable', 'string', 'max:120'],
             'work_items.*.volume' => ['nullable', 'string', 'max:80'],
             'work_items.*.status' => ['nullable', Rule::in(['proses', 'selesai', 'kendala'])],
+            'work_items.*.notes' => ['nullable', 'string', 'max:500'],
             'issues' => ['nullable', 'string', 'max:2000'],
             'tomorrow_plan' => ['nullable', 'string', 'max:2000'],
             'existing_photos' => ['nullable', 'array'],
             'existing_photos.*.type' => ['nullable', Rule::in(['before', 'after', 'progress'])],
             'existing_photos.*.url' => ['nullable', 'string', 'max:500'],
             'existing_photos.*.caption' => ['nullable', 'string', 'max:255'],
-            'new_photos' => ['nullable', 'array', 'max:12'],
+            'existing_photos.*.work_item_index' => ['nullable', 'integer', 'min:0'],
+            'new_photos' => ['nullable', 'array', 'max:16'],
             'new_photos.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'new_photo_types' => ['nullable', 'array'],
             'new_photo_types.*' => ['nullable', Rule::in(['before', 'after', 'progress'])],
             'new_photo_captions' => ['nullable', 'array'],
             'new_photo_captions.*' => ['nullable', 'string', 'max:255'],
+            'new_photo_work_item_indices' => ['nullable', 'array'],
+            'new_photo_work_item_indices.*' => ['nullable', 'integer', 'min:0'],
         ]);
 
         /** @var list<UploadedFile> $uploadedPhotos */
@@ -377,6 +451,27 @@ class ConstructionProjectPhase2Controller extends Controller
         );
 
         return redirect()->back()->with('success', "Laporan Harian {$report->ref_no} berhasil disimpan.");
+    }
+
+    /**
+     * Toggle a daily field report status between 'draft' and 'final'.
+     */
+    public function updateDailyReportStatus(
+        Request $request,
+        Project $project,
+        ConstructionDailyReport $report,
+    ): RedirectResponse {
+        $this->authorizeProject($request, $project);
+        abort_unless($report->project_id === $project->id, 404);
+
+        $validated = $request->validate([
+            'status' => ['required', Rule::in(['draft', 'final'])],
+        ]);
+
+        $report->update(['status' => $validated['status']]);
+        $label = $validated['status'] === 'final' ? 'Final' : 'Draft';
+
+        return redirect()->back()->with('success', "Status Laporan Harian {$report->ref_no} diubah menjadi {$label}.");
     }
 
     /**
@@ -420,6 +515,7 @@ class ConstructionProjectPhase2Controller extends Controller
             $embeddedPhotos[] = [
                 'type' => (string) ($photo['type'] ?? 'progress'),
                 'caption' => $photo['caption'] ?? null,
+                'work_item_index' => $photo['work_item_index'] ?? null,
                 'data_uri' => $this->resolveDataUri((string) $photo['url']),
             ];
         }

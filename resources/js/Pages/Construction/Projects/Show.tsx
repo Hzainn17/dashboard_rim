@@ -1720,6 +1720,7 @@ export default function ConstructionProjectShow({
                         dailyReports={dailyReports}
                         workerAttendances={workerAttendances}
                         purchases={purchases}
+                        onOpenAttendanceTab={() => openModule('attendance')}
                     />
                 )}
             </div>

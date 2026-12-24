@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'ref_no', 'project_id', 'report_date', 'weather_morning', 'weather_afternoon',
-    'progress_percent', 'work_summary', 'work_items', 'issues', 'tomorrow_plan',
+    'progress_percent', 'status', 'work_summary', 'work_items', 'issues', 'tomorrow_plan',
     'photos', 'created_by',
 ])]
 class ConstructionDailyReport extends Model

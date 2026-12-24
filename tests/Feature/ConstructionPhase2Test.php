@@ -452,5 +452,229 @@ class ConstructionPhase2Test extends TestCase
         $this->actingAs($admin)->get(route('construction.projects.payrolls.pdf', [$projectB, $payrollA]))->assertNotFound();
         $this->actingAs($admin)->delete(route('construction.projects.daily-reports.destroy', [$projectB, $reportA]))->assertNotFound();
         $this->actingAs($admin)->get(route('construction.projects.daily-reports.pdf', [$projectB, $reportA]))->assertNotFound();
+        $this->actingAs($admin)->patch(route('construction.projects.daily-reports.status', [$projectB, $reportA]), ['status' => 'final'])->assertNotFound();
+    }
+
+    public function test_holsite_parity_upgrades_worker_fields_two_step_attendance_pph21_and_lhp_draft_final(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $finance = app(ConstructionFinanceService::class);
+        $createdPhotoPaths = [];
+
+        try {
+            $bank = ConstructionAccount::query()->create([
+                'code' => 'BNK-0001',
+                'name' => 'Bank Utama',
+                'account_type' => 'bank',
+                'opening_balance' => 20000000,
+            ]);
+
+            // 1. Worker with PTKP, Pay Cycle, Employment Type & Bank info
+            $this->actingAs($admin)
+                ->post(route('construction.workers.store'), [
+                    'name' => 'Pak Hendro Mandor',
+                    'role_type' => 'pengawas',
+                    'specialty' => 'Sipil & Struktur',
+                    'daily_rate' => 250000,
+                    'overtime_hourly_rate' => 35000,
+                    'pay_cycle' => 'daily',
+                    'employment_type' => 'tetap',
+                    'ptkp_status' => 'K/2',
+                    'bank_name' => 'BCA',
+                    'bank_account' => '1234567890',
+                    'bank_account_holder' => 'Hendro Saputra',
+                ])
+                ->assertRedirect();
+
+            $worker = ConstructionWorker::query()->where('name', 'Pak Hendro Mandor')->firstOrFail();
+            $this->assertSame('K/2', $worker->ptkp_status);
+            $this->assertSame('tetap', $worker->employment_type);
+            $this->assertSame('BCA', $worker->bank_name);
+
+            $project = Project::factory()->create([
+                'project_code' => 'PRJ-030',
+                'name' => 'Villa Setiabudi',
+                'project_type' => 'pembangunan',
+                'estimated_budget' => 100000000,
+                'owner_id' => $admin->id,
+            ]);
+
+            $this->actingAs($admin)
+                ->post(route('construction.projects.team.store', $project), [
+                    'worker_id' => $worker->id,
+                    'daily_rate' => 250000,
+                    'overtime_hourly_rate' => 35000,
+                ])
+                ->assertRedirect();
+
+            // 2. Two-step attendance: check_in -> check_out with deduction & duration calculation
+            $this->actingAs($admin)
+                ->post(route('construction.projects.attendance.save', $project), [
+                    'attendance_date' => '2026-12-21',
+                    'mode' => 'check_in',
+                    'entries' => [
+                        ['worker_id' => $worker->id, 'status' => 'present', 'clock_in' => '08:00', 'notes' => 'Hadir tepat waktu'],
+                    ],
+                ])
+                ->assertRedirect();
+
+            $this->actingAs($admin)
+                ->post(route('construction.projects.attendance.save', $project), [
+                    'attendance_date' => '2026-12-21',
+                    'mode' => 'check_out',
+                    'entries' => [
+                        [
+                            'worker_id' => $worker->id,
+                            'status' => 'present',
+                            'clock_out' => '17:00',
+                            'overtime_hours' => 2,
+                            'deduction_amount' => 20000,
+                        ],
+                    ],
+                ])
+                ->assertRedirect();
+
+            $att = ConstructionWorkerAttendance::query()
+                ->where('project_id', $project->id)
+                ->where('worker_id', $worker->id)
+                ->firstOrFail();
+
+            $this->assertSame(540, $att->work_minutes);
+            $this->assertSame(20000, $att->deduction_amount);
+            // 250k base + 70k OT - 20k deduction = 300k
+            $this->assertSame(300000, $att->total_wage);
+
+            // Sick status resets wage & minutes to 0
+            $this->actingAs($admin)
+                ->post(route('construction.projects.attendance.save', $project), [
+                    'attendance_date' => '2026-12-22',
+                    'mode' => 'check_in',
+                    'entries' => [
+                        ['worker_id' => $worker->id, 'status' => 'sick'],
+                    ],
+                ])
+                ->assertRedirect();
+
+            $sickAtt = ConstructionWorkerAttendance::query()
+                ->where('project_id', $project->id)
+                ->whereDate('attendance_date', '2026-12-22')
+                ->firstOrFail();
+            $this->assertSame('sick', $sickAtt->status);
+            $this->assertSame(0, $sickAtt->total_wage);
+
+            // CSV export
+            $csvRes = $this->actingAs($admin)->get(route('construction.projects.attendance.export', [
+                'project' => $project->id,
+                'date' => '2026-12-21',
+            ]));
+            $csvRes->assertOk();
+            $this->assertStringContainsString('text/csv', (string) $csvRes->headers->get('Content-Type'));
+            $this->assertStringContainsString('Pak Hendro Mandor', $csvRes->streamedContent());
+
+            // 3. Payroll with cycle_type, PPh 21, other_deduction & kasbon FIFO
+            $this->actingAs($admin)
+                ->post(route('construction.projects.advances.store', $project), [
+                    'worker_id' => $worker->id,
+                    'account_id' => $bank->id,
+                    'advance_date' => '2026-12-21',
+                    'amount' => 100000,
+                ])
+                ->assertRedirect();
+
+            $this->actingAs($admin)
+                ->post(route('construction.projects.payrolls.store', $project), [
+                    'period_start' => '2026-12-21',
+                    'period_end' => '2026-12-22',
+                    'payment_date' => '2026-12-23',
+                    'cycle_type' => 'weekly',
+                    'account_id' => $bank->id,
+                    'items' => [
+                        [
+                            'worker_id' => $worker->id,
+                            'days_worked' => 1,
+                            'overtime_hours' => 2,
+                            'base_wage' => 250000,
+                            'overtime_wage' => 70000,
+                            'bonus_amount' => 80000, // gross = 400k
+                            'pph21_amount' => 25000,
+                            'other_deduction' => 15000,
+                            'kasbon_deduction' => 100000, // net = 400k - 25k - 15k - 100k = 260k
+                        ],
+                    ],
+                ])
+                ->assertRedirect();
+
+            $payroll = ConstructionWagePayroll::query()->where('project_id', $project->id)->firstOrFail();
+            $this->assertSame('weekly', $payroll->cycle_type);
+            $this->assertSame(400000, $payroll->gross_total);
+            $this->assertSame(25000, $payroll->pph21_total);
+            $this->assertSame(15000, $payroll->other_deduction_total);
+            $this->assertSame(100000, $payroll->kasbon_deduction_total);
+            $this->assertSame(260000, $payroll->net_paid_total);
+
+            // Actual cash outflow: Kasbon (100k) + Net Wage (260k) = 360k (zero double-counting!)
+            $metrics = $finance->computeProjectMetrics($project);
+            $this->assertSame(360000, $metrics['total_expenses']);
+
+            $payrollPdf = $this->actingAs($admin)->get(route('construction.projects.payrolls.pdf', [$project, $payroll]));
+            $payrollPdf->assertOk();
+            $this->assertStringStartsWith('%PDF-', $payrollPdf->getContent());
+
+            // 4. LHP Draft -> Final toggle + per-item Before/After photo binding
+            $beforeImg = UploadedFile::fake()->image('item-before.png', 160, 120);
+            $afterImg = UploadedFile::fake()->image('item-after.png', 160, 120);
+
+            $this->actingAs($admin)
+                ->post(route('construction.projects.daily-reports.store', $project), [
+                    'report_date' => '2026-12-22',
+                    'status' => 'draft',
+                    'weather_morning' => 'cerah',
+                    'weather_afternoon' => 'berawan',
+                    'progress_percent' => 45,
+                    'work_summary' => 'Pemasangan lantai granit ruang tamu.',
+                    'work_items' => [
+                        [
+                            'title' => 'Pasang granit 60x60',
+                            'area' => 'Ruang Tamu',
+                            'volume' => '18 m²',
+                            'status' => 'selesai',
+                            'notes' => 'Nat rapi',
+                        ],
+                    ],
+                    'new_photos' => [$beforeImg, $afterImg],
+                    'new_photo_types' => ['before', 'after'],
+                    'new_photo_captions' => ['Lantai awal', 'Lantai selesai'],
+                    'new_photo_work_item_indices' => [0, 0],
+                ])
+                ->assertRedirect();
+
+            $report = ConstructionDailyReport::query()->where('project_id', $project->id)->firstOrFail();
+            $this->assertSame('draft', $report->status);
+            $this->assertSame(0, $report->photos[0]['work_item_index']);
+            $this->assertSame('Nat rapi', $report->work_items[0]['notes']);
+            foreach ($report->photos ?? [] as $photo) {
+                $createdPhotoPaths[] = public_path(ltrim($photo['url'], '/'));
+            }
+
+            // Toggle to final
+            $this->actingAs($admin)
+                ->patch(route('construction.projects.daily-reports.status', [$project, $report]), [
+                    'status' => 'final',
+                ])
+                ->assertRedirect();
+
+            $report->refresh();
+            $this->assertSame('final', $report->status);
+
+            $lhpPdf = $this->actingAs($admin)->get(route('construction.projects.daily-reports.pdf', [$project, $report]));
+            $lhpPdf->assertOk();
+            $this->assertStringStartsWith('%PDF-', $lhpPdf->getContent());
+        } finally {
+            foreach ($createdPhotoPaths as $path) {
+                if (is_file($path)) {
+                    File::delete($path);
+                }
+            }
+        }
     }
 }

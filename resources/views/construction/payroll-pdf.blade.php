@@ -90,6 +90,8 @@
                 <th class="num">Lembur</th>
                 <th class="num">Bonus</th>
                 <th class="num">Kotor</th>
+                <th class="num">PPh 21</th>
+                <th class="num">Pot. Lain</th>
                 <th class="num">Pot. Kasbon</th>
                 <th class="num">Bersih</th>
             </tr>
@@ -106,6 +108,8 @@
                     <td class="num">{{ number_format((int) $item->overtime_wage, 0, ',', '.') }}</td>
                     <td class="num">{{ number_format((int) $item->bonus_amount, 0, ',', '.') }}</td>
                     <td class="num">{{ number_format((int) $item->gross_wage, 0, ',', '.') }}</td>
+                    <td class="num">{{ number_format((int) $item->pph21_amount, 0, ',', '.') }}</td>
+                    <td class="num">{{ number_format((int) $item->other_deduction, 0, ',', '.') }}</td>
                     <td class="num" style="color: {{ $item->kasbon_deduction > 0 ? '#b91c1c' : '#64748b' }};">
                         {{ $item->kasbon_deduction > 0 ? '-'.number_format((int) $item->kasbon_deduction, 0, ',', '.') : '0' }}
                     </td>
@@ -115,6 +119,8 @@
             <tr class="total">
                 <td colspan="8" style="text-align: right;">TOTAL KESELURUHAN</td>
                 <td class="num">{{ number_format((int) $payroll->gross_total, 0, ',', '.') }}</td>
+                <td class="num">{{ number_format((int) $payroll->pph21_total, 0, ',', '.') }}</td>
+                <td class="num">{{ number_format((int) $payroll->other_deduction_total, 0, ',', '.') }}</td>
                 <td class="num" style="color: #b91c1c;">
                     {{ $payroll->kasbon_deduction_total > 0 ? '-'.number_format((int) $payroll->kasbon_deduction_total, 0, ',', '.') : '0' }}
                 </td>

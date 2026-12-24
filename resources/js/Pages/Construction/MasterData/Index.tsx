@@ -20,7 +20,14 @@ import {
     X,
 } from 'lucide-react';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
-import { formatRp, PROJECT_STATUS_META, WORKER_ROLE_LABELS } from '@/lib/construction';
+import {
+    EMPLOYMENT_TYPE_LABELS,
+    formatRp,
+    PAY_CYCLE_LABELS,
+    PROJECT_STATUS_META,
+    PTKP_OPTIONS,
+    WORKER_ROLE_LABELS,
+} from '@/lib/construction';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 
@@ -80,9 +87,17 @@ interface WorkerRow {
     address: string | null;
     daily_rate: number;
     overtime_hourly_rate: number;
+    pay_cycle: string;
+    employment_type: string;
+    ptkp_status: string | null;
+    bank_name: string | null;
+    bank_account: string | null;
+    bank_account_holder: string | null;
     is_active: boolean;
     notes: string | null;
     project_assignments_count: number;
+    active_project_codes: string[];
+    placement_status: 'assigned' | 'standby';
 }
 
 interface ClientRow {
@@ -146,6 +161,8 @@ export default function ConstructionMasterDataIndex({
 
     const [workerModalOpen, setWorkerModalOpen] = useState(false);
     const [editingWorker, setEditingWorker] = useState<WorkerRow | null>(null);
+    const [detailWorker, setDetailWorker] = useState<WorkerRow | null>(null);
+    const [workerPlacementFilter, setWorkerPlacementFilter] = useState<'all' | 'assigned' | 'standby'>('all');
 
     const accountForm = useForm({
         name: '',
@@ -186,6 +203,12 @@ export default function ConstructionMasterDataIndex({
         address: '',
         daily_rate: 175000,
         overtime_hourly_rate: 25000,
+        pay_cycle: 'daily',
+        employment_type: 'harian',
+        ptkp_status: '',
+        bank_name: '',
+        bank_account: '',
+        bank_account_holder: '',
         is_active: true,
         notes: '',
     });
@@ -302,6 +325,12 @@ export default function ConstructionMasterDataIndex({
             address: '',
             daily_rate: 175000,
             overtime_hourly_rate: 25000,
+            pay_cycle: 'daily',
+            employment_type: 'harian',
+            ptkp_status: '',
+            bank_name: '',
+            bank_account: '',
+            bank_account_holder: '',
             is_active: true,
             notes: '',
         });
@@ -320,6 +349,12 @@ export default function ConstructionMasterDataIndex({
             address: w.address ?? '',
             daily_rate: w.daily_rate,
             overtime_hourly_rate: w.overtime_hourly_rate,
+            pay_cycle: w.pay_cycle || 'daily',
+            employment_type: w.employment_type || 'harian',
+            ptkp_status: w.ptkp_status ?? '',
+            bank_name: w.bank_name ?? '',
+            bank_account: w.bank_account ?? '',
+            bank_account_holder: w.bank_account_holder ?? '',
             is_active: w.is_active,
             notes: w.notes ?? '',
         });
@@ -439,6 +474,7 @@ export default function ConstructionMasterDataIndex({
         const q = searchQuery.trim().toLowerCase();
         return workers.filter((w) => {
             if (categoryFilter !== 'all' && w.role_type !== categoryFilter) return false;
+            if (workerPlacementFilter !== 'all' && w.placement_status !== workerPlacementFilter) return false;
             if (!q) return true;
             return (
                 w.name.toLowerCase().includes(q) ||
@@ -447,7 +483,7 @@ export default function ConstructionMasterDataIndex({
                 (w.phone || '').toLowerCase().includes(q)
             );
         });
-    }, [workers, searchQuery, categoryFilter]);
+    }, [workers, searchQuery, categoryFilter, workerPlacementFilter]);
 
     const filteredClients = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
@@ -856,18 +892,31 @@ export default function ConstructionMasterDataIndex({
                             )}
 
                             {section === 'workers' && (
-                                <select
-                                    value={categoryFilter}
-                                    onChange={(e) => setCategoryFilter(e.target.value)}
-                                    className="h-8 rounded-full border border-slate-200 bg-white px-3 text-xs"
-                                >
-                                    <option value="all">Semua Jabatan</option>
-                                    {Object.entries(WORKER_ROLE_LABELS).map(([k, label]) => (
-                                        <option key={k} value={k}>
-                                            {label}
-                                        </option>
-                                    ))}
-                                </select>
+                                <>
+                                    <select
+                                        value={workerPlacementFilter}
+                                        onChange={(e) =>
+                                            setWorkerPlacementFilter(e.target.value as 'all' | 'assigned' | 'standby')
+                                        }
+                                        className="h-8 rounded-full border border-slate-200 bg-white px-3 text-xs"
+                                    >
+                                        <option value="all">Semua Penempatan</option>
+                                        <option value="assigned">Aktif di Proyek</option>
+                                        <option value="standby">Standby</option>
+                                    </select>
+                                    <select
+                                        value={categoryFilter}
+                                        onChange={(e) => setCategoryFilter(e.target.value)}
+                                        className="h-8 rounded-full border border-slate-200 bg-white px-3 text-xs"
+                                    >
+                                        <option value="all">Semua Jabatan</option>
+                                        {Object.entries(WORKER_ROLE_LABELS).map(([k, label]) => (
+                                            <option key={k} value={k}>
+                                                {label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </>
                             )}
                         </div>
                     </div>
@@ -1277,72 +1326,117 @@ export default function ConstructionMasterDataIndex({
                                                 </td>
                                             </tr>
                                         ) : (
-                                            filteredWorkers.map((w) => (
-                                                <tr key={w.id} className="hover:bg-slate-50/70">
-                                                    <td className="px-5 py-3.5 font-mono text-[11px] font-bold text-[#12203B]">
-                                                        {w.code}
-                                                    </td>
-                                                    <td className="px-4 py-3.5">
-                                                        <p className="font-semibold text-slate-900">{w.name}</p>
-                                                        <p className="text-[11px] text-slate-400">
-                                                            {[w.specialty, w.phone].filter(Boolean).join(' · ') || '-'}
-                                                        </p>
-                                                    </td>
-                                                    <td className="px-4 py-3.5">
-                                                        <span className="rounded-full bg-orange-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-orange-800 ring-1 ring-orange-200">
-                                                            {WORKER_ROLE_LABELS[w.role_type] ?? w.role_type}
-                                                        </span>
-                                                    </td>
-                                                    <td className="font-num px-4 py-3.5 text-right font-bold text-slate-900">
-                                                        {formatRp(w.daily_rate)}
-                                                    </td>
-                                                    <td className="font-num px-4 py-3.5 text-right text-slate-700">
-                                                        {formatRp(w.overtime_hourly_rate)}
-                                                    </td>
-                                                    <td className="font-num px-4 py-3.5 text-slate-600">
-                                                        {w.project_assignments_count} proyek
-                                                    </td>
-                                                    <td className="px-4 py-3.5">
-                                                        <span
-                                                            className={cn(
-                                                                'rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
-                                                                w.is_active
-                                                                    ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                                                                    : 'bg-slate-100 text-slate-500 ring-1 ring-slate-200',
+                                            filteredWorkers.map((w) => {
+                                                const initials = w.name
+                                                    .split(/\s+/)
+                                                    .slice(0, 2)
+                                                    .map((p) => p[0]?.toUpperCase() || '')
+                                                    .join('');
+                                                return (
+                                                    <tr
+                                                        key={w.id}
+                                                        onClick={() => setDetailWorker(w)}
+                                                        className="cursor-pointer hover:bg-slate-50/70"
+                                                    >
+                                                        <td className="px-5 py-3.5 font-mono text-[11px] font-bold text-[#12203B]">
+                                                            {w.code}
+                                                        </td>
+                                                        <td className="px-4 py-3.5">
+                                                            <div className="flex items-center gap-2.5">
+                                                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#12203B]/10 text-[10.5px] font-bold text-[#12203B]">
+                                                                    {initials || 'WK'}
+                                                                </span>
+                                                                <div>
+                                                                    <p className="font-semibold text-slate-900">{w.name}</p>
+                                                                    <p className="text-[11px] text-slate-400">
+                                                                        {[
+                                                                            w.specialty,
+                                                                            w.phone,
+                                                                            w.ptkp_status ? `PTKP ${w.ptkp_status}` : null,
+                                                                        ]
+                                                                            .filter(Boolean)
+                                                                            .join(' · ') || '-'}
+                                                                    </p>
+                                                                </div>
+                                                            </div>
+                                                        </td>
+                                                        <td className="px-4 py-3.5">
+                                                            <span className="rounded-full bg-orange-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-orange-800 ring-1 ring-orange-200">
+                                                                {WORKER_ROLE_LABELS[w.role_type] ?? w.role_type}
+                                                            </span>
+                                                        </td>
+                                                        <td className="font-num px-4 py-3.5 text-right">
+                                                            <p className="font-bold text-slate-900">{formatRp(w.daily_rate)}</p>
+                                                            <p className="text-[10px] text-slate-400">
+                                                                {PAY_CYCLE_LABELS[w.pay_cycle] ?? 'Per Hari'}
+                                                            </p>
+                                                        </td>
+                                                        <td className="font-num px-4 py-3.5 text-right text-slate-700">
+                                                            {formatRp(w.overtime_hourly_rate)}
+                                                        </td>
+                                                        <td className="px-4 py-3.5">
+                                                            {w.active_project_codes?.length > 0 ? (
+                                                                <div className="flex flex-wrap gap-1">
+                                                                    {w.active_project_codes.map((code) => (
+                                                                        <span
+                                                                            key={code}
+                                                                            className="rounded-md bg-[#12203B] px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-300"
+                                                                        >
+                                                                            {code}
+                                                                        </span>
+                                                                    ))}
+                                                                </div>
+                                                            ) : (
+                                                                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                                                                    Standby
+                                                                </span>
                                                             )}
+                                                        </td>
+                                                        <td className="px-4 py-3.5">
+                                                            <span
+                                                                className={cn(
+                                                                    'rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
+                                                                    w.is_active
+                                                                        ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                                                                        : 'bg-slate-100 text-slate-500 ring-1 ring-slate-200',
+                                                                )}
+                                                            >
+                                                                {w.is_active ? 'Aktif' : 'Nonaktif'}
+                                                            </span>
+                                                        </td>
+                                                        <td
+                                                            className="px-5 py-3.5 text-right"
+                                                            onClick={(e) => e.stopPropagation()}
                                                         >
-                                                            {w.is_active ? 'Aktif' : 'Nonaktif'}
-                                                        </span>
-                                                    </td>
-                                                    <td className="px-5 py-3.5 text-right">
-                                                        <div className="inline-flex items-center gap-1">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => openEditWorker(w)}
-                                                                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                                                                title="Edit pekerja"
-                                                            >
-                                                                <Edit3 className="h-3.5 w-3.5" />
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    if (confirm(`Hapus pekerja ${w.name} (${w.code})?`)) {
-                                                                        router.delete(
-                                                                            route('construction.workers.destroy', w.id),
-                                                                            { preserveScroll: true },
-                                                                        );
-                                                                    }
-                                                                }}
-                                                                className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
-                                                                title="Hapus pekerja"
-                                                            >
-                                                                <Trash2 className="h-3.5 w-3.5" />
-                                                            </button>
-                                                        </div>
-                                                    </td>
-                                                </tr>
-                                            ))
+                                                            <div className="inline-flex items-center gap-1">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openEditWorker(w)}
+                                                                    className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                                                                    title="Edit pekerja"
+                                                                >
+                                                                    <Edit3 className="h-3.5 w-3.5" />
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        if (confirm(`Hapus pekerja ${w.name} (${w.code})?`)) {
+                                                                            router.delete(
+                                                                                route('construction.workers.destroy', w.id),
+                                                                                { preserveScroll: true },
+                                                                            );
+                                                                        }
+                                                                    }}
+                                                                    className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                                                                    title="Hapus pekerja"
+                                                                >
+                                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                                </button>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })
                                         )}
                                     </tbody>
                                 </table>
@@ -1556,6 +1650,79 @@ export default function ConstructionMasterDataIndex({
                                         onChange={(e) => supplierForm.setData('bank_account', e.target.value)}
                                         placeholder="BCA 1234567890"
                                         className="font-mono mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                    />
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-3 gap-3">
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Siklus Gaji</label>
+                                    <select
+                                        value={workerForm.data.pay_cycle}
+                                        onChange={(e) => workerForm.setData('pay_cycle', e.target.value)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                                    >
+                                        {Object.entries(PAY_CYCLE_LABELS).map(([k, label]) => (
+                                            <option key={k} value={k}>
+                                                {label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Status Kontrak</label>
+                                    <select
+                                        value={workerForm.data.employment_type}
+                                        onChange={(e) => workerForm.setData('employment_type', e.target.value)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                                    >
+                                        {Object.entries(EMPLOYMENT_TYPE_LABELS).map(([k, label]) => (
+                                            <option key={k} value={k}>
+                                                {label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Status PTKP</label>
+                                    <select
+                                        value={workerForm.data.ptkp_status}
+                                        onChange={(e) => workerForm.setData('ptkp_status', e.target.value)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                                    >
+                                        <option value="">Belum diatur</option>
+                                        {PTKP_OPTIONS.map((p) => (
+                                            <option key={p} value={p}>
+                                                {p}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+                            <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 space-y-2.5">
+                                <p className="text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                    Informasi Rekening Payroll (Opsional)
+                                </p>
+                                <div className="grid grid-cols-3 gap-2.5">
+                                    <input
+                                        type="text"
+                                        value={workerForm.data.bank_name}
+                                        onChange={(e) => workerForm.setData('bank_name', e.target.value)}
+                                        placeholder="Bank (BCA/BRI)"
+                                        className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                                    />
+                                    <input
+                                        type="text"
+                                        value={workerForm.data.bank_account}
+                                        onChange={(e) => workerForm.setData('bank_account', e.target.value)}
+                                        placeholder="No. Rekening"
+                                        className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs"
+                                    />
+                                    <input
+                                        type="text"
+                                        value={workerForm.data.bank_account_holder}
+                                        onChange={(e) => workerForm.setData('bank_account_holder', e.target.value)}
+                                        placeholder="Atas Nama"
+                                        className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                                     />
                                 </div>
                             </div>
@@ -1804,6 +1971,79 @@ export default function ConstructionMasterDataIndex({
                                     />
                                 </div>
                             </div>
+                            <div className="grid grid-cols-3 gap-3">
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Siklus Gaji</label>
+                                    <select
+                                        value={workerForm.data.pay_cycle}
+                                        onChange={(e) => workerForm.setData('pay_cycle', e.target.value)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                                    >
+                                        {Object.entries(PAY_CYCLE_LABELS).map(([k, label]) => (
+                                            <option key={k} value={k}>
+                                                {label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Status Kontrak</label>
+                                    <select
+                                        value={workerForm.data.employment_type}
+                                        onChange={(e) => workerForm.setData('employment_type', e.target.value)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                                    >
+                                        {Object.entries(EMPLOYMENT_TYPE_LABELS).map(([k, label]) => (
+                                            <option key={k} value={k}>
+                                                {label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Status PTKP</label>
+                                    <select
+                                        value={workerForm.data.ptkp_status}
+                                        onChange={(e) => workerForm.setData('ptkp_status', e.target.value)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                                    >
+                                        <option value="">Belum diatur</option>
+                                        {PTKP_OPTIONS.map((p) => (
+                                            <option key={p} value={p}>
+                                                {p}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+                            <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 space-y-2.5">
+                                <p className="text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                    Informasi Rekening Payroll (Opsional)
+                                </p>
+                                <div className="grid grid-cols-3 gap-2.5">
+                                    <input
+                                        type="text"
+                                        value={workerForm.data.bank_name}
+                                        onChange={(e) => workerForm.setData('bank_name', e.target.value)}
+                                        placeholder="Bank (BCA/BRI)"
+                                        className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                                    />
+                                    <input
+                                        type="text"
+                                        value={workerForm.data.bank_account}
+                                        onChange={(e) => workerForm.setData('bank_account', e.target.value)}
+                                        placeholder="No. Rekening"
+                                        className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 font-mono text-xs"
+                                    />
+                                    <input
+                                        type="text"
+                                        value={workerForm.data.bank_account_holder}
+                                        onChange={(e) => workerForm.setData('bank_account_holder', e.target.value)}
+                                        placeholder="Atas Nama"
+                                        className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                                    />
+                                </div>
+                            </div>
                             <div>
                                 <label className="text-xs font-semibold text-slate-700">Alamat</label>
                                 <input
@@ -1842,6 +2082,129 @@ export default function ConstructionMasterDataIndex({
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: DETAIL PEKERJA (HOLSITE STYLE) */}
+            {detailWorker && (
+                <div
+                    onClick={() => setDetailWorker(null)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                    >
+                        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#12203B] text-xs font-bold text-amber-300">
+                                    {detailWorker.name
+                                        .split(/\s+/)
+                                        .slice(0, 2)
+                                        .map((p) => p[0]?.toUpperCase() || '')
+                                        .join('')}
+                                </span>
+                                <div>
+                                    <h2 className="text-sm font-bold text-slate-900">{detailWorker.name}</h2>
+                                    <p className="font-mono text-[11px] text-slate-500">
+                                        {detailWorker.code} · {WORKER_ROLE_LABELS[detailWorker.role_type] ?? detailWorker.role_type}
+                                    </p>
+                                </div>
+                            </div>
+                            <button type="button" onClick={() => setDetailWorker(null)} className="text-slate-400">
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+                        <div className="space-y-4 p-6 text-xs">
+                            <div className="grid grid-cols-2 gap-3">
+                                <div className="rounded-xl bg-slate-50 p-3">
+                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Upah Standar</p>
+                                    <p className="font-num mt-0.5 text-sm font-bold text-slate-900">
+                                        {formatRp(detailWorker.daily_rate)}
+                                    </p>
+                                    <p className="text-[10.5px] text-slate-500">
+                                        {PAY_CYCLE_LABELS[detailWorker.pay_cycle] ?? 'Per Hari'} · Lembur{' '}
+                                        {formatRp(detailWorker.overtime_hourly_rate)}/jam
+                                    </p>
+                                </div>
+                                <div className="rounded-xl bg-slate-50 p-3">
+                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Penempatan Aktif</p>
+                                    <div className="mt-1 flex flex-wrap gap-1">
+                                        {detailWorker.active_project_codes?.length > 0 ? (
+                                            detailWorker.active_project_codes.map((c) => (
+                                                <span
+                                                    key={c}
+                                                    className="rounded-md bg-[#12203B] px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300"
+                                                >
+                                                    {c}
+                                                </span>
+                                            ))
+                                        ) : (
+                                            <span className="text-slate-500">Standby (Belum ditugaskan)</span>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-100 p-3.5">
+                                <div>
+                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Status Kontrak</p>
+                                    <p className="mt-0.5 font-semibold text-slate-800">
+                                        {EMPLOYMENT_TYPE_LABELS[detailWorker.employment_type] ?? 'Harian Lepas'}
+                                    </p>
+                                </div>
+                                <div>
+                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Status PTKP (PPh 21)</p>
+                                    <p className="mt-0.5 font-semibold text-slate-800">
+                                        {detailWorker.ptkp_status || 'Belum diatur'}
+                                    </p>
+                                </div>
+                                <div>
+                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Keahlian Utama</p>
+                                    <p className="mt-0.5 text-slate-700">{detailWorker.specialty || '-'}</p>
+                                </div>
+                                <div>
+                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">No. Telepon / WA</p>
+                                    <p className="font-num mt-0.5 text-slate-700">{detailWorker.phone || '-'}</p>
+                                </div>
+                            </div>
+
+                            <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5">
+                                <p className="text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                    Informasi Payroll &amp; Rekening
+                                </p>
+                                <p className="mt-1 font-semibold text-slate-800">
+                                    {detailWorker.bank_name || detailWorker.bank_account
+                                        ? `${detailWorker.bank_name || 'Bank'} · ${detailWorker.bank_account || '-'}`
+                                        : 'Belum ada data rekening'}
+                                </p>
+                                {detailWorker.bank_account_holder && (
+                                    <p className="text-[11px] text-slate-500">a.n. {detailWorker.bank_account_holder}</p>
+                                )}
+                            </div>
+
+                            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setDetailWorker(null)}
+                                    className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
+                                >
+                                    Tutup
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const target = detailWorker;
+                                        setDetailWorker(null);
+                                        openEditWorker(target);
+                                    }}
+                                    className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1B3158]"
+                                >
+                                    Edit Data Pekerja
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             )}

@@ -896,9 +896,41 @@ class ConstructionController extends Controller
                 ->orderBy('name')
                 ->get(),
             'workers' => ConstructionWorker::query()
+                ->with(['projectAssignments' => fn ($q) => $q->where('is_active', true)->with('project:id,project_code,name')])
                 ->withCount('projectAssignments')
                 ->orderBy('code')
-                ->get(),
+                ->get()
+                ->map(function (ConstructionWorker $w): array {
+                    $activeCodes = $w->projectAssignments
+                        ->map(fn ($pa): ?string => $pa->project?->resolvedProjectCode())
+                        ->filter()
+                        ->values()
+                        ->all();
+
+                    return [
+                        'id' => $w->id,
+                        'code' => $w->code,
+                        'name' => $w->name,
+                        'role_type' => $w->role_type,
+                        'specialty' => $w->specialty,
+                        'phone' => $w->phone,
+                        'id_number' => $w->id_number,
+                        'address' => $w->address,
+                        'daily_rate' => (int) $w->daily_rate,
+                        'overtime_hourly_rate' => (int) $w->overtime_hourly_rate,
+                        'pay_cycle' => $w->pay_cycle ?: 'daily',
+                        'employment_type' => $w->employment_type ?: 'harian',
+                        'ptkp_status' => $w->ptkp_status,
+                        'bank_name' => $w->bank_name,
+                        'bank_account' => $w->bank_account,
+                        'bank_account_holder' => $w->bank_account_holder,
+                        'is_active' => (bool) $w->is_active,
+                        'notes' => $w->notes,
+                        'project_assignments_count' => (int) $w->project_assignments_count,
+                        'active_project_codes' => $activeCodes,
+                        'placement_status' => count($activeCodes) > 0 ? 'assigned' : 'standby',
+                    ];
+                })->values(),
             'clients' => $clients,
             'projects' => $fieldProjects->map(fn (Project $p): array => [
                 'id' => $p->id,
@@ -1211,6 +1243,12 @@ class ConstructionController extends Controller
             'address' => ['nullable', 'string', 'max:500'],
             'daily_rate' => ['required', 'integer', 'min:0'],
             'overtime_hourly_rate' => ['nullable', 'integer', 'min:0'],
+            'pay_cycle' => ['nullable', Rule::in(array_keys(ConstructionWorker::PAY_CYCLES))],
+            'employment_type' => ['nullable', Rule::in(array_keys(ConstructionWorker::EMPLOYMENT_TYPES))],
+            'ptkp_status' => ['nullable', Rule::in(ConstructionWorker::PTKP_OPTIONS)],
+            'bank_name' => ['nullable', 'string', 'max:100'],
+            'bank_account' => ['nullable', 'string', 'max:64'],
+            'bank_account_holder' => ['nullable', 'string', 'max:120'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -1226,6 +1264,12 @@ class ConstructionController extends Controller
             'address' => $validated['address'] ?? null,
             'daily_rate' => (int) $validated['daily_rate'],
             'overtime_hourly_rate' => (int) ($validated['overtime_hourly_rate'] ?? 0),
+            'pay_cycle' => $validated['pay_cycle'] ?? 'daily',
+            'employment_type' => $validated['employment_type'] ?? 'harian',
+            'ptkp_status' => ! empty($validated['ptkp_status']) ? $validated['ptkp_status'] : null,
+            'bank_name' => $validated['bank_name'] ?? null,
+            'bank_account' => $validated['bank_account'] ?? null,
+            'bank_account_holder' => $validated['bank_account_holder'] ?? null,
             'is_active' => true,
             'notes' => $validated['notes'] ?? null,
         ]);
@@ -1246,6 +1290,12 @@ class ConstructionController extends Controller
             'address' => ['nullable', 'string', 'max:500'],
             'daily_rate' => ['required', 'integer', 'min:0'],
             'overtime_hourly_rate' => ['nullable', 'integer', 'min:0'],
+            'pay_cycle' => ['nullable', Rule::in(array_keys(ConstructionWorker::PAY_CYCLES))],
+            'employment_type' => ['nullable', Rule::in(array_keys(ConstructionWorker::EMPLOYMENT_TYPES))],
+            'ptkp_status' => ['nullable', Rule::in(ConstructionWorker::PTKP_OPTIONS)],
+            'bank_name' => ['nullable', 'string', 'max:100'],
+            'bank_account' => ['nullable', 'string', 'max:64'],
+            'bank_account_holder' => ['nullable', 'string', 'max:120'],
             'is_active' => ['nullable', 'boolean'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
@@ -1259,6 +1309,12 @@ class ConstructionController extends Controller
             'address' => $validated['address'] ?? null,
             'daily_rate' => (int) $validated['daily_rate'],
             'overtime_hourly_rate' => (int) ($validated['overtime_hourly_rate'] ?? 0),
+            'pay_cycle' => $validated['pay_cycle'] ?? $worker->pay_cycle ?? 'daily',
+            'employment_type' => $validated['employment_type'] ?? $worker->employment_type ?? 'harian',
+            'ptkp_status' => array_key_exists('ptkp_status', $validated) ? ($validated['ptkp_status'] ?: null) : $worker->ptkp_status,
+            'bank_name' => $validated['bank_name'] ?? null,
+            'bank_account' => $validated['bank_account'] ?? null,
+            'bank_account_holder' => $validated['bank_account_holder'] ?? null,
             'is_active' => $validated['is_active'] ?? $worker->is_active,
             'notes' => $validated['notes'] ?? null,
         ]);

@@ -231,6 +231,11 @@ class ConstructionProjectController extends Controller
                 'role_in_project' => $pw->role_in_project ?: (ConstructionWorker::ROLE_TYPES[$pw->worker?->role_type ?? 'tukang'] ?? 'Tukang'),
                 'daily_rate' => (int) ($pw->daily_rate > 0 ? $pw->daily_rate : ($pw->worker?->daily_rate ?? 0)),
                 'overtime_hourly_rate' => (int) ($pw->overtime_hourly_rate > 0 ? $pw->overtime_hourly_rate : ($pw->worker?->overtime_hourly_rate ?? 0)),
+                'pay_cycle' => $pw->worker?->pay_cycle ?: 'daily',
+                'employment_type' => $pw->worker?->employment_type ?: 'harian',
+                'ptkp_status' => $pw->worker?->ptkp_status,
+                'bank_name' => $pw->worker?->bank_name,
+                'bank_account' => $pw->worker?->bank_account,
                 'joined_at' => $pw->joined_at?->format('Y-m-d'),
                 'is_active' => (bool) $pw->is_active,
                 'notes' => $pw->notes,
@@ -238,6 +243,7 @@ class ConstructionProjectController extends Controller
             ])->values()->all();
 
         $masterWorkers = ConstructionWorker::query()
+            ->with(['projectAssignments' => fn ($q) => $q->where('is_active', true)->with('project:id,project_code')])
             ->where('is_active', true)
             ->orderBy('code')
             ->get()
@@ -250,6 +256,14 @@ class ConstructionProjectController extends Controller
                 'phone' => $w->phone,
                 'daily_rate' => (int) $w->daily_rate,
                 'overtime_hourly_rate' => (int) $w->overtime_hourly_rate,
+                'pay_cycle' => $w->pay_cycle ?: 'daily',
+                'employment_type' => $w->employment_type ?: 'harian',
+                'ptkp_status' => $w->ptkp_status,
+                'active_project_codes' => $w->projectAssignments
+                    ->map(fn ($pa): ?string => $pa->project?->resolvedProjectCode())
+                    ->filter()
+                    ->values()
+                    ->all(),
             ])->values()->all();
 
         $workerAttendances = $project->constructionWorkerAttendances()
@@ -268,10 +282,12 @@ class ConstructionProjectController extends Controller
                 'clock_out' => $att->clock_out,
                 'day_fraction' => (float) $att->day_fraction,
                 'overtime_hours' => (float) $att->overtime_hours,
+                'work_minutes' => (int) $att->work_minutes,
                 'daily_rate_snapshot' => (int) $att->daily_rate_snapshot,
                 'overtime_rate_snapshot' => (int) $att->overtime_rate_snapshot,
                 'base_wage' => (int) $att->base_wage,
                 'overtime_wage' => (int) $att->overtime_wage,
+                'deduction_amount' => (int) $att->deduction_amount,
                 'total_wage' => (int) $att->total_wage,
                 'notes' => $att->notes,
             ])->values()->all();
@@ -309,8 +325,11 @@ class ConstructionProjectController extends Controller
                     'period_label' => $pay->period_start->format('d M').' – '.$pay->period_end->format('d M Y'),
                     'payment_date' => $pay->payment_date->format('Y-m-d'),
                     'payment_date_formatted' => $pay->payment_date->format('d M Y'),
+                    'cycle_type' => $pay->cycle_type ?: 'weekly',
                     'account_name' => $pay->account?->name ?? 'Kas/Bank',
                     'gross_total' => (int) $pay->gross_total,
+                    'pph21_total' => (int) $pay->pph21_total,
+                    'other_deduction_total' => (int) $pay->other_deduction_total,
                     'kasbon_deduction_total' => (int) $pay->kasbon_deduction_total,
                     'net_paid_total' => (int) $pay->net_paid_total,
                     'notes' => $pay->notes,
@@ -325,6 +344,8 @@ class ConstructionProjectController extends Controller
                         'overtime_wage' => (int) $it->overtime_wage,
                         'bonus_amount' => (int) $it->bonus_amount,
                         'gross_wage' => (int) $it->gross_wage,
+                        'pph21_amount' => (int) $it->pph21_amount,
+                        'other_deduction' => (int) $it->other_deduction,
                         'kasbon_deduction' => (int) $it->kasbon_deduction,
                         'net_wage' => (int) $it->net_wage,
                         'notes' => $it->notes,
@@ -343,6 +364,7 @@ class ConstructionProjectController extends Controller
                 'weather_morning' => $rep->weather_morning,
                 'weather_afternoon' => $rep->weather_afternoon,
                 'progress_percent' => $rep->progress_percent,
+                'status' => $rep->status ?: 'final',
                 'work_summary' => $rep->work_summary,
                 'work_items' => $rep->work_items ?? [],
                 'issues' => $rep->issues,

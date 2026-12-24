@@ -2,11 +2,11 @@ import * as React from 'react';
 import { useMemo, useState } from 'react';
 import { router, useForm } from '@inertiajs/react';
 import {
+    ArrowRight,
     Banknote,
-    ChevronDown,
-    ChevronUp,
     Download,
-    Plus,
+    Eye,
+    Search,
     Trash2,
     Wallet,
     X,
@@ -31,15 +31,24 @@ interface ProjectPayrollTabProps {
     accounts: SimpleAccountOption[];
 }
 
-interface PayrollDraftItem {
+type PayrollSubTab = 'weekly' | 'kasbon' | 'payout' | 'history';
+
+interface PayoutDraftItem {
+    selected: boolean;
     worker_id: number;
     worker_name: string;
     role_label: string;
+    h: number;
+    s: number;
+    i: number;
+    a: number;
     days_worked: number;
     overtime_hours: number;
     base_wage: number;
     overtime_wage: number;
     bonus_amount: number;
+    pph21_amount: number;
+    other_deduction: number;
     open_kasbon: number;
     kasbon_deduction: number;
     notes: string;
@@ -51,6 +60,12 @@ function shiftDate(iso: string, deltaDays: number): string {
     return d.toISOString().slice(0, 10);
 }
 
+const CYCLE_LABELS: Record<string, string> = {
+    weekly: 'Mingguan',
+    biweekly: '2 Mingguan',
+    monthly: 'Bulanan',
+};
+
 export function ProjectPayrollTab({
     projectId,
     todayIso,
@@ -60,18 +75,111 @@ export function ProjectPayrollTab({
     wagePayrolls,
     accounts,
 }: ProjectPayrollTabProps) {
-    const [subView, setSubView] = useState<'payroll' | 'kasbon'>('payroll');
-    const [expandedPayrollId, setExpandedPayrollId] = useState<number | null>(wagePayrolls[0]?.id ?? null);
-    const [payrollModalOpen, setPayrollModalOpen] = useState(false);
-    const [kasbonModalOpen, setKasbonModalOpen] = useState(false);
-
+    const [subTab, setSubTab] = useState<PayrollSubTab>('weekly');
     const [periodStart, setPeriodStart] = useState(shiftDate(todayIso, -6));
     const [periodEnd, setPeriodEnd] = useState(todayIso);
     const [paymentDate, setPaymentDate] = useState(todayIso);
+    const [cycleType, setCycleType] = useState('weekly');
     const [accountId, setAccountId] = useState(accounts[0]?.id ? String(accounts[0].id) : '');
     const [payrollNotes, setPayrollNotes] = useState('');
-    const [draftItems, setDraftItems] = useState<PayrollDraftItem[]>([]);
+    const [kasbonSearch, setKasbonSearch] = useState('');
+    const [kasbonModalOpen, setKasbonModalOpen] = useState(false);
+    const [detailPayroll, setDetailPayroll] = useState<WagePayrollRow | null>(null);
     const [submittingPayroll, setSubmittingPayroll] = useState(false);
+
+    const buildDrafts = (startIso: string, endIso: string): PayoutDraftItem[] => {
+        const grouped = new Map<
+            number,
+            { h: number; s: number; i: number; a: number; days: number; ot: number; baseWage: number; otWage: number; ded: number; name: string }
+        >();
+
+        workerAttendances
+            .filter((att) => att.attendance_date >= startIso && att.attendance_date <= endIso)
+            .forEach((att) => {
+                const cur = grouped.get(att.worker_id) ?? {
+                    h: 0,
+                    s: 0,
+                    i: 0,
+                    a: 0,
+                    days: 0,
+                    ot: 0,
+                    baseWage: 0,
+                    otWage: 0,
+                    ded: 0,
+                    name: att.worker_name,
+                };
+                if (att.status === 'present' || att.status === 'half_day') cur.h++;
+                else if (att.status === 'sick') cur.s++;
+                else if (att.status === 'permit') cur.i++;
+                else cur.a++;
+                cur.days += att.day_fraction;
+                cur.ot += att.overtime_hours;
+                cur.baseWage += att.base_wage;
+                cur.otWage += att.overtime_wage;
+                cur.ded += att.deduction_amount ?? 0;
+                grouped.set(att.worker_id, cur);
+            });
+
+        const pwMap = new Map(projectWorkers.map((pw) => [pw.worker_id, pw]));
+        const workerIds = new Set<number>([...Array.from(grouped.keys()), ...projectWorkers.map((pw) => pw.worker_id)]);
+
+        return Array.from(workerIds)
+            .map((wid) => {
+                const pw = pwMap.get(wid);
+                const g = grouped.get(wid);
+                const baseWage = g?.baseWage ?? 0;
+                const otWage = g?.otWage ?? 0;
+                const otherDed = g?.ded ?? 0;
+                const openKasbon = pw?.unpaid_kasbon ?? 0;
+                const availForKasbon = Math.max(0, baseWage + otWage - otherDed);
+                const suggestedKasbon = Math.min(openKasbon, availForKasbon);
+
+                return {
+                    selected: baseWage + otWage > 0,
+                    worker_id: wid,
+                    worker_name: pw?.name ?? g?.name ?? 'Pekerja',
+                    role_label: pw?.role_in_project ?? 'Pekerja',
+                    h: g?.h ?? 0,
+                    s: g?.s ?? 0,
+                    i: g?.i ?? 0,
+                    a: g?.a ?? 0,
+                    days_worked: Math.round((g?.days ?? 0) * 100) / 100,
+                    overtime_hours: Math.round((g?.ot ?? 0) * 100) / 100,
+                    base_wage: baseWage,
+                    overtime_wage: otWage,
+                    bonus_amount: 0,
+                    pph21_amount: 0,
+                    other_deduction: otherDed,
+                    open_kasbon: openKasbon,
+                    kasbon_deduction: suggestedKasbon,
+                    notes: '',
+                };
+            })
+            .filter((item) => item.h + item.s + item.i + item.a > 0 || item.open_kasbon > 0 || item.base_wage > 0);
+    };
+
+    const [draftItems, setDraftItems] = useState<PayoutDraftItem[]>(() => buildDrafts(periodStart, periodEnd));
+
+    const refreshRange = (startIso: string, endIso: string) => {
+        setPeriodStart(startIso);
+        setPeriodEnd(endIso);
+        setDraftItems(buildDrafts(startIso, endIso));
+    };
+
+    const updateDraftItem = (idx: number, patch: Partial<PayoutDraftItem>) => {
+        setDraftItems((prev) =>
+            prev.map((row, i) => {
+                if (i !== idx) return row;
+                const next = { ...row, ...patch };
+                const gross = next.base_wage + next.overtime_wage + next.bonus_amount;
+                next.pph21_amount = Math.max(0, Math.min(next.pph21_amount, gross));
+                next.other_deduction = Math.max(0, Math.min(next.other_deduction, Math.max(0, gross - next.pph21_amount)));
+                const afterTax = Math.max(0, gross - next.pph21_amount - next.other_deduction);
+                next.kasbon_deduction = Math.max(0, Math.min(next.kasbon_deduction, afterTax, next.open_kasbon));
+                return next;
+            }),
+        );
+    };
 
     const kasbonForm = useForm({
         worker_id: projectWorkers[0]?.worker_id ? String(projectWorkers[0].worker_id) : '',
@@ -85,113 +193,59 @@ export function ProjectPayrollTab({
         () => workerAdvances.reduce((s, a) => s + a.remaining_amount, 0),
         [workerAdvances],
     );
-    const totalGrossPaid = useMemo(
-        () => wagePayrolls.reduce((s, p) => s + p.gross_total, 0),
-        [wagePayrolls],
+    const totalOvertimePaid = useMemo(
+        () => draftItems.reduce((s, d) => s + d.overtime_wage, 0),
+        [draftItems],
     );
-    const totalNetCashOut = useMemo(
+    const totalNetHistory = useMemo(
         () => wagePayrolls.reduce((s, p) => s + p.net_paid_total, 0),
         [wagePayrolls],
     );
-    const totalKasbonDeducted = useMemo(
-        () => wagePayrolls.reduce((s, p) => s + p.kasbon_deduction_total, 0),
-        [wagePayrolls],
-    );
 
-    const buildDraftsFromRange = (startIso: string, endIso: string): PayrollDraftItem[] => {
-        const grouped = new Map<
-            number,
-            { days: number; ot: number; baseWage: number; otWage: number; name: string }
-        >();
-
-        workerAttendances
-            .filter((att) => att.attendance_date >= startIso && att.attendance_date <= endIso)
-            .forEach((att) => {
-                const cur = grouped.get(att.worker_id) ?? {
-                    days: 0,
-                    ot: 0,
-                    baseWage: 0,
-                    otWage: 0,
-                    name: att.worker_name,
-                };
-                cur.days += att.day_fraction;
-                cur.ot += att.overtime_hours;
-                cur.baseWage += att.base_wage;
-                cur.otWage += att.overtime_wage;
-                grouped.set(att.worker_id, cur);
-            });
-
-        const pwMap = new Map(projectWorkers.map((pw) => [pw.worker_id, pw]));
-        const workerIds = new Set<number>([...Array.from(grouped.keys()), ...projectWorkers.map((pw) => pw.worker_id)]);
-
-        return Array.from(workerIds)
-            .map((wid) => {
-                const pw = pwMap.get(wid);
-                const g = grouped.get(wid);
-                const days = Math.round((g?.days ?? 0) * 100) / 100;
-                const ot = Math.round((g?.ot ?? 0) * 100) / 100;
-                const baseWage = g?.baseWage ?? 0;
-                const otWage = g?.otWage ?? 0;
-                const openKasbon = pw?.unpaid_kasbon ?? 0;
-                const gross = baseWage + otWage;
-                const suggestedDeduction = Math.min(openKasbon, gross);
-
-                return {
-                    worker_id: wid,
-                    worker_name: pw?.name ?? g?.name ?? 'Pekerja',
-                    role_label: pw?.role_in_project ?? 'Pekerja',
-                    days_worked: days,
-                    overtime_hours: ot,
-                    base_wage: baseWage,
-                    overtime_wage: otWage,
-                    bonus_amount: 0,
-                    open_kasbon: openKasbon,
-                    kasbon_deduction: suggestedDeduction,
-                    notes: '',
-                };
-            })
-            .filter((item) => item.days_worked > 0 || item.base_wage > 0 || item.open_kasbon > 0);
-    };
-
-    const openPayrollModal = () => {
-        const start = shiftDate(todayIso, -6);
-        setPeriodStart(start);
-        setPeriodEnd(todayIso);
-        setPaymentDate(todayIso);
-        setAccountId(accounts[0]?.id ? String(accounts[0].id) : '');
-        setPayrollNotes('');
-        setDraftItems(buildDraftsFromRange(start, todayIso));
-        setPayrollModalOpen(true);
-    };
-
-    const updatePayrollRow = (idx: number, patch: Partial<PayrollDraftItem>) => {
-        setDraftItems((prev) =>
-            prev.map((row, i) => {
-                if (i !== idx) return row;
-                const updated = { ...row, ...patch };
-                const gross = updated.base_wage + updated.overtime_wage + updated.bonus_amount;
-                updated.kasbon_deduction = Math.max(0, Math.min(updated.kasbon_deduction, gross, updated.open_kasbon));
-                return updated;
-            }),
-        );
-    };
-
-    const modalTotals = useMemo(() => {
+    const payoutSummary = useMemo(() => {
         let gross = 0;
-        let deduction = 0;
+        let deductions = 0;
+        let net = 0;
+        let selectedCount = 0;
         draftItems.forEach((it) => {
-            const g = Math.max(0, it.base_wage + it.overtime_wage + it.bonus_amount);
-            const d = Math.min(Math.max(0, it.kasbon_deduction), g, it.open_kasbon);
+            if (!it.selected) return;
+            const g = it.base_wage + it.overtime_wage + it.bonus_amount;
+            if (g <= 0) return;
+            selectedCount++;
+            const d = it.pph21_amount + it.other_deduction + it.kasbon_deduction;
             gross += g;
-            deduction += d;
+            deductions += d;
+            net += Math.max(0, g - d);
         });
-        return { gross, deduction, net: Math.max(0, gross - deduction) };
+        return { gross, deductions, net, selectedCount };
     }, [draftItems]);
 
-    const submitPayroll = (e: React.FormEvent) => {
-        e.preventDefault();
-        const itemsToSubmit = draftItems
-            .filter((it) => it.base_wage + it.overtime_wage + it.bonus_amount > 0)
+    const weeklySummary = useMemo(() => {
+        return draftItems.reduce(
+            (acc, d) => ({
+                base: acc.base + d.base_wage,
+                ot: acc.ot + d.overtime_wage,
+                ded: acc.ded + d.other_deduction,
+                total: acc.total + Math.max(0, d.base_wage + d.overtime_wage - d.other_deduction),
+            }),
+            { base: 0, ot: 0, ded: 0, total: 0 },
+        );
+    }, [draftItems]);
+
+    const filteredKasbon = useMemo(() => {
+        const q = kasbonSearch.trim().toLowerCase();
+        if (!q) return workerAdvances;
+        return workerAdvances.filter(
+            (a) =>
+                a.worker_name.toLowerCase().includes(q) ||
+                a.ref_no.toLowerCase().includes(q) ||
+                (a.notes || '').toLowerCase().includes(q),
+        );
+    }, [workerAdvances, kasbonSearch]);
+
+    const submitPayout = () => {
+        const items = draftItems
+            .filter((it) => it.selected && it.base_wage + it.overtime_wage + it.bonus_amount > 0)
             .map((it) => ({
                 worker_id: it.worker_id,
                 days_worked: it.days_worked,
@@ -199,11 +253,13 @@ export function ProjectPayrollTab({
                 base_wage: it.base_wage,
                 overtime_wage: it.overtime_wage,
                 bonus_amount: it.bonus_amount,
+                pph21_amount: it.pph21_amount,
+                other_deduction: it.other_deduction,
                 kasbon_deduction: it.kasbon_deduction,
                 notes: it.notes || null,
             }));
 
-        if (itemsToSubmit.length === 0) return;
+        if (items.length === 0 || !accountId) return;
 
         setSubmittingPayroll(true);
         router.post(
@@ -212,13 +268,17 @@ export function ProjectPayrollTab({
                 period_start: periodStart,
                 period_end: periodEnd,
                 payment_date: paymentDate,
+                cycle_type: cycleType,
                 account_id: accountId,
                 notes: payrollNotes || null,
-                items: itemsToSubmit,
+                items,
             },
             {
                 preserveScroll: true,
-                onSuccess: () => setPayrollModalOpen(false),
+                onSuccess: () => {
+                    setPayrollNotes('');
+                    setSubTab('history');
+                },
                 onFinish: () => setSubmittingPayroll(false),
             },
         );
@@ -243,231 +303,223 @@ export function ProjectPayrollTab({
 
     return (
         <div className="space-y-4">
-            {/* KPI Strip */}
+            {/* 4 Holsite KPI Cards */}
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                    <p className="text-[11px] font-semibold text-slate-500">Total Upah Kotor</p>
-                    <p className="font-num mt-1 text-xl font-bold text-slate-900">{formatCompactRp(totalGrossPaid)}</p>
-                </div>
-                <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                    <p className="text-[11px] font-semibold text-slate-500">Potongan Kasbon</p>
-                    <p className="font-num mt-1 text-xl font-bold text-rose-700">{formatCompactRp(totalKasbonDeducted)}</p>
-                </div>
-                <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                    <p className="text-[11px] font-semibold text-slate-500">Kas Keluar Upah (Neto)</p>
-                    <p className="font-num mt-1 text-xl font-bold text-emerald-700">{formatCompactRp(totalNetCashOut)}</p>
+                    <div className="flex items-center justify-between">
+                        <p className="text-[11px] font-semibold text-slate-500">Tunggakan / Estimasi</p>
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9.5px] font-semibold text-slate-500">
+                            Accrual
+                        </span>
+                    </div>
+                    <p className="font-num mt-1 text-xl font-bold text-slate-900">{formatCompactRp(weeklySummary.total)}</p>
                 </div>
                 <div className="rounded-2xl border border-amber-200/80 bg-amber-50/70 p-4 shadow-xs">
-                    <p className="text-[11px] font-semibold text-amber-800">Saldo Kasbon Aktif</p>
+                    <div className="flex items-center justify-between">
+                        <p className="text-[11px] font-semibold text-amber-800">Saldo Kasbon</p>
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[9.5px] font-semibold text-amber-800">
+                            Ledger
+                        </span>
+                    </div>
                     <p className="font-num mt-1 text-xl font-bold text-amber-900">{formatCompactRp(totalOpenKasbon)}</p>
                 </div>
+                <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+                    <div className="flex items-center justify-between">
+                        <p className="text-[11px] font-semibold text-slate-500">Biaya Lembur</p>
+                        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[9.5px] font-semibold text-blue-700">
+                            Operasional
+                        </span>
+                    </div>
+                    <p className="font-num mt-1 text-xl font-bold text-slate-900">{formatCompactRp(totalOvertimePaid)}</p>
+                </div>
+                <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/70 p-4 shadow-xs">
+                    <div className="flex items-center justify-between">
+                        <p className="text-[11px] font-semibold text-emerald-800">Siap Cair / Paid</p>
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[9.5px] font-semibold text-emerald-800">
+                            Ready
+                        </span>
+                    </div>
+                    <p className="font-num mt-1 text-xl font-bold text-emerald-900">
+                        {formatCompactRp(subTab === 'history' ? totalNetHistory : payoutSummary.net)}
+                    </p>
+                </div>
             </div>
 
-            {/* Sub-Tab & Action Header */}
+            {/* 4-Tab Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm">
-                <div className="flex items-center gap-1 rounded-full bg-slate-100 p-1">
-                    <button
-                        type="button"
-                        onClick={() => setSubView('payroll')}
-                        className={cn(
-                            'rounded-full px-4 py-1.5 text-xs font-semibold transition',
-                            subView === 'payroll'
-                                ? 'bg-[#12203B] text-white'
-                                : 'text-slate-600 hover:text-slate-900',
-                        )}
-                    >
-                        Upah Mingguan ({wagePayrolls.length})
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setSubView('kasbon')}
-                        className={cn(
-                            'rounded-full px-4 py-1.5 text-xs font-semibold transition',
-                            subView === 'kasbon'
-                                ? 'bg-[#12203B] text-white'
-                                : 'text-slate-600 hover:text-slate-900',
-                        )}
-                    >
-                        Kasbon Pekerja ({workerAdvances.length})
-                    </button>
+                <div className="flex flex-wrap items-center gap-1 rounded-full bg-slate-100 p-1">
+                    {(
+                        [
+                            { id: 'weekly', label: 'Rekap Mingguan' },
+                            { id: 'kasbon', label: `Kasbon (${workerAdvances.length})` },
+                            { id: 'payout', label: 'Penggajian' },
+                            { id: 'history', label: `Riwayat (${wagePayrolls.length})` },
+                        ] as Array<{ id: PayrollSubTab; label: string }>
+                    ).map((t) => (
+                        <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => {
+                                setSubTab(t.id);
+                                if (t.id === 'payout' || t.id === 'weekly') {
+                                    setDraftItems(buildDrafts(periodStart, periodEnd));
+                                }
+                            }}
+                            className={cn(
+                                'rounded-full px-4 py-1.5 text-xs font-semibold transition',
+                                subTab === t.id
+                                    ? 'bg-[#12203B] text-white'
+                                    : 'text-slate-600 hover:text-slate-900',
+                            )}
+                        >
+                            {t.label}
+                        </button>
+                    ))}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={() => setKasbonModalOpen(true)}
-                        disabled={projectWorkers.length === 0 || accounts.length === 0}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-4 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-40"
-                    >
-                        <Wallet className="h-3.5 w-3.5" />
-                        Catat Kasbon
-                    </button>
-                    <button
-                        type="button"
-                        onClick={openPayrollModal}
-                        disabled={accounts.length === 0}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#12203B] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1B3158] disabled:opacity-40"
-                    >
-                        <Plus className="h-3.5 w-3.5" />
-                        Bayar Upah Mingguan
-                    </button>
-                </div>
+                <button
+                    type="button"
+                    onClick={() => setKasbonModalOpen(true)}
+                    disabled={projectWorkers.length === 0 || accounts.length === 0}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-4 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-40"
+                >
+                    <Wallet className="h-3.5 w-3.5" />
+                    Catat Kasbon
+                </button>
             </div>
 
-            {/* SUB-VIEW 1: PAYROLL HISTORY */}
-            {subView === 'payroll' ? (
-                <div className="space-y-3">
-                    {wagePayrolls.length === 0 ? (
-                        <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-12 text-center">
-                            <Banknote className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-                            <p className="text-xs font-semibold text-slate-700">
-                                Belum ada pembayaran upah mingguan
-                            </p>
-                            <p className="mt-0.5 text-[11px] text-slate-400">
-                                Klik <strong>Bayar Upah Mingguan</strong> untuk menarik rekap otomatis dari Absensi &amp; memotong kasbon.
-                            </p>
-                        </div>
-                    ) : (
-                        wagePayrolls.map((pay) => {
-                            const isOpen = expandedPayrollId === pay.id;
-                            return (
-                                <div
-                                    key={pay.id}
-                                    className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm"
-                                >
-                                    <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-                                        <button
-                                            type="button"
-                                            onClick={() => setExpandedPayrollId(isOpen ? null : pay.id)}
-                                            className="flex flex-1 items-center gap-3 text-left"
-                                        >
-                                            <span className="rounded-md bg-[#12203B] px-2 py-0.5 font-mono text-[10.5px] font-bold text-amber-300">
-                                                {pay.ref_no}
-                                            </span>
-                                            <div>
-                                                <p className="text-xs font-bold text-slate-900">
-                                                    Periode {pay.period_label}
-                                                </p>
-                                                <p className="text-[11px] text-slate-500">
-                                                    Dibayar {pay.payment_date_formatted} · {pay.account_name} · {pay.items.length} pekerja
-                                                </p>
-                                            </div>
-                                            {isOpen ? (
-                                                <ChevronUp className="ml-auto h-4 w-4 text-slate-400 sm:ml-2" />
-                                            ) : (
-                                                <ChevronDown className="ml-auto h-4 w-4 text-slate-400 sm:ml-2" />
-                                            )}
-                                        </button>
-
-                                        <div className="flex flex-wrap items-center gap-3">
-                                            <div className="text-right">
-                                                <p className="text-[10px] font-semibold text-slate-400 uppercase">Neto Dibayar</p>
-                                                <p className="font-num text-sm font-bold text-emerald-700">
-                                                    {formatRp(pay.net_paid_total)}
-                                                </p>
-                                            </div>
-                                            <a
-                                                href={route('construction.projects.payrolls.pdf', [projectId, pay.id])}
-                                                className="inline-flex h-8 items-center gap-1 rounded-full border border-slate-200 bg-white px-3 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                                            >
-                                                <Download className="h-3.5 w-3.5" />
-                                                PDF Slip
-                                            </a>
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    if (
-                                                        confirm(
-                                                            `Batalkan ${pay.ref_no}? Mutasi kas gaji & potongan kasbon pekerja akan dikembalikan.`,
-                                                        )
-                                                    ) {
-                                                        router.delete(
-                                                            route('construction.projects.payrolls.destroy', [projectId, pay.id]),
-                                                            { preserveScroll: true },
-                                                        );
-                                                    }
-                                                }}
-                                                className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
-                                                title="Batalkan payroll"
-                                            >
-                                                <Trash2 className="h-3.5 w-3.5" />
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    {isOpen && (
-                                        <div className="border-t border-slate-100 bg-slate-50/40">
-                                            <div className="overflow-x-auto">
-                                                <table className="w-full text-left text-xs">
-                                                    <thead className="border-b border-slate-100 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
-                                                        <tr>
-                                                            <th className="px-5 py-2.5">Pekerja</th>
-                                                            <th className="px-3 py-2.5 text-right">Hari</th>
-                                                            <th className="px-3 py-2.5 text-right">Lembur</th>
-                                                            <th className="px-3 py-2.5 text-right">Pokok</th>
-                                                            <th className="px-3 py-2.5 text-right">Upah Lmb</th>
-                                                            <th className="px-3 py-2.5 text-right">Bonus</th>
-                                                            <th className="px-3 py-2.5 text-right">Pot. Kasbon</th>
-                                                            <th className="px-5 py-2.5 text-right">Bersih</th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody className="divide-y divide-slate-100 bg-white">
-                                                        {pay.items.map((it) => (
-                                                            <tr key={it.id}>
-                                                                <td className="px-5 py-2.5">
-                                                                    <p className="font-semibold text-slate-900">{it.worker_name}</p>
-                                                                    <p className="text-[10.5px] text-slate-400">{it.role_label}</p>
-                                                                </td>
-                                                                <td className="font-num px-3 py-2.5 text-right">{it.days_worked}</td>
-                                                                <td className="font-num px-3 py-2.5 text-right">{it.overtime_hours}j</td>
-                                                                <td className="font-num px-3 py-2.5 text-right">{formatRp(it.base_wage)}</td>
-                                                                <td className="font-num px-3 py-2.5 text-right">{formatRp(it.overtime_wage)}</td>
-                                                                <td className="font-num px-3 py-2.5 text-right">{formatRp(it.bonus_amount)}</td>
-                                                                <td className="font-num px-3 py-2.5 text-right font-semibold text-rose-600">
-                                                                    {it.kasbon_deduction > 0 ? `-${formatRp(it.kasbon_deduction)}` : 'Rp 0'}
-                                                                </td>
-                                                                <td className="font-num px-5 py-2.5 text-right font-bold text-slate-900">
-                                                                    {formatRp(it.net_wage)}
-                                                                </td>
-                                                            </tr>
-                                                        ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            );
-                        })
-                    )}
-                </div>
-            ) : (
-                /* SUB-VIEW 2: KASBON PEKERJA */
+            {/* TAB 1: REKAP MINGGUAN */}
+            {subTab === 'weekly' && (
                 <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-semibold text-slate-500">Periode:</span>
+                            <input
+                                type="date"
+                                value={periodStart}
+                                onChange={(e) => refreshRange(e.target.value, periodEnd)}
+                                className="h-8 rounded-lg border border-slate-200 px-2 text-xs"
+                            />
+                            <span className="text-slate-400">s/d</span>
+                            <input
+                                type="date"
+                                value={periodEnd}
+                                onChange={(e) => refreshRange(periodStart, e.target.value)}
+                                className="h-8 rounded-lg border border-slate-200 px-2 text-xs"
+                            />
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => setSubTab('payout')}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#12203B] px-4 text-xs font-semibold text-white hover:bg-[#1B3158]"
+                        >
+                            Lanjut ke Penggajian <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
+                    </div>
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
                             <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
                                 <tr>
-                                    <th className="px-5 py-3">Ref</th>
+                                    <th className="px-5 py-3">Nama Pekerja</th>
+                                    <th className="px-3 py-3">Role</th>
+                                    <th className="px-3 py-3">Rekap Kehadiran</th>
+                                    <th className="px-3 py-3 text-right">Gaji Pokok</th>
+                                    <th className="px-3 py-3 text-right">Lembur</th>
+                                    <th className="px-3 py-3 text-right">Potongan</th>
+                                    <th className="px-5 py-3 text-right">Total Upah</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {draftItems.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={7} className="px-5 py-10 text-center text-slate-400">
+                                            Belum ada absensi pada periode ini.
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    draftItems.map((d) => (
+                                        <tr key={d.worker_id} className="hover:bg-slate-50/60">
+                                            <td className="px-5 py-3 font-semibold text-slate-900">{d.worker_name}</td>
+                                            <td className="px-3 py-3 text-slate-500">{d.role_label}</td>
+                                            <td className="px-3 py-3">
+                                                <div className="flex flex-wrap gap-1 text-[10px] font-bold">
+                                                    <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-700">H:{d.h}</span>
+                                                    <span className="rounded bg-violet-50 px-1.5 py-0.5 text-violet-700">S:{d.s}</span>
+                                                    <span className="rounded bg-sky-50 px-1.5 py-0.5 text-sky-700">I:{d.i}</span>
+                                                    <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-700">A:{d.a}</span>
+                                                </div>
+                                            </td>
+                                            <td className="font-num px-3 py-3 text-right">{formatRp(d.base_wage)}</td>
+                                            <td className="font-num px-3 py-3 text-right">{formatRp(d.overtime_wage)}</td>
+                                            <td className="font-num px-3 py-3 text-right text-rose-600">
+                                                {d.other_deduction > 0 ? `-${formatRp(d.other_deduction)}` : 'Rp 0'}
+                                            </td>
+                                            <td className="font-num px-5 py-3 text-right font-bold text-slate-900">
+                                                {formatRp(Math.max(0, d.base_wage + d.overtime_wage - d.other_deduction))}
+                                            </td>
+                                        </tr>
+                                    ))
+                                )}
+                            </tbody>
+                            {draftItems.length > 0 && (
+                                <tfoot>
+                                    <tr className="border-t-2 border-slate-200 bg-slate-50 font-bold text-slate-900">
+                                        <td colSpan={3} className="px-5 py-3">TOTAL PERIODE</td>
+                                        <td className="font-num px-3 py-3 text-right">{formatRp(weeklySummary.base)}</td>
+                                        <td className="font-num px-3 py-3 text-right">{formatRp(weeklySummary.ot)}</td>
+                                        <td className="font-num px-3 py-3 text-right text-rose-700">
+                                            {weeklySummary.ded > 0 ? `-${formatRp(weeklySummary.ded)}` : 'Rp 0'}
+                                        </td>
+                                        <td className="font-num px-5 py-3 text-right text-sm text-[#12203B]">
+                                            {formatRp(weeklySummary.total)}
+                                        </td>
+                                    </tr>
+                                </tfoot>
+                            )}
+                        </table>
+                    </div>
+                </div>
+            )}
+
+            {/* TAB 2: KASBON */}
+            {subTab === 'kasbon' && (
+                <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
+                        <h3 className="text-xs font-bold text-slate-900">Buku Kasbon Pekerja</h3>
+                        <div className="relative">
+                            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            <input
+                                type="text"
+                                value={kasbonSearch}
+                                onChange={(e) => setKasbonSearch(e.target.value)}
+                                placeholder="Cari nama atau kode..."
+                                className="h-8 w-52 rounded-full border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs"
+                            />
+                        </div>
+                    </div>
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                            <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                <tr>
+                                    <th className="px-5 py-3">Kode</th>
                                     <th className="px-4 py-3">Tanggal</th>
-                                    <th className="px-4 py-3">Pekerja</th>
+                                    <th className="px-4 py-3">Nama Pekerja</th>
                                     <th className="px-4 py-3">Sumber Dana</th>
                                     <th className="px-4 py-3 text-right">Nominal</th>
-                                    <th className="px-4 py-3 text-right">Sudah Dipotong</th>
-                                    <th className="px-4 py-3 text-right">Sisa</th>
+                                    <th className="px-4 py-3 text-right">Sisa Kasbon</th>
                                     <th className="px-4 py-3">Status</th>
                                     <th className="px-5 py-3 text-right">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
-                                {workerAdvances.length === 0 ? (
+                                {filteredKasbon.length === 0 ? (
                                     <tr>
-                                        <td colSpan={9} className="px-5 py-10 text-center text-slate-400">
-                                            Belum ada catatan kasbon pekerja pada proyek ini.
+                                        <td colSpan={8} className="px-5 py-10 text-center text-slate-400">
+                                            Belum ada catatan kasbon pekerja.
                                         </td>
                                     </tr>
                                 ) : (
-                                    workerAdvances.map((adv) => (
+                                    filteredKasbon.map((adv) => (
                                         <tr key={adv.id} className="hover:bg-slate-50/60">
                                             <td className="px-5 py-3 font-mono text-[11px] font-bold text-[#12203B]">
                                                 {adv.ref_no}
@@ -480,9 +532,6 @@ export function ProjectPayrollTab({
                                             <td className="px-4 py-3 text-slate-600">{adv.account_name}</td>
                                             <td className="font-num px-4 py-3 text-right font-bold text-slate-900">
                                                 {formatRp(adv.amount)}
-                                            </td>
-                                            <td className="font-num px-4 py-3 text-right text-emerald-700">
-                                                {formatRp(adv.repaid_amount)}
                                             </td>
                                             <td className="font-num px-4 py-3 text-right font-bold text-amber-800">
                                                 {formatRp(adv.remaining_amount)}
@@ -510,18 +559,13 @@ export function ProjectPayrollTab({
                                                     type="button"
                                                     disabled={adv.repaid_amount > 0}
                                                     onClick={() => {
-                                                        if (confirm(`Hapus kasbon ${adv.ref_no}? Mutasi kas terkait akan dibatalkan.`)) {
+                                                        if (confirm(`Hapus kasbon ${adv.ref_no}?`)) {
                                                             router.delete(
                                                                 route('construction.projects.advances.destroy', [projectId, adv.id]),
                                                                 { preserveScroll: true },
                                                             );
                                                         }
                                                     }}
-                                                    title={
-                                                        adv.repaid_amount > 0
-                                                            ? 'Sudah terpotong di payroll'
-                                                            : 'Hapus kasbon'
-                                                    }
                                                     className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-30"
                                                 >
                                                     <Trash2 className="h-3.5 w-3.5" />
@@ -532,6 +576,447 @@ export function ProjectPayrollTab({
                                 )}
                             </tbody>
                         </table>
+                    </div>
+                </div>
+            )}
+
+            {/* TAB 3: PENGGAJIAN (INLINE BATCH WORKSTATION) */}
+            {subTab === 'payout' && (
+                <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                    <div className="grid grid-cols-1 gap-3 border-b border-slate-100 bg-slate-50/60 p-4 sm:grid-cols-2 lg:grid-cols-5">
+                        <div>
+                            <label className="text-[10.5px] font-bold text-slate-500 uppercase">Siklus</label>
+                            <select
+                                value={cycleType}
+                                onChange={(e) => setCycleType(e.target.value)}
+                                className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold"
+                            >
+                                <option value="weekly">Mingguan</option>
+                                <option value="biweekly">2 Mingguan</option>
+                                <option value="monthly">Bulanan</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label className="text-[10.5px] font-bold text-slate-500 uppercase">Periode Mulai</label>
+                            <input
+                                type="date"
+                                value={periodStart}
+                                onChange={(e) => refreshRange(e.target.value, periodEnd)}
+                                className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                            />
+                        </div>
+                        <div>
+                            <label className="text-[10.5px] font-bold text-slate-500 uppercase">Periode Akhir</label>
+                            <input
+                                type="date"
+                                value={periodEnd}
+                                onChange={(e) => refreshRange(periodStart, e.target.value)}
+                                className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                            />
+                        </div>
+                        <div>
+                            <label className="text-[10.5px] font-bold text-slate-500 uppercase">Tanggal Bayar</label>
+                            <input
+                                type="date"
+                                value={paymentDate}
+                                onChange={(e) => setPaymentDate(e.target.value)}
+                                className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                            />
+                        </div>
+                        <div>
+                            <label className="text-[10.5px] font-bold text-slate-500 uppercase">Sumber Dana</label>
+                            <select
+                                value={accountId}
+                                onChange={(e) => setAccountId(e.target.value)}
+                                className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                            >
+                                {accounts.map((acc) => (
+                                    <option key={acc.id} value={acc.id}>
+                                        {acc.code} · {acc.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                            <thead className="border-b border-slate-100 bg-slate-50/80 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                <tr>
+                                    <th className="w-10 px-4 py-3">
+                                        <input
+                                            type="checkbox"
+                                            checked={draftItems.length > 0 && draftItems.every((d) => d.selected)}
+                                            onChange={(e) =>
+                                                setDraftItems((prev) =>
+                                                    prev.map((d) => ({ ...d, selected: e.target.checked })),
+                                                )
+                                            }
+                                            className="rounded border-slate-300 text-[#12203B]"
+                                        />
+                                    </th>
+                                    <th className="px-3 py-3">Nama Pekerja (H/S/I/A)</th>
+                                    <th className="px-2 py-3 text-right">Pokok</th>
+                                    <th className="px-2 py-3 text-right">Lembur</th>
+                                    <th className="px-2 py-3 text-right">Bonus</th>
+                                    <th className="px-2 py-3 text-right">PPh 21</th>
+                                    <th className="px-2 py-3 text-right">Pot. Lain</th>
+                                    <th className="px-2 py-3 text-right">Pot. Kasbon</th>
+                                    <th className="px-4 py-3 text-right">Total Gaji</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {draftItems.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={9} className="px-5 py-10 text-center text-slate-400">
+                                            Tidak ada data absensi atau kasbon pada periode ini.
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    draftItems.map((row, idx) => {
+                                        const gross = row.base_wage + row.overtime_wage + row.bonus_amount;
+                                        const net = Math.max(0, gross - row.pph21_amount - row.other_deduction - row.kasbon_deduction);
+                                        return (
+                                            <tr key={row.worker_id} className={cn(!row.selected && 'opacity-50')}>
+                                                <td className="px-4 py-2.5">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={row.selected}
+                                                        onChange={(e) =>
+                                                            updateDraftItem(idx, { selected: e.target.checked })
+                                                        }
+                                                        className="rounded border-slate-300 text-[#12203B]"
+                                                    />
+                                                </td>
+                                                <td className="px-3 py-2.5">
+                                                    <p className="font-semibold text-slate-900">{row.worker_name}</p>
+                                                    <p className="text-[10px] text-slate-400">
+                                                        {row.role_label} · H:{row.h} S:{row.s} I:{row.i} A:{row.a}
+                                                    </p>
+                                                </td>
+                                                <td className="px-2 py-2.5 text-right">
+                                                    <input
+                                                        type="number"
+                                                        min={0}
+                                                        value={row.base_wage}
+                                                        onChange={(e) =>
+                                                            updateDraftItem(idx, { base_wage: Number(e.target.value || 0) })
+                                                        }
+                                                        className="font-num h-8 w-24 rounded-lg border border-slate-200 px-2 text-right text-xs"
+                                                    />
+                                                </td>
+                                                <td className="px-2 py-2.5 text-right">
+                                                    <input
+                                                        type="number"
+                                                        min={0}
+                                                        value={row.overtime_wage}
+                                                        onChange={(e) =>
+                                                            updateDraftItem(idx, { overtime_wage: Number(e.target.value || 0) })
+                                                        }
+                                                        className="font-num h-8 w-20 rounded-lg border border-slate-200 px-2 text-right text-xs"
+                                                    />
+                                                </td>
+                                                <td className="px-2 py-2.5 text-right">
+                                                    <input
+                                                        type="number"
+                                                        min={0}
+                                                        value={row.bonus_amount}
+                                                        onChange={(e) =>
+                                                            updateDraftItem(idx, { bonus_amount: Number(e.target.value || 0) })
+                                                        }
+                                                        className="font-num h-8 w-20 rounded-lg border border-slate-200 px-2 text-right text-xs"
+                                                    />
+                                                </td>
+                                                <td className="px-2 py-2.5 text-right">
+                                                    <input
+                                                        type="number"
+                                                        min={0}
+                                                        value={row.pph21_amount}
+                                                        onChange={(e) =>
+                                                            updateDraftItem(idx, { pph21_amount: Number(e.target.value || 0) })
+                                                        }
+                                                        className="font-num h-8 w-20 rounded-lg border border-slate-200 px-2 text-right text-xs"
+                                                    />
+                                                </td>
+                                                <td className="px-2 py-2.5 text-right">
+                                                    <input
+                                                        type="number"
+                                                        min={0}
+                                                        value={row.other_deduction}
+                                                        onChange={(e) =>
+                                                            updateDraftItem(idx, { other_deduction: Number(e.target.value || 0) })
+                                                        }
+                                                        className="font-num h-8 w-20 rounded-lg border border-slate-200 px-2 text-right text-xs"
+                                                    />
+                                                </td>
+                                                <td className="px-2 py-2.5 text-right">
+                                                    <input
+                                                        type="number"
+                                                        min={0}
+                                                        max={row.open_kasbon}
+                                                        value={row.kasbon_deduction}
+                                                        onChange={(e) =>
+                                                            updateDraftItem(idx, { kasbon_deduction: Number(e.target.value || 0) })
+                                                        }
+                                                        title={`Sisa kasbon: ${formatRp(row.open_kasbon)}`}
+                                                        className="font-num h-8 w-22 rounded-lg border border-rose-200 px-2 text-right text-xs font-semibold text-rose-700"
+                                                    />
+                                                </td>
+                                                <td className="font-num px-4 py-2.5 text-right font-bold text-emerald-700">
+                                                    {formatRp(net)}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    {/* Sticky Summary Footer */}
+                    <div className="flex flex-col gap-3 border-t border-slate-200 bg-slate-50 p-4 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="flex flex-1 flex-wrap items-center gap-4 text-xs">
+                            <input
+                                type="text"
+                                value={payrollNotes}
+                                onChange={(e) => setPayrollNotes(e.target.value)}
+                                placeholder="Catatan pencairan (opsional)..."
+                                className="h-9 w-full max-w-xs rounded-full border border-slate-200 bg-white px-3.5 text-xs"
+                            />
+                            <span>
+                                Total Upah: <strong className="font-num">{formatRp(payoutSummary.gross)}</strong>
+                            </span>
+                            <span className="text-rose-700">
+                                Potongan: <strong className="font-num">-{formatRp(payoutSummary.deductions)}</strong>
+                            </span>
+                            <span className="text-emerald-800">
+                                Pencairan Bersih ({payoutSummary.selectedCount} org):{' '}
+                                <strong className="font-num text-sm">{formatRp(payoutSummary.net)}</strong>
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            disabled={submittingPayroll || payoutSummary.selectedCount === 0 || !accountId}
+                            onClick={submitPayout}
+                            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-[#12203B] px-6 text-xs font-semibold text-white shadow-sm hover:bg-[#1B3158] disabled:opacity-50"
+                        >
+                            <Banknote className="h-4 w-4 text-amber-300" />
+                            {submittingPayroll ? 'Memproses...' : 'Cairkan & Catat ke Kas'}
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {/* TAB 4: RIWAYAT */}
+            {subTab === 'history' && (
+                <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                            <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                <tr>
+                                    <th className="px-5 py-3">Voucher</th>
+                                    <th className="px-4 py-3">Tanggal</th>
+                                    <th className="px-4 py-3">Periode</th>
+                                    <th className="px-4 py-3 text-right">Upah Kotor</th>
+                                    <th className="px-4 py-3 text-right">PPh 21 / Lain</th>
+                                    <th className="px-4 py-3 text-right">Pot. Kasbon</th>
+                                    <th className="px-4 py-3 text-right">Upah Bersih</th>
+                                    <th className="px-4 py-3">Rekening</th>
+                                    <th className="px-5 py-3 text-right">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {wagePayrolls.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={9} className="px-5 py-10 text-center text-slate-400">
+                                            Belum ada riwayat pembayaran upah pada proyek ini.
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    wagePayrolls.map((pay) => (
+                                        <tr key={pay.id} className="hover:bg-slate-50/60">
+                                            <td className="px-5 py-3">
+                                                <span className="rounded-md bg-[#12203B] px-2 py-0.5 font-mono text-[10.5px] font-bold text-amber-300">
+                                                    {pay.ref_no}
+                                                </span>
+                                                <p className="mt-0.5 text-[10.5px] text-slate-400">
+                                                    {CYCLE_LABELS[pay.cycle_type] ?? 'Mingguan'} · {pay.items.length} org
+                                                </p>
+                                            </td>
+                                            <td className="px-4 py-3 text-slate-700">{pay.payment_date_formatted}</td>
+                                            <td className="px-4 py-3 text-slate-600">{pay.period_label}</td>
+                                            <td className="font-num px-4 py-3 text-right">{formatRp(pay.gross_total)}</td>
+                                            <td className="font-num px-4 py-3 text-right text-slate-600">
+                                                {formatRp((pay.pph21_total ?? 0) + (pay.other_deduction_total ?? 0))}
+                                            </td>
+                                            <td className="font-num px-4 py-3 text-right font-semibold text-rose-600">
+                                                {pay.kasbon_deduction_total > 0 ? `-${formatRp(pay.kasbon_deduction_total)}` : 'Rp 0'}
+                                            </td>
+                                            <td className="font-num px-4 py-3 text-right font-bold text-emerald-700">
+                                                {formatRp(pay.net_paid_total)}
+                                            </td>
+                                            <td className="px-4 py-3 text-slate-600">{pay.account_name}</td>
+                                            <td className="px-5 py-3 text-right">
+                                                <div className="inline-flex items-center gap-1">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setDetailPayroll(pay)}
+                                                        title="Lihat Rincian"
+                                                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                                                    >
+                                                        <Eye className="h-3.5 w-3.5" />
+                                                    </button>
+                                                    <a
+                                                        href={route('construction.projects.payrolls.pdf', [projectId, pay.id])}
+                                                        title="Unduh Slip PDF"
+                                                        className="rounded-lg p-1.5 text-[#1B3158] hover:bg-slate-100"
+                                                    >
+                                                        <Download className="h-3.5 w-3.5" />
+                                                    </a>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            if (
+                                                                confirm(
+                                                                    `Batalkan ${pay.ref_no}? Mutasi kas & potongan kasbon akan dikembalikan.`,
+                                                                )
+                                                            ) {
+                                                                router.delete(
+                                                                    route('construction.projects.payrolls.destroy', [projectId, pay.id]),
+                                                                    { preserveScroll: true },
+                                                                );
+                                                            }
+                                                        }}
+                                                        title="Batalkan payroll"
+                                                        className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                                                    >
+                                                        <Trash2 className="h-3.5 w-3.5" />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))
+                                )}
+                            </tbody>
+                            {wagePayrolls.length > 0 && (
+                                <tfoot>
+                                    <tr className="border-t-2 border-slate-200 bg-slate-50 font-bold text-slate-900">
+                                        <td colSpan={6} className="px-5 py-3">
+                                            Total {wagePayrolls.length} pembayaran upah
+                                        </td>
+                                        <td className="font-num px-4 py-3 text-right text-sm text-emerald-700">
+                                            {formatRp(totalNetHistory)}
+                                        </td>
+                                        <td colSpan={2} />
+                                    </tr>
+                                </tfoot>
+                            )}
+                        </table>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: DETAIL VOUCHER PAYROLL */}
+            {detailPayroll && (
+                <div
+                    onClick={() => setDetailPayroll(null)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                    >
+                        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+                            <div>
+                                <h3 className="text-sm font-bold text-slate-900">
+                                    Rincian Pembayaran Gaji — {detailPayroll.ref_no}
+                                </h3>
+                                <p className="text-[11px] text-slate-500">
+                                    Periode {detailPayroll.period_label} · Dibayar {detailPayroll.payment_date_formatted} ·{' '}
+                                    {detailPayroll.account_name}
+                                </p>
+                            </div>
+                            <button type="button" onClick={() => setDetailPayroll(null)} className="text-slate-400">
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+                        <div className="overflow-y-auto p-6">
+                            <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                                <div className="rounded-xl bg-slate-50 p-3">
+                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Upah Kotor</p>
+                                    <p className="font-num mt-0.5 text-sm font-bold text-slate-900">
+                                        {formatRp(detailPayroll.gross_total)}
+                                    </p>
+                                </div>
+                                <div className="rounded-xl bg-slate-50 p-3">
+                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">PPh 21 &amp; Lain</p>
+                                    <p className="font-num mt-0.5 text-sm font-bold text-slate-700">
+                                        {formatRp((detailPayroll.pph21_total ?? 0) + (detailPayroll.other_deduction_total ?? 0))}
+                                    </p>
+                                </div>
+                                <div className="rounded-xl bg-rose-50 p-3">
+                                    <p className="text-[10px] font-semibold text-rose-700 uppercase">Pot. Kasbon</p>
+                                    <p className="font-num mt-0.5 text-sm font-bold text-rose-800">
+                                        -{formatRp(detailPayroll.kasbon_deduction_total)}
+                                    </p>
+                                </div>
+                                <div className="rounded-xl bg-emerald-50 p-3">
+                                    <p className="text-[10px] font-semibold text-emerald-700 uppercase">Upah Bersih</p>
+                                    <p className="font-num mt-0.5 text-sm font-bold text-emerald-900">
+                                        {formatRp(detailPayroll.net_paid_total)}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="overflow-x-auto rounded-xl border border-slate-200">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="border-b border-slate-100 bg-slate-50 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                        <tr>
+                                            <th className="px-4 py-2.5">Pekerja</th>
+                                            <th className="px-2 py-2.5 text-right">Pokok</th>
+                                            <th className="px-2 py-2.5 text-right">Lembur</th>
+                                            <th className="px-2 py-2.5 text-right">Bonus</th>
+                                            <th className="px-2 py-2.5 text-right">PPh/Lain</th>
+                                            <th className="px-2 py-2.5 text-right">Kasbon</th>
+                                            <th className="px-4 py-2.5 text-right">Bersih</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {detailPayroll.items.map((it) => (
+                                            <tr key={it.id}>
+                                                <td className="px-4 py-2.5">
+                                                    <p className="font-semibold text-slate-900">{it.worker_name}</p>
+                                                    <p className="text-[10px] text-slate-400">
+                                                        {it.role_label} · {it.days_worked} hr · {it.overtime_hours}j lmb
+                                                    </p>
+                                                </td>
+                                                <td className="font-num px-2 py-2.5 text-right">{formatRp(it.base_wage)}</td>
+                                                <td className="font-num px-2 py-2.5 text-right">{formatRp(it.overtime_wage)}</td>
+                                                <td className="font-num px-2 py-2.5 text-right">{formatRp(it.bonus_amount)}</td>
+                                                <td className="font-num px-2 py-2.5 text-right text-slate-600">
+                                                    {formatRp((it.pph21_amount ?? 0) + (it.other_deduction ?? 0))}
+                                                </td>
+                                                <td className="font-num px-2 py-2.5 text-right text-rose-600">
+                                                    {it.kasbon_deduction > 0 ? `-${formatRp(it.kasbon_deduction)}` : '0'}
+                                                </td>
+                                                <td className="font-num px-4 py-2.5 text-right font-bold text-slate-900">
+                                                    {formatRp(it.net_wage)}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-3.5">
+                            <a
+                                href={route('construction.projects.payrolls.pdf', [projectId, detailPayroll.id])}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#12203B] px-5 text-xs font-semibold text-white hover:bg-[#1B3158]"
+                            >
+                                <Download className="h-3.5 w-3.5" />
+                                Unduh PDF Slip
+                            </a>
+                        </div>
                     </div>
                 </div>
             )}
@@ -617,7 +1102,7 @@ export function ProjectPayrollTab({
                                 />
                             </div>
                             <p className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
-                                Kasbon langsung memotong kas sebagai pos <strong>Kasbon Pekerja</strong> dan otomatis disarankan sebagai potongan saat gajian mingguan (tanpa double-counting).
+                                Kasbon langsung memotong kas sebagai pos <strong>Kasbon Pekerja</strong> dan otomatis disarankan sebagai potongan FIFO saat penggajian.
                             </p>
                             <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
                                 <button
@@ -634,226 +1119,6 @@ export function ProjectPayrollTab({
                                 >
                                     Cairkan Kasbon
                                 </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
-
-            {/* MODAL: BAYAR UPAH MINGGUAN */}
-            {payrollModalOpen && (
-                <div
-                    onClick={() => setPayrollModalOpen(false)}
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
-                >
-                    <div
-                        onClick={(e) => e.stopPropagation()}
-                        className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-                    >
-                        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-                            <div>
-                                <h3 className="text-sm font-bold text-slate-900">Buat Pembayaran Upah Mingguan</h3>
-                                <p className="text-[11px] text-slate-500">
-                                    Otomatis menarik jam hadir &amp; lembur dari Absensi sesuai periode yang dipilih.
-                                </p>
-                            </div>
-                            <button type="button" onClick={() => setPayrollModalOpen(false)} className="text-slate-400">
-                                <X className="h-4 w-4" />
-                            </button>
-                        </div>
-
-                        <form onSubmit={submitPayroll} className="flex min-h-0 flex-1 flex-col">
-                            <div className="space-y-4 overflow-y-auto p-6">
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Periode Mulai</label>
-                                        <input
-                                            type="date"
-                                            required
-                                            value={periodStart}
-                                            onChange={(e) => {
-                                                setPeriodStart(e.target.value);
-                                                setDraftItems(buildDraftsFromRange(e.target.value, periodEnd));
-                                            }}
-                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Periode Selesai</label>
-                                        <input
-                                            type="date"
-                                            required
-                                            value={periodEnd}
-                                            onChange={(e) => {
-                                                setPeriodEnd(e.target.value);
-                                                setDraftItems(buildDraftsFromRange(periodStart, e.target.value));
-                                            }}
-                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Tanggal Bayar</label>
-                                        <input
-                                            type="date"
-                                            required
-                                            value={paymentDate}
-                                            onChange={(e) => setPaymentDate(e.target.value)}
-                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Sumber Kas / Bank</label>
-                                        <select
-                                            required
-                                            value={accountId}
-                                            onChange={(e) => setAccountId(e.target.value)}
-                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
-                                        >
-                                            {accounts.map((acc) => (
-                                                <option key={acc.id} value={acc.id}>
-                                                    {acc.code} · {acc.name}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                </div>
-
-                                <div className="overflow-x-auto rounded-xl border border-slate-200">
-                                    <table className="w-full text-left text-xs">
-                                        <thead className="border-b border-slate-100 bg-slate-50 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
-                                            <tr>
-                                                <th className="px-3 py-2.5">Pekerja</th>
-                                                <th className="px-2 py-2.5 text-right">Hari</th>
-                                                <th className="px-2 py-2.5 text-right">Upah Pokok</th>
-                                                <th className="px-2 py-2.5 text-right">Lembur</th>
-                                                <th className="px-2 py-2.5 text-right">Bonus</th>
-                                                <th className="px-2 py-2.5 text-right">Sisa Kasbon</th>
-                                                <th className="px-2 py-2.5 text-right">Pot. Kasbon</th>
-                                                <th className="px-3 py-2.5 text-right">Bersih</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-slate-100">
-                                            {draftItems.length === 0 ? (
-                                                <tr>
-                                                    <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
-                                                        Tidak ada absensi atau kasbon pada periode ini.
-                                                    </td>
-                                                </tr>
-                                            ) : (
-                                                draftItems.map((row, idx) => {
-                                                    const gross = row.base_wage + row.overtime_wage + row.bonus_amount;
-                                                    const net = Math.max(0, gross - row.kasbon_deduction);
-                                                    return (
-                                                        <tr key={row.worker_id}>
-                                                            <td className="px-3 py-2">
-                                                                <p className="font-semibold text-slate-900">{row.worker_name}</p>
-                                                                <p className="text-[10.5px] text-slate-400">{row.role_label}</p>
-                                                            </td>
-                                                            <td className="font-num px-2 py-2 text-right">{row.days_worked}</td>
-                                                            <td className="px-2 py-2 text-right">
-                                                                <input
-                                                                    type="number"
-                                                                    min={0}
-                                                                    value={row.base_wage}
-                                                                    onChange={(e) =>
-                                                                        updatePayrollRow(idx, { base_wage: Number(e.target.value || 0) })
-                                                                    }
-                                                                    className="font-num h-8 w-24 rounded-lg border border-slate-200 px-2 text-right text-xs"
-                                                                />
-                                                            </td>
-                                                            <td className="px-2 py-2 text-right">
-                                                                <input
-                                                                    type="number"
-                                                                    min={0}
-                                                                    value={row.overtime_wage}
-                                                                    onChange={(e) =>
-                                                                        updatePayrollRow(idx, { overtime_wage: Number(e.target.value || 0) })
-                                                                    }
-                                                                    className="font-num h-8 w-24 rounded-lg border border-slate-200 px-2 text-right text-xs"
-                                                                />
-                                                            </td>
-                                                            <td className="px-2 py-2 text-right">
-                                                                <input
-                                                                    type="number"
-                                                                    min={0}
-                                                                    value={row.bonus_amount}
-                                                                    onChange={(e) =>
-                                                                        updatePayrollRow(idx, { bonus_amount: Number(e.target.value || 0) })
-                                                                    }
-                                                                    className="font-num h-8 w-24 rounded-lg border border-slate-200 px-2 text-right text-xs"
-                                                                />
-                                                            </td>
-                                                            <td className="font-num px-2 py-2 text-right text-amber-800">
-                                                                {formatRp(row.open_kasbon)}
-                                                            </td>
-                                                            <td className="px-2 py-2 text-right">
-                                                                <input
-                                                                    type="number"
-                                                                    min={0}
-                                                                    max={Math.min(gross, row.open_kasbon)}
-                                                                    value={row.kasbon_deduction}
-                                                                    onChange={(e) =>
-                                                                        updatePayrollRow(idx, {
-                                                                            kasbon_deduction: Number(e.target.value || 0),
-                                                                        })
-                                                                    }
-                                                                    className="font-num h-8 w-24 rounded-lg border border-rose-200 px-2 text-right text-xs font-semibold text-rose-700"
-                                                                />
-                                                            </td>
-                                                            <td className="font-num px-3 py-2 text-right font-bold text-emerald-700">
-                                                                {formatRp(net)}
-                                                            </td>
-                                                        </tr>
-                                                    );
-                                                })
-                                            )}
-                                        </tbody>
-                                    </table>
-                                </div>
-
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Catatan Payroll</label>
-                                    <input
-                                        type="text"
-                                        value={payrollNotes}
-                                        onChange={(e) => setPayrollNotes(e.target.value)}
-                                        placeholder="Opsional, misal: Pembayaran upah minggu ke-3"
-                                        className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
-                                <div className="flex flex-wrap items-center gap-5 text-xs">
-                                    <div>
-                                        <span className="text-slate-500">Total Kotor:</span>{' '}
-                                        <strong className="font-num text-slate-900">{formatRp(modalTotals.gross)}</strong>
-                                    </div>
-                                    <div>
-                                        <span className="text-slate-500">Potong Kasbon:</span>{' '}
-                                        <strong className="font-num text-rose-700">-{formatRp(modalTotals.deduction)}</strong>
-                                    </div>
-                                    <div>
-                                        <span className="text-slate-500">Kas Keluar (Neto):</span>{' '}
-                                        <strong className="font-num text-sm text-emerald-700">{formatRp(modalTotals.net)}</strong>
-                                    </div>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => setPayrollModalOpen(false)}
-                                        className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600"
-                                    >
-                                        Batal
-                                    </button>
-                                    <button
-                                        type="submit"
-                                        disabled={submittingPayroll || modalTotals.gross <= 0}
-                                        className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1B3158] disabled:opacity-50"
-                                    >
-                                        {submittingPayroll ? 'Memproses...' : 'Simpan & Catat ke Kas'}
-                                    </button>
-                                </div>
                             </div>
                         </form>
                     </div>
