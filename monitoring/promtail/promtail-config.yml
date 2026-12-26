@@ -17,3 +17,12 @@ scrape_configs:
           job: laravel
           app: dashboard-rim
           __path__: /var/log/laravel/*.log
+
+  - job_name: nginx-logs
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: nginx
+          app: vps-web
+          __path__: /var/log/nginx/*.log
