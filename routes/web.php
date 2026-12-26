@@ -11,6 +11,7 @@ use App\Http\Controllers\DailyTaskController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\FieldProjectController;
+use App\Http\Controllers\MetricsController;
 use App\Http\Controllers\MyProfileController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PayrollController;
@@ -25,6 +26,9 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', function () {
     return redirect()->route('login');
 });
+
+// Prometheus metrics scrape endpoint for Grafana monitoring
+Route::get('/metrics', MetricsController::class)->name('metrics');
 
 // Public client brief form (shared to client via WhatsApp link)
 Route::get('/brief/{token}', [ProjectClientBriefController::class, 'show'])
