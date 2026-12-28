@@ -100,7 +100,7 @@ export default function ConstructionProjectsIndex({
     nextProjectCode,
 }: Props) {
     const [searchQuery, setSearchQuery] = useState('');
-    const [statusFilter, setStatusFilter] = useState('all');
+    const [statusFilter, setStatusFilter] = useState('ongoing');
     const [sortBy, setSortBy] = useState<SortOption>('default');
     const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
     const [modalOpen, setModalOpen] = useState(false);
@@ -134,10 +134,11 @@ export default function ConstructionProjectsIndex({
             counts[p.status] = (counts[p.status] ?? 0) + 1;
         });
 
-        const orderedKeys = ['ongoing', 'planning', 'review', 'retention', 'done_unpaid', 'on_hold', 'done'];
-        const coreKeys = new Set(['ongoing', 'planning', 'done']);
+        const orderedKeys = ['planning', 'review', 'retention', 'done_unpaid', 'on_hold', 'done'];
+        const coreKeys = new Set(['planning', 'done']);
 
         return [
+            { key: 'ongoing', label: PROJECT_STATUS_META.ongoing?.label ?? 'Sedang Berjalan', count: counts.ongoing ?? 0 },
             { key: 'all', label: 'Semua', count: counts.all },
             ...orderedKeys
                 .filter((k) => coreKeys.has(k) || (counts[k] ?? 0) > 0)
@@ -269,118 +270,168 @@ export default function ConstructionProjectsIndex({
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             searchPlaceholder="Cari nama proyek, kode PRJ, klien, atau lokasi..."
-            headerActions={
-                canViewFinancials ? (
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setCoverPreview(null);
-                            setModalOpen(true);
-                        }}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#C97A1A] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#B26A14]"
-                    >
-                        <FolderPlus className="h-3.5 w-3.5" />
-                        Proyek Baru
-                    </button>
-                ) : null
-            }
         >
             <Head title="Proyek Konstruksi — RIM Konstruksi" />
 
-            <div className="space-y-5">
-                {/* Editorial Header */}
-                <div>
-                    <p className="text-[11px] font-semibold tracking-[0.14em] text-[#C97A1A] uppercase">
-                        Direktori Proyek Lapangan &amp; Operasional
-                    </p>
-                    <h1 className="mt-0.5 text-[22px] font-bold tracking-tight text-slate-900 sm:text-2xl">
-                        Proyek Konstruksi
-                    </h1>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                        <span className="font-num font-semibold text-slate-700">{filteredProjects.length}</span>{' '}
-                        proyek ditampilkan · pilih kartu atau baris untuk membuka Hub Operasional proyek
-                    </p>
+            <div className="space-y-6">
+                {/* Sleek Editorial Header + Primary Royal Blue CTA */}
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                        <p className="text-[11px] font-bold tracking-[0.14em] text-blue-600 uppercase">
+                            Direktori Proyek Lapangan &amp; Operasional
+                        </p>
+                        <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+                            Proyek Konstruksi
+                        </h1>
+                        <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px]">
+                            <span className="font-num font-semibold text-slate-800">{filteredProjects.length}</span>{' '}
+                            proyek ditampilkan · pilih kartu atau baris untuk membuka Hub Operasional proyek
+                        </p>
+                    </div>
+                    {canViewFinancials && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setCoverPreview(null);
+                                setModalOpen(true);
+                            }}
+                            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
+                        >
+                            <FolderPlus className="h-4 w-4" />
+                            Proyek Baru
+                        </button>
+                    )}
                 </div>
 
-                {/* 4 Compact Summary KPIs (RIM Studio style) */}
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                    <div className="flex items-start justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                        <div>
-                            <p className="text-[11.5px] font-medium text-slate-500">Proyek Berjalan</p>
-                            <p className="font-num mt-1 text-2xl font-bold text-slate-900">
+                {/* 4 Clickable Holsite Gradient-Tinted KPI Cards with Solid Icon Boxes */}
+                <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                    <button
+                        type="button"
+                        onClick={() => setStatusFilter('ongoing')}
+                        className={cn(
+                            'group flex flex-col justify-between rounded-2xl border bg-gradient-to-b from-emerald-50/90 via-white to-white p-5 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md',
+                            statusFilter === 'ongoing' ? 'border-emerald-300 ring-2 ring-emerald-100' : 'border-emerald-200/70',
+                        )}
+                    >
+                        <div className="flex items-start justify-between gap-2">
+                            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#10B981] text-white shadow-xs transition-transform group-hover:scale-105">
+                                <HardHat className="h-5 w-5" />
+                            </span>
+                            <span className="rounded-full border border-emerald-200/80 bg-white/90 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                                Aktif
+                            </span>
+                        </div>
+                        <div className="mt-4">
+                            <p className="text-xs font-semibold text-slate-600">Proyek Berjalan</p>
+                            <p className="font-num mt-1 text-2xl font-bold tracking-tight text-slate-900">
                                 {summary.active_count}
                             </p>
-                            <p className="mt-0.5 text-[10.5px] text-slate-400">Konstruksi fisik aktif</p>
+                            <p className="mt-0.5 text-[11px] text-slate-400">Konstruksi fisik aktif</p>
                         </div>
-                        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-                            <HardHat className="h-4 w-4" />
-                        </span>
-                    </div>
+                    </button>
 
-                    <div className="flex items-start justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                        <div>
-                            <p className="text-[11.5px] font-medium text-slate-500">Retensi &amp; Inspeksi</p>
-                            <p className="font-num mt-1 text-2xl font-bold text-slate-900">
+                    <button
+                        type="button"
+                        onClick={() => setStatusFilter('retention')}
+                        className={cn(
+                            'group flex flex-col justify-between rounded-2xl border bg-gradient-to-b from-violet-50/90 via-white to-white p-5 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-violet-300 hover:shadow-md',
+                            statusFilter === 'retention' ? 'border-violet-300 ring-2 ring-violet-100' : 'border-violet-200/70',
+                        )}
+                    >
+                        <div className="flex items-start justify-between gap-2">
+                            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#8B5CF6] text-white shadow-xs transition-transform group-hover:scale-105">
+                                <ShieldCheck className="h-5 w-5" />
+                            </span>
+                            <span className="rounded-full border border-violet-200/80 bg-white/90 px-2.5 py-0.5 text-[10px] font-bold text-violet-700">
+                                Holding
+                            </span>
+                        </div>
+                        <div className="mt-4">
+                            <p className="text-xs font-semibold text-slate-600">Retensi &amp; Inspeksi</p>
+                            <p className="font-num mt-1 text-2xl font-bold tracking-tight text-slate-900">
                                 {summary.retention_review_count}
                             </p>
-                            <p className="mt-0.5 text-[10.5px] text-slate-400">Masa pemeliharaan / BAST</p>
+                            <p className="mt-0.5 text-[11px] text-slate-400">Masa pemeliharaan / BAST</p>
                         </div>
-                        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-purple-50 text-purple-600">
-                            <ShieldCheck className="h-4 w-4" />
-                        </span>
-                    </div>
+                    </button>
 
-                    <div className="flex items-start justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                        <div>
-                            <p className="text-[11.5px] font-medium text-slate-500">
+                    <button
+                        type="button"
+                        onClick={() => setStatusFilter('all')}
+                        className={cn(
+                            'group flex flex-col justify-between rounded-2xl border bg-gradient-to-b from-sky-50/90 via-white to-white p-5 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-md',
+                            statusFilter === 'all' ? 'border-sky-300 ring-2 ring-sky-100' : 'border-sky-200/70',
+                        )}
+                    >
+                        <div className="flex items-start justify-between gap-2">
+                            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0284C7] text-white shadow-xs transition-transform group-hover:scale-105">
+                                <Wallet className="h-5 w-5" />
+                            </span>
+                            <span className="rounded-full border border-sky-200/80 bg-white/90 px-2.5 py-0.5 text-[10px] font-bold text-sky-700">
+                                {canViewFinancials ? 'Kontrak' : 'Akses'}
+                            </span>
+                        </div>
+                        <div className="mt-4">
+                            <p className="text-xs font-semibold text-slate-600">
                                 {canViewFinancials ? 'Total Portofolio' : 'Total Proyek'}
                             </p>
-                            <p className="font-num mt-1 text-2xl font-bold text-[#12203B]">
+                            <p className="font-num mt-1 text-2xl font-bold tracking-tight text-slate-900">
                                 {canViewFinancials ? formatCompactRp(summary.total_contract_value) : projects.length}
                             </p>
-                            <p className="mt-0.5 text-[10.5px] text-slate-400">
+                            <p className="mt-0.5 text-[11px] text-slate-400">
                                 {canViewFinancials ? 'Akumulasi nilai kontrak' : 'Proyek yang dapat diakses'}
                             </p>
                         </div>
-                        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-50 text-[#1B3158]">
-                            <Wallet className="h-4 w-4" />
-                        </span>
-                    </div>
+                    </button>
 
-                    <div className="flex items-start justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                        <div>
-                            <p className="text-[11.5px] font-medium text-slate-500">Proyek Selesai</p>
-                            <p className="font-num mt-1 text-2xl font-bold text-slate-900">
+                    <button
+                        type="button"
+                        onClick={() => setStatusFilter('done')}
+                        className={cn(
+                            'group flex flex-col justify-between rounded-2xl border bg-gradient-to-b from-slate-100/80 via-white to-white p-5 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md',
+                            statusFilter === 'done' ? 'border-slate-400 ring-2 ring-slate-200' : 'border-slate-200/80',
+                        )}
+                    >
+                        <div className="flex items-start justify-between gap-2">
+                            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0F244A] text-white shadow-xs transition-transform group-hover:scale-105">
+                                <CheckCircle2 className="h-5 w-5" />
+                            </span>
+                            <span className="rounded-full border border-slate-200 bg-white/90 px-2.5 py-0.5 text-[10px] font-bold text-slate-600">
+                                BAST
+                            </span>
+                        </div>
+                        <div className="mt-4">
+                            <p className="text-xs font-semibold text-slate-600">Proyek Selesai</p>
+                            <p className="font-num mt-1 text-2xl font-bold tracking-tight text-slate-900">
                                 {summary.done_count}
                             </p>
-                            <p className="mt-0.5 text-[10.5px] text-slate-400">Serah terima selesai</p>
+                            <p className="mt-0.5 text-[11px] text-slate-400">Serah terima selesai</p>
                         </div>
-                        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600">
-                            <CheckCircle2 className="h-4 w-4" />
-                        </span>
-                    </div>
+                    </button>
                 </div>
 
-                {/* Filter, Sort & Grid/Table View Mode Toolbar */}
-                <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs lg:flex-row lg:items-center lg:justify-between">
-                    <div className="flex flex-wrap items-center gap-1 rounded-full bg-slate-100/90 p-1 text-[11.5px]">
+                {/* Floating Pill Status Filter, Sort & Grid/Table View Mode Toolbar */}
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-slate-200/80 bg-slate-100/80 p-1 text-xs">
                         {statusPills.map((tab) => (
                             <button
                                 key={tab.key}
                                 type="button"
                                 onClick={() => setStatusFilter(tab.key)}
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold transition',
+                                    'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition',
                                     statusFilter === tab.key
-                                        ? 'bg-[#12203B] text-white shadow-xs'
+                                        ? 'bg-white text-blue-600 shadow-xs'
                                         : 'text-slate-600 hover:text-slate-900',
                                 )}
                             >
                                 <span>{tab.label}</span>
                                 <span
                                     className={cn(
-                                        'font-num text-[10px]',
-                                        statusFilter === tab.key ? 'text-amber-300' : 'text-slate-400',
+                                        'font-num rounded-full px-1.5 py-0.2 text-[10px]',
+                                        statusFilter === tab.key
+                                            ? 'bg-blue-50 text-blue-600'
+                                            : 'bg-slate-200/70 text-slate-500',
                                     )}
                                 >
                                     {tab.count}
@@ -394,7 +445,7 @@ export default function ConstructionProjectsIndex({
                             value={sortBy}
                             onChange={(e) => setSortBy(e.target.value as SortOption)}
                             aria-label="Urutkan proyek"
-                            className="h-8 rounded-full border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 outline-none focus:border-[#1B3158]"
+                            className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs outline-none focus:border-blue-400"
                         >
                             <option value="default">Urutkan: Default</option>
                             <option value="value_desc">Nilai Kontrak Tertinggi</option>
@@ -403,15 +454,15 @@ export default function ConstructionProjectsIndex({
                             <option value="name_asc">Nama A–Z</option>
                         </select>
 
-                        <div className="inline-flex rounded-full border border-slate-200 bg-slate-50 p-0.5">
+                        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-2xs">
                             <button
                                 type="button"
                                 onClick={() => setViewMode('grid')}
                                 title="Tampilan Kartu Foto"
                                 className={cn(
-                                    'inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition',
+                                    'inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition',
                                     viewMode === 'grid'
-                                        ? 'bg-[#12203B] text-white shadow-xs'
+                                        ? 'bg-blue-600 text-white shadow-xs'
                                         : 'text-slate-500 hover:text-slate-800',
                                 )}
                             >
@@ -423,9 +474,9 @@ export default function ConstructionProjectsIndex({
                                 onClick={() => setViewMode('table')}
                                 title="Tampilan Daftar Ringkas"
                                 className={cn(
-                                    'inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition',
+                                    'inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition',
                                     viewMode === 'table'
-                                        ? 'bg-[#12203B] text-white shadow-xs'
+                                        ? 'bg-blue-600 text-white shadow-xs'
                                         : 'text-slate-500 hover:text-slate-800',
                                 )}
                             >
@@ -438,28 +489,41 @@ export default function ConstructionProjectsIndex({
 
                 {/* Empty State */}
                 {filteredProjects.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white py-14 text-center">
-                        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
+                    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white py-16 text-center">
+                        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-50 text-sky-600">
                             <HardHat className="h-6 w-6" />
                         </div>
                         <p className="mt-3 text-sm font-bold text-slate-700">Tidak ada proyek ditemukan</p>
                         <p className="mt-1 max-w-sm text-xs text-slate-500">
-                            Coba ubah filter status/pencarian atau tambahkan proyek konstruksi baru.
+                            {statusFilter !== 'all'
+                                ? 'Tidak ada proyek pada status ini. Coba tampilkan semua proyek atau buat proyek baru.'
+                                : 'Coba ubah kata kunci pencarian atau tambahkan proyek konstruksi baru.'}
                         </p>
-                        {canViewFinancials && (
-                            <button
-                                type="button"
-                                onClick={() => setModalOpen(true)}
-                                className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#12203B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1B3158]"
-                            >
-                                <Plus className="h-3.5 w-3.5" />
-                                Buat Proyek Konstruksi Baru
-                            </button>
-                        )}
+                        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                            {statusFilter !== 'all' && projects.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setStatusFilter('all')}
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                    Lihat Semua Proyek ({projects.length})
+                                </button>
+                            )}
+                            {canViewFinancials && (
+                                <button
+                                    type="button"
+                                    onClick={() => setModalOpen(true)}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 py-2 text-xs font-semibold text-white"
+                                >
+                                    <Plus className="h-3.5 w-3.5" />
+                                    Buat Proyek Baru
+                                </button>
+                            )}
+                        </div>
                     </div>
                 ) : viewMode === 'grid' ? (
-                    /* VIEW 1: PHOTO CARD GRID (MATCHING RIM STUDIO PROYEK LAPANGAN) */
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                    /* VIEW 1: UPGRADED PHOTO CARD GRID */
+                    <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
                         {filteredProjects.map((p) => {
                             const st = PROJECT_STATUS_META[p.status] ?? {
                                 label: p.status,
@@ -474,37 +538,37 @@ export default function ConstructionProjectsIndex({
                                 <Link
                                     key={p.id}
                                     href={route('construction.projects.show', p.id)}
-                                    className="group flex flex-col overflow-hidden rounded-[22px] border border-slate-200/80 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-[#1B3158]/35 hover:shadow-lg"
+                                    className="group flex flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-[0_14px_32px_-12px_rgba(15,61,145,0.22)]"
                                 >
                                     {/* Cover Photo Banner */}
-                                    <div className="relative h-36 w-full overflow-hidden bg-gradient-to-br from-[#0C1426] via-[#12203B] to-[#1B3158]">
+                                    <div className="relative h-44 w-full overflow-hidden bg-gradient-to-br from-[#0B172A] via-[#122647] to-[#1B3E75]">
                                         {p.cover_image_url ? (
                                             <img
                                                 src={p.cover_image_url}
                                                 alt={p.name}
-                                                className="h-full w-full object-cover opacity-95 transition duration-300 group-hover:scale-105"
+                                                className="h-full w-full object-cover opacity-95 transition-transform duration-500 group-hover:scale-105"
                                             />
                                         ) : (
-                                            <div className="flex h-full w-full items-center justify-between px-5">
-                                                <HardHat className="h-10 w-10 text-amber-400/25" />
-                                                <Building2 className="h-16 w-16 text-white/5" />
+                                            <div className="flex h-full w-full items-center justify-between px-6">
+                                                <HardHat className="h-11 w-11 text-amber-400/30" />
+                                                <Building2 className="h-20 w-20 text-white/5" />
                                             </div>
                                         )}
-                                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-black/15" />
+                                        <div className="absolute inset-0 bg-gradient-to-t from-[#0B172A]/95 via-[#0B172A]/35 to-[#0B172A]/15" />
 
                                         {/* Top Badges */}
-                                        <div className="absolute top-3 right-3 left-3 flex items-center justify-between gap-2">
+                                        <div className="absolute top-3.5 right-3.5 left-3.5 flex items-center justify-between gap-2">
                                             <div className="flex min-w-0 items-center gap-1.5">
-                                                <span className="shrink-0 rounded-full bg-[#0F1D36]/85 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-300 backdrop-blur-xs">
+                                                <span className="shrink-0 rounded-md bg-amber-400/20 px-2.5 py-0.5 font-mono text-[10.5px] font-bold text-amber-300 ring-1 ring-amber-300/35 backdrop-blur-sm">
                                                     {p.project_code}
                                                 </span>
-                                                <span className="hidden truncate rounded-full bg-black/45 px-2.5 py-0.5 text-[10px] font-medium text-white/90 backdrop-blur-xs sm:inline-block">
+                                                <span className="hidden truncate rounded-md bg-white/15 px-2.5 py-0.5 text-[10.5px] font-semibold text-white ring-1 ring-white/20 backdrop-blur-sm sm:inline-block">
                                                     {p.construction_type}
                                                 </span>
                                             </div>
                                             <span
                                                 className={cn(
-                                                    'inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold shadow-2xs',
+                                                    'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold shadow-2xs backdrop-blur-sm',
                                                     st.badgeClass,
                                                 )}
                                             >
@@ -514,23 +578,23 @@ export default function ConstructionProjectsIndex({
                                         </div>
 
                                         {/* Bottom Title & Client on Photo */}
-                                        <div className="absolute right-3.5 bottom-3 left-3.5">
-                                            <h3 className="truncate text-[15.5px] font-bold text-white drop-shadow-xs">
+                                        <div className="absolute right-4 bottom-3.5 left-4">
+                                            <h3 className="truncate text-[16px] font-bold tracking-tight text-white drop-shadow-xs">
                                                 {p.name}
                                             </h3>
-                                            <p className="truncate text-xs text-slate-200">
-                                                Klien: {p.client_name}
+                                            <p className="mt-0.5 truncate text-xs text-slate-200">
+                                                Klien: <span className="font-medium text-white">{p.client_name}</span>
                                             </p>
                                         </div>
                                     </div>
 
-                                    {/* Compact Card Body */}
-                                    <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+                                    {/* Refined Cool-Slate Card Body */}
+                                    <div className="flex flex-1 flex-col justify-between gap-3.5 p-4">
                                         {/* Location + Maps Button */}
-                                        <div className="flex items-start justify-between gap-2 rounded-xl bg-amber-50/75 px-3 py-2 text-xs text-amber-950 ring-1 ring-amber-200/60">
-                                            <div className="flex min-w-0 items-start gap-1.5">
-                                                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
-                                                <span className="line-clamp-1 font-medium leading-snug">
+                                        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/70 bg-slate-50/80 px-3 py-2 text-xs text-slate-700">
+                                            <div className="flex min-w-0 items-center gap-1.5">
+                                                <MapPin className="h-3.5 w-3.5 shrink-0 text-sky-600" />
+                                                <span className="truncate font-medium">
                                                     {p.location || 'Lokasi belum diisi'}
                                                 </span>
                                             </div>
@@ -543,7 +607,7 @@ export default function ConstructionProjectsIndex({
                                                         window.open(p.google_maps_url || '', '_blank', 'noopener,noreferrer');
                                                     }}
                                                     title="Buka di Google Maps"
-                                                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-800 shadow-2xs ring-1 ring-amber-300/80 hover:bg-amber-100"
+                                                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-sky-700 shadow-2xs transition hover:bg-sky-50"
                                                 >
                                                     Maps
                                                     <ExternalLink className="h-2.5 w-2.5" />
@@ -551,12 +615,12 @@ export default function ConstructionProjectsIndex({
                                             )}
                                         </div>
 
-                                        {/* Financial Micro-Bar (Tight 3 columns) */}
+                                        {/* Financial Summary Bar */}
                                         {canViewFinancials ? (
-                                            <div className="space-y-2.5">
-                                                <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5">
+                                            <div className="space-y-3">
+                                                <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5">
                                                     <div>
-                                                        <p className="text-[9.5px] font-semibold text-slate-400 uppercase">
+                                                        <p className="text-[9.5px] font-bold tracking-wider text-slate-400 uppercase">
                                                             Kontrak
                                                         </p>
                                                         <p className="font-num mt-0.5 text-xs font-bold text-slate-900">
@@ -564,7 +628,7 @@ export default function ConstructionProjectsIndex({
                                                         </p>
                                                     </div>
                                                     <div className="border-x border-slate-200/70 px-2">
-                                                        <p className="text-[9.5px] font-semibold text-slate-400 uppercase">
+                                                        <p className="text-[9.5px] font-bold tracking-wider text-slate-400 uppercase">
                                                             Terpakai
                                                         </p>
                                                         <p className="font-num mt-0.5 text-xs font-bold text-slate-700">
@@ -572,8 +636,8 @@ export default function ConstructionProjectsIndex({
                                                         </p>
                                                     </div>
                                                     <div className="text-right">
-                                                        <p className="text-[9.5px] font-semibold text-slate-400 uppercase">
-                                                            Margin
+                                                        <p className="text-[9.5px] font-bold tracking-wider text-slate-400 uppercase">
+                                                            Est. Margin
                                                         </p>
                                                         <p
                                                             className={cn(
@@ -590,34 +654,34 @@ export default function ConstructionProjectsIndex({
                                                     </div>
                                                 </div>
 
-                                                <div className="space-y-1">
-                                                    <div className="flex items-center justify-between text-[10.5px]">
+                                                <div className="space-y-1.5">
+                                                    <div className="flex items-center justify-between text-[11px]">
                                                         <span className="text-slate-500">
                                                             Termin{' '}
                                                             <strong className="font-num text-slate-800">{billingPct}%</strong>
                                                         </span>
                                                         <span className="text-slate-500">
                                                             Progres{' '}
-                                                            <strong className="font-num text-emerald-700">{p.progress_percent}%</strong>
+                                                            <strong className="font-num text-blue-700">{p.progress_percent}%</strong>
                                                         </span>
                                                     </div>
-                                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                                                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
                                                         <div
-                                                            className="h-full rounded-full bg-gradient-to-r from-[#1B3158] to-emerald-500"
+                                                            className="h-full rounded-full bg-gradient-to-r from-[#0F3D91] via-[#1D63DC] to-emerald-500 transition-all duration-300"
                                                             style={{ width: `${Math.max(0, Math.min(100, p.progress_percent))}%` }}
                                                         />
                                                     </div>
                                                 </div>
                                             </div>
                                         ) : (
-                                            <div className="space-y-1">
+                                            <div className="space-y-1.5">
                                                 <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700">
                                                     <span>Progres Fisik</span>
-                                                    <span className="font-num">{p.progress_percent}%</span>
+                                                    <span className="font-num text-blue-700">{p.progress_percent}%</span>
                                                 </div>
-                                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                                                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
                                                     <div
-                                                        className="h-full rounded-full bg-emerald-500"
+                                                        className="h-full rounded-full bg-gradient-to-r from-[#0F3D91] to-emerald-500"
                                                         style={{ width: `${Math.min(100, p.progress_percent)}%` }}
                                                     />
                                                 </div>
@@ -625,8 +689,8 @@ export default function ConstructionProjectsIndex({
                                         )}
 
                                         {/* Footer: Avatar Stack + Due Date + Hub CTA */}
-                                        <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px]">
-                                            <div className="flex min-w-0 items-center gap-2">
+                                        <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3 text-[11px]">
+                                            <div className="flex min-w-0 items-center gap-2.5">
                                                 {p.members && p.members.length > 0 ? (
                                                     <div className="flex -space-x-1.5">
                                                         {p.members.slice(0, 3).map((m) => (
@@ -650,14 +714,14 @@ export default function ConstructionProjectsIndex({
                                                         <span className="truncate">{p.owner_name}</span>
                                                     </span>
                                                 )}
-                                                <span className="hidden items-center gap-1 text-slate-400 sm:inline-flex shrink-0">
+                                                <span className="hidden shrink-0 items-center gap-1 text-slate-400 sm:inline-flex">
                                                     <Calendar className="h-3 w-3" />
                                                     {p.due_date_formatted || '—'}
                                                 </span>
                                             </div>
-                                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-slate-100 px-2.5 py-1 text-[10.5px] font-semibold text-[#12203B] transition group-hover:bg-[#12203B] group-hover:text-white">
-                                                Hub
-                                                <ChevronRight className="h-3 w-3" />
+                                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition group-hover:bg-gradient-to-r group-hover:from-[#0F3D91] group-hover:to-[#1D63DC] group-hover:text-white">
+                                                Buka Hub
+                                                <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                                             </span>
                                         </div>
                                     </div>
@@ -667,7 +731,7 @@ export default function ConstructionProjectsIndex({
                     </div>
                 ) : (
                     /* VIEW 2: COMPACT SCALABLE TABLE WITH PHOTO THUMBNAILS */
-                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
                         <div className="overflow-x-auto">
                             <table className="w-full text-left text-xs">
                                 <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
@@ -695,13 +759,13 @@ export default function ConstructionProjectsIndex({
                                         };
                                         const estMarginVal = p.est_margin ?? 0;
                                         return (
-                                            <tr key={p.id} className="hover:bg-slate-50/75">
+                                            <tr key={p.id} className="transition hover:bg-slate-50/75">
                                                 <td className="px-5 py-3">
                                                     <Link
                                                         href={route('construction.projects.show', p.id)}
-                                                        className="flex items-center gap-3 group"
+                                                        className="group flex items-center gap-3"
                                                     >
-                                                        <div className="relative h-10 w-14 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-[#0C1426] to-[#1B3158]">
+                                                        <div className="relative h-10 w-14 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-[#0B172A] to-[#1B3E75]">
                                                             {p.cover_image_url ? (
                                                                 <img
                                                                     src={p.cover_image_url}
@@ -716,10 +780,10 @@ export default function ConstructionProjectsIndex({
                                                         </div>
                                                         <div className="min-w-0">
                                                             <div className="flex items-center gap-1.5">
-                                                                <span className="rounded bg-[#12203B] px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-amber-300">
+                                                                <span className="rounded bg-[#0F244A] px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-amber-300">
                                                                     {p.project_code}
                                                                 </span>
-                                                                <p className="truncate font-semibold text-slate-900 group-hover:text-[#1B3158]">
+                                                                <p className="truncate font-semibold text-slate-900 group-hover:text-blue-700">
                                                                     {p.name}
                                                                 </p>
                                                             </div>
@@ -763,11 +827,11 @@ export default function ConstructionProjectsIndex({
                                                     <div className="w-28 space-y-1">
                                                         <div className="flex justify-between text-[10px] text-slate-500">
                                                             <span>T: {p.billing_percent ?? 0}%</span>
-                                                            <span className="font-semibold text-emerald-700">P: {p.progress_percent}%</span>
+                                                            <span className="font-semibold text-blue-700">P: {p.progress_percent}%</span>
                                                         </div>
                                                         <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
                                                             <div
-                                                                className="h-full rounded-full bg-emerald-500"
+                                                                className="h-full rounded-full bg-gradient-to-r from-[#0F3D91] to-emerald-500"
                                                                 style={{ width: `${Math.min(100, p.progress_percent)}%` }}
                                                             />
                                                         </div>
@@ -779,7 +843,7 @@ export default function ConstructionProjectsIndex({
                                                 <td className="px-5 py-3 text-right">
                                                     <Link
                                                         href={route('construction.projects.show', p.id)}
-                                                        className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-full bg-[#12203B]/5 px-3 py-1 text-[11px] font-semibold text-[#12203B] hover:bg-[#12203B] hover:text-white"
+                                                        className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-lg bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-gradient-to-r hover:from-[#0F3D91] hover:to-[#1D63DC] hover:text-white"
                                                     >
                                                         Buka Hub
                                                         <ChevronRight className="h-3 w-3" />
