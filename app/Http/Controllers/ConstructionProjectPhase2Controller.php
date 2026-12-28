@@ -15,6 +15,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Services\ConstructionFinanceService;
 use App\Services\ConstructionPhase2Service;
+use App\Services\HolsiteDailyReportPdfImportService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -492,7 +493,71 @@ class ConstructionProjectPhase2Controller extends Controller
     }
 
     /**
-     * Download PDF for a daily field report (LHP) including auto-pulled attendance, purchases & photos.
+     * Bulk-import multiple Holsite Daily Report (LHP) PDFs (Client or Company format) including embedded photos.
+     */
+    public function importDailyReportsPdf(
+        Request $request,
+        Project $project,
+        HolsiteDailyReportPdfImportService $importer,
+    ): RedirectResponse {
+        $user = $this->authorizeProject($request, $project);
+
+        $validated = $request->validate([
+            'pdfs' => ['required', 'array', 'min:1', 'max:50'],
+            'pdfs.*' => ['required', 'file', 'mimes:pdf', 'max:15360'],
+            'overwrite' => ['nullable', 'boolean'],
+        ]);
+
+        /** @var list<UploadedFile> $pdfFiles */
+        $pdfFiles = array_values(array_filter(
+            (array) $request->file('pdfs', []),
+            fn ($f): bool => $f instanceof UploadedFile,
+        ));
+
+        $summary = $importer->importFiles(
+            project: $project,
+            files: $pdfFiles,
+            fallbackUserId: $user->id,
+            overwrite: $request->boolean('overwrite'),
+        );
+
+        ActivityLog::record(
+            action: 'construction_daily_reports_imported_pdf',
+            description: "{$user->name} mengimpor LHP PDF Holsite ({$project->resolvedProjectCode()}): {$summary['imported']} baru, {$summary['updated']} diperbarui, {$summary['skipped']} dilewati, {$summary['photos_extracted']} foto.",
+            reference: $project,
+            user: $user,
+        );
+
+        if ($summary['imported'] === 0 && $summary['updated'] === 0 && $summary['skipped'] === 0) {
+            $err = $summary['warnings'][0] ?? 'Tidak ada Laporan Harian yang berhasil diekstrak dari PDF.';
+
+            return redirect()->back()->with('error', $err);
+        }
+
+        $parts = [];
+        if ($summary['imported'] > 0) {
+            $parts[] = "{$summary['imported']} laporan baru";
+        }
+        if ($summary['updated'] > 0) {
+            $parts[] = "{$summary['updated']} diperbarui";
+        }
+        if ($summary['skipped'] > 0) {
+            $parts[] = "{$summary['skipped']} dilewati (sudah ada)";
+        }
+        if ($summary['photos_extracted'] > 0) {
+            $parts[] = "{$summary['photos_extracted']} foto diekstrak";
+        }
+
+        $message = 'Import PDF LHP Holsite selesai: '.implode(', ', $parts).'.';
+        if (! empty($summary['warnings'])) {
+            $message .= ' Catatan: '.implode(' ', array_slice($summary['warnings'], 0, 2));
+        }
+
+        return redirect()->back()->with('success', $message);
+    }
+
+    /**
+     * Download PDF for a daily field report (LHP) — supports 'client' (no purchase costs) & 'company' (full) versions.
      */
     public function pdfDailyReport(
         Request $request,
@@ -502,10 +567,31 @@ class ConstructionProjectPhase2Controller extends Controller
         $this->authorizeProject($request, $project);
         abort_unless($report->project_id === $project->id, 404);
 
+        $audience = $request->query('audience') === 'client' ? 'client' : 'company';
+        $isClientVersion = $audience === 'client';
+
         $report->load('creator:id,name');
         $office = OfficeSetting::current();
         $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
         $snapshot = $this->phase2->buildDailyReportAutoSnapshot($project, $report->report_date->format('Y-m-d'));
+
+        $idMonthsLong = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ];
+        $rd = $report->report_date;
+        $reportDateLong = $rd
+            ? $rd->format('d').' '.($idMonthsLong[(int) $rd->month] ?? $rd->format('F')).' '.$rd->format('Y')
+            : '-';
+
+        $weatherLabel = match ($report->weather_morning) {
+            'cerah' => 'Cerah',
+            'berawan' => 'Mendung',
+            'hujan_ringan' => 'Hujan',
+            'hujan_deras' => 'Hujan Lebat',
+            default => ConstructionDailyReport::WEATHERS[$report->weather_morning] ?? $report->weather_morning,
+        };
 
         $embeddedPhotos = [];
         foreach ($report->photos ?? [] as $photo) {
@@ -515,12 +601,15 @@ class ConstructionProjectPhase2Controller extends Controller
             $embeddedPhotos[] = [
                 'type' => (string) ($photo['type'] ?? 'progress'),
                 'caption' => $photo['caption'] ?? null,
-                'work_item_index' => $photo['work_item_index'] ?? null,
+                'work_item_index' => isset($photo['work_item_index']) && $photo['work_item_index'] !== ''
+                    ? (int) $photo['work_item_index']
+                    : null,
                 'data_uri' => $this->resolveDataUri((string) $photo['url']),
             ];
         }
 
         $slug = Str::slug($project->resolvedProjectCode().'-'.$report->ref_no) ?: 'lhp';
+        $prefix = $isClientVersion ? 'LHP-Klien' : 'LHP-Perusahaan';
 
         return Pdf::loadView('construction.daily-report-pdf', [
             'project' => $project,
@@ -529,9 +618,13 @@ class ConstructionProjectPhase2Controller extends Controller
             'embeddedPhotos' => $embeddedPhotos,
             'office' => $office,
             'logoDataUri' => $logoDataUri,
+            'audience' => $audience,
+            'isClientVersion' => $isClientVersion,
+            'reportDateLong' => $reportDateLong,
+            'weatherLabel' => $weatherLabel,
         ])
             ->setPaper('a4', 'portrait')
-            ->download("LHP-{$slug}.pdf");
+            ->download("{$prefix}-{$slug}.pdf");
     }
 
     private function resolveDataUri(string $relativePath): ?string

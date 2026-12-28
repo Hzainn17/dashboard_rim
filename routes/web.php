@@ -91,6 +91,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/proyek/{project}/payrolls/{payroll}', [ConstructionProjectPhase2Controller::class, 'destroyPayroll'])->name('projects.payrolls.destroy');
         Route::get('/proyek/{project}/payrolls/{payroll}/pdf', [ConstructionProjectPhase2Controller::class, 'pdfPayroll'])->name('projects.payrolls.pdf');
         Route::post('/proyek/{project}/daily-reports', [ConstructionProjectPhase2Controller::class, 'storeDailyReport'])->name('projects.daily-reports.store');
+        Route::post('/proyek/{project}/daily-reports/import-pdf', [ConstructionProjectPhase2Controller::class, 'importDailyReportsPdf'])->name('projects.daily-reports.import-pdf');
         Route::patch('/proyek/{project}/daily-reports/{report}/status', [ConstructionProjectPhase2Controller::class, 'updateDailyReportStatus'])->name('projects.daily-reports.status');
         Route::delete('/proyek/{project}/daily-reports/{report}', [ConstructionProjectPhase2Controller::class, 'destroyDailyReport'])->name('projects.daily-reports.destroy');
         Route::get('/proyek/{project}/daily-reports/{report}/pdf', [ConstructionProjectPhase2Controller::class, 'pdfDailyReport'])->name('projects.daily-reports.pdf');

@@ -4,14 +4,18 @@ import { router } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowLeft,
+    Building2,
     Calendar,
     ClipboardList,
     Cloud,
     CloudRain,
     CloudSun,
+    CloudUpload,
+    Download,
     Edit3,
     Eye,
     FileText,
+    FileUp,
     ImagePlus,
     Info,
     LayoutGrid,
@@ -222,6 +226,61 @@ export function ProjectDailyReportsTab({
 
     const [lightboxState, setLightboxState] = useState<{ images: LightboxImage[]; index: number } | null>(null);
     const [selectedInvoice, setSelectedInvoice] = useState<DailyReportPurchaseInvoice | null>(null);
+    const [exportPdfReport, setExportPdfReport] = useState<DailyReportRow | null>(null);
+    const [importModalOpen, setImportModalOpen] = useState(false);
+    const [importFiles, setImportFiles] = useState<File[]>([]);
+    const [importOverwrite, setImportOverwrite] = useState(false);
+    const [importDragging, setImportDragging] = useState(false);
+    const [importing, setImporting] = useState(false);
+
+    const addImportFiles = (fileList: FileList | null) => {
+        if (!fileList) {
+            return;
+        }
+        const pdfs = Array.from(fileList).filter(
+            (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'),
+        );
+        if (pdfs.length === 0) {
+            return;
+        }
+        setImportFiles((prev) => {
+            const seen = new Set(prev.map((f) => `${f.name}-${f.size}`));
+            const merged = [...prev];
+            for (const f of pdfs) {
+                const key = `${f.name}-${f.size}`;
+                if (!seen.has(key) && merged.length < 50) {
+                    merged.push(f);
+                    seen.add(key);
+                }
+            }
+            return merged;
+        });
+    };
+
+    const submitImportPdfs = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (importFiles.length === 0 || importing) {
+            return;
+        }
+        setImporting(true);
+        router.post(
+            route('construction.projects.daily-reports.import-pdf', projectId),
+            {
+                pdfs: importFiles,
+                overwrite: importOverwrite ? 1 : 0,
+            },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                onSuccess: () => {
+                    setImportModalOpen(false);
+                    setImportFiles([]);
+                    setImportOverwrite(false);
+                },
+                onFinish: () => setImporting(false),
+            },
+        );
+    };
 
     useEffect(() => {
         if (initialReportId) {
@@ -1217,13 +1276,14 @@ export function ProjectDailyReportsTab({
                                     </div>
 
                                     <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                                        <a
-                                            href={route('construction.projects.daily-reports.pdf', [projectId, selectedReport.id])}
+                                        <button
+                                            type="button"
+                                            onClick={() => setExportPdfReport(selectedReport)}
                                             className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-slate-50 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
                                         >
                                             <Send className="h-3.5 w-3.5" />
-                                            Bagikan sebagai PDF
-                                        </a>
+                                            Unduh / Bagikan PDF
+                                        </button>
                                         <button
                                             type="button"
                                             onClick={() => openEditForm(selectedReport)}
@@ -1603,7 +1663,15 @@ export function ProjectDailyReportsTab({
                         </div>
                     </div>
 
-                    <div className="flex justify-end">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setImportModalOpen(true)}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700"
+                        >
+                            <FileUp className="h-3.5 w-3.5" />
+                            Import PDF Holsite
+                        </button>
                         <button
                             type="button"
                             onClick={openCreateForm}
@@ -1740,13 +1808,14 @@ export function ProjectDailyReportsTab({
                                                     >
                                                         <Edit3 className="h-3 w-3" />
                                                     </button>
-                                                    <a
-                                                        href={route('construction.projects.daily-reports.pdf', [projectId, rep.id])}
-                                                        title="Unduh PDF"
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setExportPdfReport(rep)}
+                                                        title="Unduh PDF (Klien / Perusahaan)"
                                                         className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                                                     >
                                                         <Send className="h-3 w-3" />
-                                                    </a>
+                                                    </button>
                                                     <button
                                                         type="button"
                                                         onClick={() => handleDeleteReport(rep)}
@@ -1834,6 +1903,236 @@ export function ProjectDailyReportsTab({
                                     Lihat Lampiran Nota
                                 </a>
                             )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Modal: Bulk Import PDF LHP Holsite */}
+            {importModalOpen && (
+                <div
+                    onClick={() => !importing && setImportModalOpen(false)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                >
+                    <form
+                        onSubmit={submitImportPdfs}
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-[#F4F7FB] shadow-2xl"
+                    >
+                        <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 px-6 py-4">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-blue-600 shadow-2xs">
+                                    <FileUp className="h-5 w-5" />
+                                </span>
+                                <div>
+                                    <h3 className="text-base font-bold text-slate-900">Import PDF LHP Holsite</h3>
+                                    <p className="text-xs text-slate-500">
+                                        Mendukung format <strong>Versi Klien</strong> maupun <strong>Versi Perusahaan</strong> — foto ikut diekstrak.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                disabled={importing}
+                                onClick={() => setImportModalOpen(false)}
+                                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 hover:text-slate-900"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <div className="flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
+                            <div
+                                onDragOver={(e) => {
+                                    e.preventDefault();
+                                    setImportDragging(true);
+                                }}
+                                onDragLeave={() => setImportDragging(false)}
+                                onDrop={(e) => {
+                                    e.preventDefault();
+                                    setImportDragging(false);
+                                    addImportFiles(e.dataTransfer.files);
+                                }}
+                                className={cn(
+                                    'flex flex-col items-center justify-center rounded-2xl border-2 border-dashed bg-white px-5 py-8 text-center transition',
+                                    importDragging ? 'border-blue-400 bg-blue-50/70' : 'border-slate-200 hover:border-slate-300',
+                                )}
+                            >
+                                <CloudUpload className="h-8 w-8 text-blue-500" />
+                                <p className="mt-2 text-xs font-bold text-slate-800">
+                                    Tarik banyak file PDF LHP Holsite ke sini
+                                </p>
+                                <p className="mt-1 text-[11px] text-slate-400">
+                                    Format .pdf · maks 50 file sekali import · 15 MB per file
+                                </p>
+                                <label className="mt-3.5 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100">
+                                    <FileText className="h-3.5 w-3.5 text-slate-500" />
+                                    Pilih File PDF
+                                    <input
+                                        type="file"
+                                        accept=".pdf,application/pdf"
+                                        multiple
+                                        className="hidden"
+                                        onChange={(e) => {
+                                            addImportFiles(e.target.files);
+                                            e.currentTarget.value = '';
+                                        }}
+                                    />
+                                </label>
+                            </div>
+
+                            {importFiles.length > 0 && (
+                                <div className="rounded-2xl border border-slate-200 bg-white p-3.5">
+                                    <div className="mb-2 flex items-center justify-between text-xs">
+                                        <span className="font-bold text-slate-800">
+                                            {importFiles.length} file PDF siap diimpor
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setImportFiles([])}
+                                            className="font-semibold text-rose-600 hover:underline"
+                                        >
+                                            Hapus semua
+                                        </button>
+                                    </div>
+                                    <ul className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                                        {importFiles.map((file, idx) => (
+                                            <li
+                                                key={`${file.name}-${file.size}-${idx}`}
+                                                className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-1.5 text-xs"
+                                            >
+                                                <div className="flex min-w-0 items-center gap-2">
+                                                    <FileText className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                                                    <span className="truncate font-medium text-slate-700">{file.name}</span>
+                                                    <span className="shrink-0 text-[10.5px] text-slate-400">
+                                                        {(file.size / 1024).toFixed(0)} KB
+                                                    </span>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setImportFiles((prev) => prev.filter((_, i) => i !== idx))}
+                                                    className="rounded p-0.5 text-slate-400 hover:text-rose-600"
+                                                >
+                                                    <X className="h-3.5 w-3.5" />
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
+
+                            <label className="flex cursor-pointer items-center gap-2.5 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-700">
+                                <input
+                                    type="checkbox"
+                                    checked={importOverwrite}
+                                    onChange={(e) => setImportOverwrite(e.target.checked)}
+                                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                                />
+                                <span>
+                                    Timpa laporan jika sudah ada LHP pada <strong>tanggal yang sama</strong>
+                                </span>
+                            </label>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-3 border-t border-slate-200/80 bg-white px-6 py-3.5">
+                            <span className="text-[11px] text-slate-500">
+                                Tanggal, cuaca, pekerjaan, foto Sebelum/Sesudah, kendala &amp; penginput diekstrak otomatis.
+                            </span>
+                            <div className="flex shrink-0 items-center gap-2">
+                                <button
+                                    type="button"
+                                    disabled={importing}
+                                    onClick={() => setImportModalOpen(false)}
+                                    className="h-9 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={importFiles.length === 0 || importing}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm hover:brightness-105 disabled:opacity-50"
+                                >
+                                    <FileUp className="h-3.5 w-3.5" />
+                                    {importing ? 'Mengimpor...' : `Import ${importFiles.length || ''} PDF`}
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {/* Modal: Pilih Versi Export PDF (Klien vs Perusahaan) */}
+            {exportPdfReport && (
+                <div
+                    onClick={() => setExportPdfReport(null)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
+                    >
+                        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
+                            <div>
+                                <h3 className="text-base font-bold text-slate-900">Unduh PDF Laporan Harian</h3>
+                                <p className="mt-0.5 text-xs text-slate-500">
+                                    {exportPdfReport.ref_no} · {exportPdfReport.report_date_short || exportPdfReport.report_date_formatted}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setExportPdfReport(null)}
+                                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:bg-slate-50"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <div className="space-y-3 p-5">
+                            <a
+                                href={route('construction.projects.daily-reports.pdf', {
+                                    project: projectId,
+                                    report: exportPdfReport.id,
+                                    audience: 'client',
+                                })}
+                                onClick={() => setExportPdfReport(null)}
+                                className="group flex items-start gap-3.5 rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/80 to-white p-4 transition hover:border-emerald-400 hover:shadow-md"
+                            >
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+                                    <Users className="h-5 w-5" />
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <p className="text-sm font-bold text-slate-900">Versi Klien</p>
+                                        <Download className="h-4 w-4 text-emerald-600 transition group-hover:translate-y-0.5" />
+                                    </div>
+                                    <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-600">
+                                        Cuaca, kehadiran, item pekerjaan, foto Sebelum/Sesudah, kendala &amp; catatan — <strong>tanpa nominal pembelian material</strong>.
+                                    </p>
+                                </div>
+                            </a>
+
+                            <a
+                                href={route('construction.projects.daily-reports.pdf', {
+                                    project: projectId,
+                                    report: exportPdfReport.id,
+                                    audience: 'company',
+                                })}
+                                onClick={() => setExportPdfReport(null)}
+                                className="group flex items-start gap-3.5 rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50/80 to-white p-4 transition hover:border-amber-400 hover:shadow-md"
+                            >
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F2744] text-amber-300 shadow-xs">
+                                    <Building2 className="h-5 w-5" />
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <p className="text-sm font-bold text-slate-900">Versi Perusahaan (Internal)</p>
+                                        <Download className="h-4 w-4 text-amber-600 transition group-hover:translate-y-0.5" />
+                                    </div>
+                                    <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-600">
+                                        Laporan lengkap termasuk tabel <strong>Pembelian Material, Supplier, Status &amp; Total Nominal</strong>.
+                                    </p>
+                                </div>
+                            </a>
                         </div>
                     </div>
                 </div>
