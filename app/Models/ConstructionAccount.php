@@ -8,8 +8,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
-    'code', 'name', 'account_type', 'bank_name', 'account_number',
-    'account_holder', 'opening_balance', 'project_id', 'is_active', 'notes',
+    'code', 'name', 'account_type', 'instrument_type', 'card_color', 'bank_name',
+    'account_number', 'account_holder', 'opening_balance', 'project_id', 'is_active', 'notes',
 ])]
 class ConstructionAccount extends Model
 {

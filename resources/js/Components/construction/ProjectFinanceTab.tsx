@@ -81,6 +81,7 @@ interface ProjectFinanceTabProps {
     onBackToHub: () => void;
     onOpenTxModal: () => void;
     onOpenAddCardModal: () => void;
+    onEditCard?: (account: BankCardAccount) => void;
     onOpenTopUpModal?: () => void;
     onOpenPettyExpenseModal?: () => void;
 }
@@ -175,6 +176,7 @@ export function ProjectFinanceTab({
     onBackToHub,
     onOpenTxModal,
     onOpenAddCardModal,
+    onEditCard,
     onOpenTopUpModal,
     onOpenPettyExpenseModal,
 }: ProjectFinanceTabProps) {
@@ -897,6 +899,7 @@ export function ProjectFinanceTab({
                             selectedAccountId={selectedAccountId}
                             onSelectAccount={handleSelectBankAccount}
                             onAddCard={onOpenAddCardModal}
+                            onEditCard={onEditCard}
                         />
                         {selectedBankAccount && (
                             <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
@@ -1049,6 +1052,7 @@ export function ProjectFinanceTab({
                             accounts={pettyCashAccounts}
                             selectedAccountId={selectedPettyId}
                             onSelectAccount={setSelectedPettyId}
+                            onEditCard={onEditCard}
                             title="Kas Lapangan"
                             showAddCard={false}
                             showHint={false}

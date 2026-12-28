@@ -218,4 +218,44 @@ class ConstructionHolsiteMigrationTest extends TestCase
         $this->assertSame(8000000, $debt->fresh()->paid_amount);
         $this->assertSame(112000000, $finance->computeProjectMetrics($project)['unpaid_payables']);
     }
+
+    public function test_account_update_persists_account_type_instrument_and_card_color(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $account = ConstructionAccount::query()->create([
+            'code' => 'KAS-0099',
+            'name' => 'Annisa Intan Kencana',
+            'account_type' => 'petty_cash',
+            'bank_name' => 'Kas Lapangan',
+            'opening_balance' => 1000000,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->put(route('construction.accounts.update', $account), [
+                'name' => 'Annisa Intan Kencana',
+                'account_type' => 'bank',
+                'instrument_type' => 'bank',
+                'card_color' => 'indigo',
+                'bank_name' => 'Bank BCA',
+                'account_number' => '7751201790',
+                'opening_balance' => 15000000,
+            ])
+            ->assertRedirect();
+
+        $fresh = $account->fresh();
+        $this->assertSame('bank', $fresh->account_type);
+        $this->assertSame('bank', $fresh->instrument_type);
+        $this->assertSame('indigo', $fresh->card_color);
+        $this->assertSame('Bank BCA', $fresh->bank_name);
+        $this->assertSame('7751201790', $fresh->account_number);
+        $this->assertSame(15000000, $fresh->opening_balance);
+
+        $computed = collect(app(ConstructionFinanceService::class)->computeAccountBalances()['accounts'])
+            ->firstWhere('id', $account->id);
+
+        $this->assertNotNull($computed);
+        $this->assertSame('bank', $computed['instrument_type']);
+        $this->assertSame('indigo', $computed['card_color']);
+    }
 }

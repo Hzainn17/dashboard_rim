@@ -8,7 +8,6 @@ import {
     Building2,
     Calendar,
     ClipboardCheck,
-    CreditCard,
     FileBarChart2,
     FileText,
     Handshake,
@@ -23,14 +22,11 @@ import {
     Sparkles,
     Trash2,
     Wallet,
-    Wifi,
     Wrench,
     X,
 } from 'lucide-react';
-import {
-    BankCardAccount,
-    getBankCardTheme,
-} from '@/Components/construction/BankCardWallet';
+import { AccountCardModal } from '@/Components/construction/AccountCardModal';
+import { BankCardAccount } from '@/Components/construction/BankCardWallet';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { ProjectAttendanceTab } from '@/Components/construction/ProjectAttendanceTab';
 import { ProjectDailyReportsTab } from '@/Components/construction/ProjectDailyReportsTab';
@@ -272,30 +268,9 @@ export default function ConstructionProjectShow({
     const [clientPayModal, setClientPayModal] = useState(false);
     const [txModal, setTxModal] = useState(false);
     const [cardModal, setCardModal] = useState(false);
+    const [editingCard, setEditingCard] = useState<BankCardAccount | null>(null);
     const [payDebtTarget, setPayDebtTarget] = useState<DebtRow | null>(null);
     const [hubPillarFilter, setHubPillarFilter] = useState<string>('all');
-
-    const cardForm = useForm({
-        name: '',
-        account_type: 'bank' as 'bank' | 'petty_cash',
-        bank_name: 'BCA',
-        account_number: '',
-        account_holder: '',
-        opening_balance: 0,
-        project_id: String(project.id),
-        notes: '',
-    });
-
-    const submitNewCard = (e: React.FormEvent) => {
-        e.preventDefault();
-        cardForm.post(route('construction.accounts.store'), {
-            preserveScroll: true,
-            onSuccess: () => {
-                setCardModal(false);
-                cardForm.reset('name', 'account_number', 'account_holder', 'opening_balance', 'notes');
-            },
-        });
-    };
 
     const statusMeta = PROJECT_STATUS_META[project.status] ?? PROJECT_STATUS_META.ongoing;
 
@@ -1032,7 +1007,14 @@ export default function ConstructionProjectShow({
                         categories={categories}
                         onBackToHub={() => openModule('hub')}
                         onOpenTxModal={() => setTxModal(true)}
-                        onOpenAddCardModal={() => setCardModal(true)}
+                        onOpenAddCardModal={() => {
+                            setEditingCard(null);
+                            setCardModal(true);
+                        }}
+                        onEditCard={(acc) => {
+                            setEditingCard(acc);
+                            setCardModal(true);
+                        }}
                         onOpenTopUpModal={openPettyTopUpModal}
                         onOpenPettyExpenseModal={openPettyExpenseModal}
                     />
@@ -1788,164 +1770,16 @@ export default function ConstructionProjectShow({
                 </div>
             )}
 
-            {/* Modal Tambah Kartu / Rekening Baru */}
-            {cardModal && (() => {
-                const previewTheme = getBankCardTheme(
-                    cardForm.data.bank_name,
-                    cardForm.data.name,
-                    cardForm.data.account_type,
-                    0,
-                );
-                return (
-                    <div
-                        onClick={() => setCardModal(false)}
-                        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
-                    >
-                        <div
-                            onClick={(e) => e.stopPropagation()}
-                            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl"
-                        >
-                            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                                <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                                    <CreditCard className="h-4 w-4 text-sky-600" />
-                                    Tambah Kartu / Rekening Baru
-                                </h2>
-                                <button
-                                    type="button"
-                                    onClick={() => setCardModal(false)}
-                                    className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
-                                >
-                                    <X className="h-4 w-4" />
-                                </button>
-                            </div>
-
-                            <form onSubmit={submitNewCard} className="space-y-4 p-5">
-                                <div
-                                    className={cn(
-                                        'relative mx-auto h-[146px] w-full max-w-[290px] overflow-hidden rounded-2xl bg-gradient-to-br p-4 text-white shadow-xl transition-all duration-300',
-                                        previewTheme.gradient,
-                                    )}
-                                >
-                                    <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_15%,rgba(255,255,255,0.22),transparent_48%)]" />
-                                    <div className={cn('pointer-events-none absolute -right-8 -bottom-10 h-32 w-32 rounded-full blur-2xl', previewTheme.orb)} />
-                                    <div className="relative z-10 flex h-full flex-col justify-between">
-                                        <div className="flex items-center justify-between">
-                                            <p className="text-[11px] font-extrabold tracking-[0.12em] uppercase">{previewTheme.label}</p>
-                                            <Wifi className="h-3.5 w-3.5 rotate-90 text-white/60" />
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            <span className={cn('h-5 w-7 rounded-[4px] bg-gradient-to-br shadow-inner', previewTheme.chip)} />
-                                            <p className="font-num text-base font-bold">{formatRp(cardForm.data.opening_balance)}</p>
-                                        </div>
-                                        <div className="flex items-end justify-between gap-2 text-[11px]">
-                                            <p className="truncate font-medium text-white/90">{cardForm.data.name || 'Nama Rekening / Kas'}</p>
-                                            <p className="font-mono shrink-0 text-[10px] text-white/75">{cardForm.data.account_number || '•••• 0000'}</p>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="grid grid-cols-2 gap-3">
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Tipe Akun *</label>
-                                        <select
-                                            value={cardForm.data.account_type}
-                                            onChange={(e) => cardForm.setData('account_type', e.target.value as 'bank' | 'petty_cash')}
-                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold"
-                                        >
-                                            <option value="bank">Rekening Bank</option>
-                                            <option value="petty_cash">Kas Lapangan / Kecil</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Saldo Awal (Rp)</label>
-                                        <input
-                                            type="number"
-                                            value={cardForm.data.opening_balance}
-                                            onChange={(e) => cardForm.setData('opening_balance', Number(e.target.value || 0))}
-                                            className="font-num mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
-                                        />
-                                    </div>
-                                </div>
-
-                                {cardForm.data.account_type === 'bank' && (
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Bank</label>
-                                        <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                            {['BCA', 'Mandiri', 'BNI', 'BRI', 'BSI', 'CIMB'].map((b) => (
-                                                <button
-                                                    key={b}
-                                                    type="button"
-                                                    onClick={() => cardForm.setData('bank_name', b)}
-                                                    className={cn(
-                                                        'rounded-full px-3 py-1 text-[11px] font-semibold transition',
-                                                        cardForm.data.bank_name.toLowerCase() === b.toLowerCase()
-                                                            ? 'bg-[#12203B] text-white'
-                                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
-                                                    )}
-                                                >
-                                                    {b}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-                                )}
-
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Nama Rekening / Kas *</label>
-                                    <input
-                                        type="text"
-                                        required
-                                        value={cardForm.data.name}
-                                        onChange={(e) => cardForm.setData('name', e.target.value)}
-                                        placeholder="Misal: BCA Proyek / Kas Mandor"
-                                        className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                    />
-                                </div>
-
-                                <div className="grid grid-cols-2 gap-3">
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">No. Rekening</label>
-                                        <input
-                                            type="text"
-                                            value={cardForm.data.account_number}
-                                            onChange={(e) => cardForm.setData('account_number', e.target.value)}
-                                            placeholder="Opsional"
-                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 font-mono text-xs"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Atas Nama</label>
-                                        <input
-                                            type="text"
-                                            value={cardForm.data.account_holder}
-                                            onChange={(e) => cardForm.setData('account_holder', e.target.value)}
-                                            placeholder="Opsional"
-                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-                                    <button
-                                        type="button"
-                                        onClick={() => setCardModal(false)}
-                                        className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
-                                    >
-                                        Batal
-                                    </button>
-                                    <button
-                                        type="submit"
-                                        disabled={cardForm.processing}
-                                        className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1B3158]"
-                                    >
-                                        {cardForm.processing ? 'Menyimpan...' : 'Simpan Kartu'}
-                                    </button>
-                                </div>
-                            </form>
-                        </div>
-                    </div>
-                );
-            })()}
+            {/* Modal Tambah / Edit Rekening (Holsite 1:1) */}
+            <AccountCardModal
+                open={cardModal}
+                account={editingCard}
+                defaultProjectId={String(project.id)}
+                onClose={() => {
+                    setCardModal(false);
+                    setEditingCard(null);
+                }}
+            />
         </ConstructionShell>
     );
 }

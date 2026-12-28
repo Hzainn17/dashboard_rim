@@ -1122,6 +1122,8 @@ class ConstructionController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'account_type' => ['required', Rule::in(['bank', 'petty_cash'])],
+            'instrument_type' => ['nullable', Rule::in(['bank', 'ewallet', 'cash'])],
+            'card_color' => ['nullable', 'string', 'max:32'],
             'bank_name' => ['nullable', 'string', 'max:100'],
             'account_number' => ['nullable', 'string', 'max:64'],
             'account_holder' => ['nullable', 'string', 'max:255'],
@@ -1132,11 +1134,14 @@ class ConstructionController extends Controller
 
         $prefix = $validated['account_type'] === 'petty_cash' ? 'KAS' : 'BNK';
         $code = $this->finance->nextCode('construction_accounts', 'code', $prefix, 4);
+        $instrumentType = $validated['instrument_type'] ?? ($validated['account_type'] === 'petty_cash' ? 'cash' : 'bank');
 
         ConstructionAccount::query()->create([
             'code' => $code,
             'name' => trim($validated['name']),
             'account_type' => $validated['account_type'],
+            'instrument_type' => $instrumentType,
+            'card_color' => $validated['card_color'] ?? null,
             'bank_name' => $validated['bank_name'] ?? null,
             'account_number' => $validated['account_number'] ?? null,
             'account_holder' => $validated['account_holder'] ?? null,
@@ -1155,6 +1160,9 @@ class ConstructionController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'account_type' => ['nullable', Rule::in(['bank', 'petty_cash'])],
+            'instrument_type' => ['nullable', Rule::in(['bank', 'ewallet', 'cash'])],
+            'card_color' => ['nullable', 'string', 'max:32'],
             'bank_name' => ['nullable', 'string', 'max:100'],
             'account_number' => ['nullable', 'string', 'max:64'],
             'account_holder' => ['nullable', 'string', 'max:255'],
@@ -1166,6 +1174,9 @@ class ConstructionController extends Controller
 
         $account->update([
             'name' => trim($validated['name']),
+            'account_type' => $validated['account_type'] ?? $account->account_type,
+            'instrument_type' => $validated['instrument_type'] ?? $account->instrument_type,
+            'card_color' => array_key_exists('card_color', $validated) ? $validated['card_color'] : $account->card_color,
             'bank_name' => $validated['bank_name'] ?? null,
             'account_number' => $validated['account_number'] ?? null,
             'account_holder' => $validated['account_holder'] ?? null,

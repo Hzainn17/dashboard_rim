@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useState } from 'react';
-import { Eye, EyeOff, Plus, Wifi } from 'lucide-react';
+import { Eye, EyeOff, Pencil, Plus, Wifi } from 'lucide-react';
 import { formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 
@@ -9,10 +9,15 @@ export interface BankCardAccount {
     code: string;
     name: string;
     account_type: 'bank' | 'petty_cash';
+    instrument_type?: string | null;
+    card_color?: string | null;
     bank_name: string | null;
     account_number: string | null;
     account_holder?: string | null;
+    opening_balance?: number;
     balance: number;
+    project_id?: number | null;
+    notes?: string | null;
     allocations: Array<{
         key: string;
         code: string;
@@ -21,6 +26,98 @@ export interface BankCardAccount {
         balance: number;
     }>;
 }
+
+export interface CardColorPreset {
+    key: string;
+    label: string;
+    swatchClass: string;
+    gradient: string;
+    orb: string;
+    chip: string;
+}
+
+export const CARD_COLOR_PRESETS: CardColorPreset[] = [
+    {
+        key: 'amber',
+        label: 'Amber',
+        swatchClass: 'bg-gradient-to-br from-[#FBBF24] to-[#EA580C]',
+        gradient: 'from-[#F59E0B] via-[#EA580C] to-[#C2410C]',
+        orb: 'bg-amber-200/30',
+        chip: 'from-yellow-100 via-amber-200 to-amber-400',
+    },
+    {
+        key: 'slate',
+        label: 'Slate',
+        swatchClass: 'bg-gradient-to-br from-[#475569] to-[#0F172A]',
+        gradient: 'from-[#1E293B] via-[#0F172A] to-[#020617]',
+        orb: 'bg-slate-400/20',
+        chip: 'from-amber-200 via-yellow-200 to-amber-400',
+    },
+    {
+        key: 'emerald',
+        label: 'Emerald',
+        swatchClass: 'bg-gradient-to-br from-[#34D399] to-[#047857]',
+        gradient: 'from-[#10B981] via-[#059669] to-[#047857]',
+        orb: 'bg-emerald-200/30',
+        chip: 'from-amber-200 via-yellow-100 to-amber-300',
+    },
+    {
+        key: 'violet',
+        label: 'Violet',
+        swatchClass: 'bg-gradient-to-br from-[#A78BFA] to-[#6D28D9]',
+        gradient: 'from-[#8B5CF6] via-[#7C3AED] to-[#5B21B6]',
+        orb: 'bg-violet-200/30',
+        chip: 'from-amber-200 via-yellow-100 to-amber-300',
+    },
+    {
+        key: 'rose',
+        label: 'Rose',
+        swatchClass: 'bg-gradient-to-br from-[#FB7185] to-[#E11D48]',
+        gradient: 'from-[#F43F5E] via-[#E11D48] to-[#BE123C]',
+        orb: 'bg-rose-200/30',
+        chip: 'from-amber-200 via-yellow-100 to-amber-300',
+    },
+    {
+        key: 'cyan',
+        label: 'Cyan',
+        swatchClass: 'bg-gradient-to-br from-[#22D3EE] to-[#0E7490]',
+        gradient: 'from-[#06B6D4] via-[#0891B2] to-[#0E7490]',
+        orb: 'bg-cyan-200/30',
+        chip: 'from-amber-200 via-yellow-100 to-amber-300',
+    },
+    {
+        key: 'orange',
+        label: 'Orange',
+        swatchClass: 'bg-gradient-to-br from-[#FB923C] to-[#C2410C]',
+        gradient: 'from-[#F97316] via-[#EA580C] to-[#9A3412]',
+        orb: 'bg-orange-200/30',
+        chip: 'from-yellow-100 via-amber-200 to-amber-400',
+    },
+    {
+        key: 'pink',
+        label: 'Pink',
+        swatchClass: 'bg-gradient-to-br from-[#F472B6] to-[#BE185D]',
+        gradient: 'from-[#EC4899] via-[#DB2777] to-[#9D174D]',
+        orb: 'bg-pink-200/30',
+        chip: 'from-amber-200 via-yellow-100 to-amber-300',
+    },
+    {
+        key: 'blue',
+        label: 'Blue',
+        swatchClass: 'bg-gradient-to-br from-[#60A5FA] to-[#1D4ED8]',
+        gradient: 'from-[#3B82F6] via-[#2563EB] to-[#1D4ED8]',
+        orb: 'bg-sky-200/30',
+        chip: 'from-amber-200 via-yellow-100 to-amber-300',
+    },
+    {
+        key: 'indigo',
+        label: 'Deep Blue',
+        swatchClass: 'bg-gradient-to-br from-[#2563EB] to-[#1E3A8A]',
+        gradient: 'from-[#2563EB] via-[#1D4ED8] to-[#1E3A8A]',
+        orb: 'bg-sky-300/25',
+        chip: 'from-amber-200 via-yellow-100 to-amber-300',
+    },
+];
 
 export interface BankCardTheme {
     gradient: string;
@@ -34,7 +131,20 @@ export function getBankCardTheme(
     accountName: string | null | undefined,
     accountType: 'bank' | 'petty_cash',
     fallbackIndex = 0,
+    cardColor?: string | null,
 ): BankCardTheme {
+    if (cardColor) {
+        const preset = CARD_COLOR_PRESETS.find((p) => p.key === cardColor);
+        if (preset) {
+            return {
+                gradient: preset.gradient,
+                orb: preset.orb,
+                chip: preset.chip,
+                label: (bankName || (accountType === 'petty_cash' ? 'KAS KECIL' : 'REKENING BANK')).toUpperCase(),
+            };
+        }
+    }
+
     const key = `${bankName || ''} ${accountName || ''}`.toLowerCase();
 
     if (accountType === 'petty_cash') {
@@ -138,6 +248,7 @@ interface BankCardWalletProps {
     selectedAccountId: number | null;
     onSelectAccount: (accountId: number | null) => void;
     onAddCard?: () => void;
+    onEditCard?: (account: BankCardAccount) => void;
     title?: string;
     showHeader?: boolean;
     showAddCard?: boolean;
@@ -150,6 +261,7 @@ export function BankCardWallet({
     selectedAccountId,
     onSelectAccount,
     onAddCard,
+    onEditCard,
     title = 'Kartu & Rekening',
     showHeader = true,
     showAddCard = true,
@@ -204,7 +316,13 @@ export function BankCardWallet({
                     }}
                 >
                     {accounts.map((acc, index) => {
-                        const theme = getBankCardTheme(acc.bank_name, acc.name, acc.account_type, index);
+                        const theme = getBankCardTheme(
+                            acc.bank_name,
+                            acc.name,
+                            acc.account_type,
+                            index,
+                            acc.card_color,
+                        );
                         const isHovered = hoveredIndex === index;
                         const isAfterHovered = hoveredIndex !== null && index === hoveredIndex + 1;
                         const isSelected = selectedAccountId === acc.id;
@@ -270,6 +388,20 @@ export function BankCardWallet({
 
                                         <div className="relative flex shrink-0 items-center gap-1.5">
                                             <Wifi className="h-3.5 w-3.5 rotate-90 text-white/60" />
+                                            {onEditCard && (
+                                                <button
+                                                    type="button"
+                                                    aria-label="Edit Rekening"
+                                                    title="Edit Rekening"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        onEditCard(acc);
+                                                    }}
+                                                    className="flex h-6 w-6 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-xs transition hover:bg-white/30"
+                                                >
+                                                    <Pencil className="h-3 w-3" />
+                                                </button>
+                                            )}
                                             <button
                                                 type="button"
                                                 aria-label={isRevealed ? 'Sembunyikan Saldo' : 'Tampilkan Saldo'}

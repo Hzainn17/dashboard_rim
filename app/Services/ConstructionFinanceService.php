@@ -554,6 +554,8 @@ class ConstructionFinanceService
                 'code' => $acc->code,
                 'name' => $acc->name,
                 'account_type' => $acc->account_type,
+                'instrument_type' => $acc->instrument_type ?: ($acc->account_type === 'petty_cash' ? 'cash' : 'bank'),
+                'card_color' => $acc->card_color,
                 'bank_name' => $acc->bank_name,
                 'account_number' => $acc->account_number,
                 'account_holder' => $acc->account_holder,
