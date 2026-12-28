@@ -1083,6 +1083,7 @@ export default function ConstructionProjectShow({
                         projectId={project.id}
                         projectCode={project.project_code}
                         projectName={project.name}
+                        clientName={project.client_name}
                         projectProgressPercent={project.progress_percent}
                         currentUserName={auth?.user?.name || project.owner_name}
                         todayIso={todayIso}

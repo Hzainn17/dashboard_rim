@@ -206,6 +206,15 @@ class ConstructionDailyReportPdfImportTest extends TestCase
         $this->assertStringContainsString('application/pdf', (string) $companyRes->headers->get('content-type'));
         $this->assertStringContainsString('LHP-Perusahaan-', (string) $companyRes->headers->get('content-disposition'));
 
+        $inlineRes = $this->actingAs($admin)->get(route('construction.projects.daily-reports.pdf', [
+            'project' => $project->id,
+            'report' => $report->id,
+            'audience' => 'client',
+            'inline' => 1,
+        ]));
+        $inlineRes->assertOk();
+        $this->assertStringContainsString('inline;', (string) $inlineRes->headers->get('content-disposition'));
+
         // Verify Blade output hides purchase costs on client version and shows them on company version
         $snapshot = app(ConstructionPhase2Service::class)->buildDailyReportAutoSnapshot($project, '2026-12-19');
         $snapshot['purchases']['invoices'] = [
@@ -245,11 +254,13 @@ class ConstructionDailyReportPdfImportTest extends TestCase
 
         $this->assertStringNotContainsString('PEMBELIAN MATERIAL', $clientHtml);
         $this->assertStringNotContainsString('Bintang Putra', $clientHtml);
-        $this->assertStringContainsString('VERSI KLIEN', $clientHtml);
+        $this->assertStringNotContainsString('VERSI KLIEN', $clientHtml);
+        $this->assertStringNotContainsString('VERSI PERUSAHAAN', $clientHtml);
 
         $this->assertStringContainsString('PEMBELIAN MATERIAL', $companyHtml);
         $this->assertStringContainsString('Bintang Putra', $companyHtml);
         $this->assertStringContainsString('Rp 120.000', $companyHtml);
-        $this->assertStringContainsString('VERSI PERUSAHAAN', $companyHtml);
+        $this->assertStringNotContainsString('VERSI PERUSAHAAN', $companyHtml);
+        $this->assertStringNotContainsString('VERSI KLIEN', $companyHtml);
     }
 }

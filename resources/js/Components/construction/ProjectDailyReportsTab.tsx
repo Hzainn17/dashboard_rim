@@ -4,14 +4,13 @@ import { router } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowLeft,
-    Building2,
     Calendar,
+    CalendarRange,
     ClipboardList,
     Cloud,
     CloudRain,
     CloudSun,
     CloudUpload,
-    Download,
     Edit3,
     Eye,
     FileText,
@@ -31,6 +30,8 @@ import {
     X,
 } from 'lucide-react';
 import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
+import { DailyReportShareModal } from '@/Components/construction/DailyReportShareModal';
+import { PeriodicDailyReportModal } from '@/Components/construction/PeriodicDailyReportModal';
 import { ImageLightbox, LightboxImage } from '@/Components/ImageLightbox';
 import { formatRp, WEATHER_META } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -53,6 +54,7 @@ interface ProjectDailyReportsTabProps {
     projectId: number;
     projectCode: string;
     projectName: string;
+    clientName?: string;
     projectProgressPercent: number;
     currentUserName: string;
     todayIso: string;
@@ -189,6 +191,7 @@ export function ProjectDailyReportsTab({
     projectId,
     projectCode,
     projectName,
+    clientName = 'Klien',
     projectProgressPercent,
     currentUserName,
     todayIso,
@@ -227,6 +230,7 @@ export function ProjectDailyReportsTab({
     const [lightboxState, setLightboxState] = useState<{ images: LightboxImage[]; index: number } | null>(null);
     const [selectedInvoice, setSelectedInvoice] = useState<DailyReportPurchaseInvoice | null>(null);
     const [exportPdfReport, setExportPdfReport] = useState<DailyReportRow | null>(null);
+    const [periodicModalOpen, setPeriodicModalOpen] = useState(false);
     const [importModalOpen, setImportModalOpen] = useState(false);
     const [importFiles, setImportFiles] = useState<File[]>([]);
     const [importOverwrite, setImportOverwrite] = useState(false);
@@ -1666,6 +1670,15 @@ export function ProjectDailyReportsTab({
                     <div className="flex flex-wrap items-center justify-end gap-2">
                         <button
                             type="button"
+                            onClick={() => setPeriodicModalOpen(true)}
+                            disabled={dailyReports.length === 0}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700 disabled:opacity-45"
+                        >
+                            <CalendarRange className="h-3.5 w-3.5" />
+                            Export Periodik
+                        </button>
+                        <button
+                            type="button"
                             onClick={() => setImportModalOpen(true)}
                             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700"
                         >
@@ -2061,82 +2074,44 @@ export function ProjectDailyReportsTab({
                 </div>
             )}
 
-            {/* Modal: Pilih Versi Export PDF (Klien vs Perusahaan) */}
-            {exportPdfReport && (
-                <div
-                    onClick={() => setExportPdfReport(null)}
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
-                >
-                    <div
-                        onClick={(e) => e.stopPropagation()}
-                        className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
-                    >
-                        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4">
-                            <div>
-                                <h3 className="text-base font-bold text-slate-900">Unduh PDF Laporan Harian</h3>
-                                <p className="mt-0.5 text-xs text-slate-500">
-                                    {exportPdfReport.ref_no} · {exportPdfReport.report_date_short || exportPdfReport.report_date_formatted}
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setExportPdfReport(null)}
-                                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:bg-slate-50"
-                            >
-                                <X className="h-4 w-4" />
-                            </button>
-                        </div>
+            {/* Modal: Pratinjau A4 & Bagikan / Unduh PDF LHP */}
+            <DailyReportShareModal
+                report={exportPdfReport}
+                projectId={projectId}
+                projectCode={projectCode}
+                projectName={projectName}
+                onClose={() => setExportPdfReport(null)}
+            />
 
-                        <div className="space-y-3 p-5">
-                            <a
-                                href={route('construction.projects.daily-reports.pdf', {
-                                    project: projectId,
-                                    report: exportPdfReport.id,
-                                    audience: 'client',
-                                })}
-                                onClick={() => setExportPdfReport(null)}
-                                className="group flex items-start gap-3.5 rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/80 to-white p-4 transition hover:border-emerald-400 hover:shadow-md"
-                            >
-                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
-                                    <Users className="h-5 w-5" />
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <p className="text-sm font-bold text-slate-900">Versi Klien</p>
-                                        <Download className="h-4 w-4 text-emerald-600 transition group-hover:translate-y-0.5" />
-                                    </div>
-                                    <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-600">
-                                        Cuaca, kehadiran, item pekerjaan, foto Sebelum/Sesudah, kendala &amp; catatan — <strong>tanpa nominal pembelian material</strong>.
-                                    </p>
-                                </div>
-                            </a>
-
-                            <a
-                                href={route('construction.projects.daily-reports.pdf', {
-                                    project: projectId,
-                                    report: exportPdfReport.id,
-                                    audience: 'company',
-                                })}
-                                onClick={() => setExportPdfReport(null)}
-                                className="group flex items-start gap-3.5 rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50/80 to-white p-4 transition hover:border-amber-400 hover:shadow-md"
-                            >
-                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F2744] text-amber-300 shadow-xs">
-                                    <Building2 className="h-5 w-5" />
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <p className="text-sm font-bold text-slate-900">Versi Perusahaan (Internal)</p>
-                                        <Download className="h-4 w-4 text-amber-600 transition group-hover:translate-y-0.5" />
-                                    </div>
-                                    <p className="mt-0.5 text-[11.5px] leading-relaxed text-slate-600">
-                                        Laporan lengkap termasuk tabel <strong>Pembelian Material, Supplier, Status &amp; Total Nominal</strong>.
-                                    </p>
-                                </div>
-                            </a>
-                        </div>
-                    </div>
-                </div>
-            )}
+            {/* Modal: Export Laporan Periodik (Mingguan / Bulanan / Pilih Tanggal) */}
+            <PeriodicDailyReportModal
+                open={periodicModalOpen}
+                allowProjectSelection={false}
+                projects={[{ id: projectId, code: projectCode, name: projectName, client_name: clientName }]}
+                reports={dailyReports.map((r) => ({
+                    id: r.id,
+                    ref_no: r.ref_no,
+                    project_id: projectId,
+                    project_code: projectCode,
+                    project_name: projectName,
+                    client_name: clientName,
+                    project_progress_percent: projectProgressPercent,
+                    report_date: r.report_date,
+                    report_date_formatted: r.report_date_short || r.report_date_formatted,
+                    report_day_name: r.report_day_name,
+                    weather_morning: r.weather_morning,
+                    progress_percent: r.progress_percent,
+                    status: r.status,
+                    work_summary: r.work_summary,
+                    work_items: r.work_items ?? [],
+                    issues: r.issues,
+                    tomorrow_plan: r.tomorrow_plan,
+                    photos: r.photos ?? [],
+                    creator_name: r.creator_name,
+                    auto_snapshot: r.auto_snapshot,
+                }))}
+                onClose={() => setPeriodicModalOpen(false)}
+            />
 
             {lightboxState && (
                 <ImageLightbox

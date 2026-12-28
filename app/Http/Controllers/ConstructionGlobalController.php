@@ -17,17 +17,21 @@ use App\Models\ConstructionTransaction;
 use App\Models\ConstructionWagePayroll;
 use App\Models\ConstructionWorker;
 use App\Models\ConstructionWorkerAdvance;
-use App\Models\ConstructionWorkerAttendance;
 use App\Models\Employee;
+use App\Models\OfficeSetting;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\ConstructionFinanceService;
+use App\Services\ConstructionPhase2Service;
 use App\Services\HolsiteCsvImportService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -451,35 +455,62 @@ class ConstructionGlobalController extends Controller
     /**
      * Dedicated company-wide LHP (Daily Reports) page (/konstruksi/kantor/lhp).
      */
-    public function officeDailyReports(Request $request): Response
+    public function officeDailyReports(Request $request, ConstructionPhase2Service $phase2): Response
     {
         $this->authorizeWorkspace($request);
 
         $dailyReportsRaw = ConstructionDailyReport::query()
-            ->with(['project:id,name,project_code'])
+            ->with([
+                'project:id,name,project_code,client_name,location,progress_percent',
+                'creator:id,name',
+            ])
             ->orderByDesc('report_date')
             ->orderByDesc('id')
-            ->limit(100)
+            ->limit(300)
             ->get();
 
-        $attendanceCountsByKey = [];
-        foreach ($dailyReportsRaw as $rep) {
-            if ($rep->report_date) {
-                $dStr = $rep->report_date->format('Y-m-d');
-                $key = "{$rep->project_id}:{$dStr}";
-                if (! isset($attendanceCountsByKey[$key])) {
-                    $attendanceCountsByKey[$key] = ConstructionWorkerAttendance::query()
-                        ->where('project_id', $rep->project_id)
-                        ->whereDate('attendance_date', $dStr)
-                        ->whereIn('status', ['present', 'half_day', 'late'])
-                        ->count();
-                }
-            }
-        }
+        $idDaysUpper = [
+            Carbon::SUNDAY => 'MINGGU',
+            Carbon::MONDAY => 'SENIN',
+            Carbon::TUESDAY => 'SELASA',
+            Carbon::WEDNESDAY => 'RABU',
+            Carbon::THURSDAY => 'KAMIS',
+            Carbon::FRIDAY => 'JUMAT',
+            Carbon::SATURDAY => 'SABTU',
+        ];
+        $idMonthsShort = [
+            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
+            5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
+            9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        ];
 
-        $reports = $dailyReportsRaw->map(function (ConstructionDailyReport $rep) use ($attendanceCountsByKey): array {
-            $dStr = $rep->report_date?->format('Y-m-d') ?? '';
-            $key = "{$rep->project_id}:{$dStr}";
+        $reports = $dailyReportsRaw->map(function (ConstructionDailyReport $rep) use ($phase2, $idDaysUpper, $idMonthsShort): array {
+            $d = $rep->report_date;
+            $dStr = $d?->format('Y-m-d') ?? '';
+            $snapshot = ($rep->project && $dStr !== '')
+                ? $phase2->buildDailyReportAutoSnapshot($rep->project, $dStr)
+                : [
+                    'attendance' => [
+                        'present_count' => 0,
+                        'half_day_count' => 0,
+                        'sick_count' => 0,
+                        'permit_count' => 0,
+                        'absent_count' => 0,
+                        'total_workers_present' => 0,
+                        'total_overtime_hours' => 0,
+                        'total_wage' => 0,
+                        'by_role' => [],
+                    ],
+                    'purchases' => [
+                        'purchases_count' => 0,
+                        'total_spend' => 0,
+                        'items' => [],
+                        'invoices' => [],
+                    ],
+                ];
+
+            $shortMonth = $d ? ($idMonthsShort[(int) $d->month] ?? $d->format('M')) : '';
+            $dayName = $d ? ($idDaysUpper[$d->dayOfWeek] ?? strtoupper($d->format('l'))) : '-';
 
             return [
                 'id' => $rep->id,
@@ -487,12 +518,25 @@ class ConstructionGlobalController extends Controller
                 'project_id' => $rep->project_id,
                 'project_code' => $rep->project?->resolvedProjectCode() ?? '-',
                 'project_name' => $rep->project?->name ?? '-',
-                'report_date_formatted' => $rep->report_date?->translatedFormat('d M Y') ?? '-',
+                'client_name' => $rep->project?->client_name ?? 'Klien',
+                'project_progress_percent' => (int) ($rep->project?->progress_percent ?? 0),
+                'report_date' => $dStr,
+                'report_date_formatted' => $d ? $d->format('d')." {$shortMonth} ".$d->format('Y') : '-',
+                'report_date_short' => $d ? $d->format('d')." {$shortMonth} ".$d->format('Y') : '-',
+                'report_day_name' => $dayName,
+                'weather_morning' => $rep->weather_morning ?? 'cerah',
+                'weather_afternoon' => $rep->weather_afternoon ?? ($rep->weather_morning ?? 'cerah'),
                 'weather_label' => ConstructionDailyReport::WEATHERS[$rep->weather_morning] ?? $rep->weather_morning ?? '-',
-                'worker_count' => $attendanceCountsByKey[$key] ?? 0,
-                'progress_percent' => (int) ($rep->progress_percent ?? 0),
+                'worker_count' => (int) ($snapshot['attendance']['total_workers_present'] ?? 0),
+                'progress_percent' => (int) ($rep->progress_percent ?? ($rep->project?->progress_percent ?? 0)),
                 'status' => $rep->status ?? 'draft',
-                'work_summary' => $rep->work_summary,
+                'work_summary' => $rep->work_summary ?? '',
+                'work_items' => $rep->work_items ?? [],
+                'issues' => $rep->issues,
+                'tomorrow_plan' => $rep->tomorrow_plan,
+                'photos' => $rep->photos ?? [],
+                'creator_name' => $rep->creator?->name ?? 'Admin Konstruksi',
+                'auto_snapshot' => $snapshot,
                 'pdf_url' => route('construction.projects.daily-reports.pdf', [$rep->project_id, $rep->id]),
             ];
         })->values();
@@ -502,6 +546,7 @@ class ConstructionGlobalController extends Controller
                 'id' => $p->id,
                 'code' => $p->resolvedProjectCode(),
                 'name' => $p->name,
+                'client_name' => $p->client_name,
             ])
             ->values();
 
@@ -515,6 +560,244 @@ class ConstructionGlobalController extends Controller
             'projects' => $projects,
             'reports' => $reports,
         ]);
+    }
+
+    /**
+     * Generate compiled Periodic Daily Report PDF (Weekly / Monthly / Selected Dates / Multi-Project).
+     */
+    public function pdfPeriodicDailyReports(Request $request, ConstructionPhase2Service $phase2): HttpResponse
+    {
+        $this->authorizeWorkspace($request);
+
+        $accessibleProjectIds = $this->accessibleFieldProjects()->pluck('id')->all();
+        abort_if(empty($accessibleProjectIds), 404);
+
+        $audience = $request->query('audience') === 'company' ? 'company' : 'client';
+        $isClientVersion = $audience === 'client';
+        $includePhotos = $request->boolean('include_photos', true);
+        $periodPreset = (string) $request->query('period_preset', 'weekly');
+        $statusFilter = (string) $request->query('status', 'all');
+
+        $reportIds = collect((array) $request->query('report_ids', []))
+            ->map(fn ($v): int => (int) $v)
+            ->filter(fn (int $id): bool => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        $projectIds = collect((array) $request->query('project_ids', []))
+            ->map(fn ($v): int => (int) $v)
+            ->filter(fn (int $id): bool => in_array($id, $accessibleProjectIds, true))
+            ->unique()
+            ->values()
+            ->all();
+
+        $query = ConstructionDailyReport::query()
+            ->with([
+                'project:id,name,project_code,client_name,location,progress_percent',
+                'creator:id,name',
+            ])
+            ->whereIn('project_id', $accessibleProjectIds);
+
+        if (! empty($reportIds)) {
+            $query->whereIn('id', $reportIds);
+        } else {
+            if (! empty($projectIds)) {
+                $query->whereIn('project_id', $projectIds);
+            }
+            if ($request->filled('date_from')) {
+                $query->whereDate('report_date', '>=', (string) $request->query('date_from'));
+            }
+            if ($request->filled('date_to')) {
+                $query->whereDate('report_date', '<=', (string) $request->query('date_to'));
+            }
+            if (in_array($statusFilter, ['final', 'draft'], true)) {
+                $query->where('status', $statusFilter);
+            }
+        }
+
+        $reports = $query
+            ->orderBy('project_id')
+            ->orderBy('report_date')
+            ->orderBy('id')
+            ->get();
+
+        $idDaysTitle = [
+            Carbon::SUNDAY => 'Minggu',
+            Carbon::MONDAY => 'Senin',
+            Carbon::TUESDAY => 'Selasa',
+            Carbon::WEDNESDAY => 'Rabu',
+            Carbon::THURSDAY => 'Kamis',
+            Carbon::FRIDAY => 'Jumat',
+            Carbon::SATURDAY => 'Sabtu',
+        ];
+        $idMonthsLong = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ];
+        $formatIndoLong = function (?Carbon $date) use ($idMonthsLong): string {
+            if (! $date) {
+                return '-';
+            }
+
+            return $date->format('d').' '.($idMonthsLong[(int) $date->month] ?? $date->format('F')).' '.$date->format('Y');
+        };
+        $weatherLabelOf = fn (?string $key): string => match ($key) {
+            'cerah' => 'Cerah',
+            'berawan' => 'Mendung',
+            'hujan_ringan' => 'Hujan',
+            'hujan_deras' => 'Hujan Lebat',
+            default => ConstructionDailyReport::WEATHERS[$key ?? ''] ?? ($key ?: '-'),
+        };
+
+        $periodTitle = match ($periodPreset) {
+            'monthly' => 'Laporan Progres Bulanan',
+            'weekly' => 'Laporan Progres Mingguan',
+            default => 'Kompilasi Laporan Harian Proyek',
+        };
+
+        $groups = [];
+        foreach ($reports->groupBy('project_id') as $groupReports) {
+            /** @var ConstructionDailyReport|null $first */
+            $first = $groupReports->first();
+            $proj = $first?->project;
+            if (! $proj) {
+                continue;
+            }
+
+            $weatherCounts = [];
+            $totalWorkItems = 0;
+            $totalPhotos = 0;
+            $totalWorkersSum = 0;
+            $totalPurchasesCount = 0;
+            $totalPurchasesSpend = 0;
+            $entries = [];
+
+            foreach ($groupReports as $rep) {
+                $rd = $rep->report_date;
+                $dStr = $rd ? $rd->format('Y-m-d') : '';
+                $snapshot = $dStr !== '' ? $phase2->buildDailyReportAutoSnapshot($proj, $dStr) : [
+                    'attendance' => ['present_count' => 0, 'half_day_count' => 0, 'sick_count' => 0, 'permit_count' => 0, 'absent_count' => 0, 'total_workers_present' => 0],
+                    'purchases' => ['purchases_count' => 0, 'total_spend' => 0, 'invoices' => []],
+                ];
+
+                $wLabel = $weatherLabelOf($rep->weather_morning);
+                $weatherCounts[$wLabel] = ($weatherCounts[$wLabel] ?? 0) + 1;
+
+                $workItems = is_array($rep->work_items) ? array_values($rep->work_items) : [];
+                $rawPhotos = is_array($rep->photos) ? $rep->photos : [];
+                $totalWorkItems += count($workItems) > 0 ? count($workItems) : 1;
+                $totalPhotos += count($rawPhotos);
+                $workersPresent = (int) ($snapshot['attendance']['total_workers_present'] ?? 0);
+                $totalWorkersSum += $workersPresent;
+                $totalPurchasesCount += (int) ($snapshot['purchases']['purchases_count'] ?? 0);
+                $totalPurchasesSpend += (int) ($snapshot['purchases']['total_spend'] ?? 0);
+
+                $embeddedPhotos = [];
+                if ($includePhotos) {
+                    foreach ($rawPhotos as $photo) {
+                        if (! is_array($photo) || empty($photo['url'])) {
+                            continue;
+                        }
+                        $embeddedPhotos[] = [
+                            'type' => (string) ($photo['type'] ?? 'progress'),
+                            'caption' => $photo['caption'] ?? null,
+                            'work_item_index' => isset($photo['work_item_index']) && $photo['work_item_index'] !== ''
+                                ? (int) $photo['work_item_index']
+                                : null,
+                            'data_uri' => $this->resolveDataUri((string) $photo['url']),
+                        ];
+                    }
+                }
+
+                $entries[] = [
+                    'id' => $rep->id,
+                    'ref_no' => $rep->ref_no,
+                    'date_iso' => $dStr,
+                    'day_name' => $rd ? ($idDaysTitle[$rd->dayOfWeek] ?? '') : '',
+                    'date_long' => $formatIndoLong($rd),
+                    'date_short' => $rd ? $rd->format('d/m/Y') : '-',
+                    'weather_label' => $wLabel,
+                    'progress_percent' => $rep->progress_percent,
+                    'work_summary' => $rep->work_summary ?? '',
+                    'work_items' => $workItems,
+                    'issues' => $rep->issues,
+                    'tomorrow_plan' => $rep->tomorrow_plan,
+                    'reporter_name' => $rep->creator?->name ?? 'Admin Konstruksi',
+                    'workers_present' => $workersPresent,
+                    'attendance' => $snapshot['attendance'],
+                    'purchases_count' => (int) ($snapshot['purchases']['purchases_count'] ?? 0),
+                    'purchases_spend' => (int) ($snapshot['purchases']['total_spend'] ?? 0),
+                    'purchase_invoices' => $snapshot['purchases']['invoices'] ?? [],
+                    'embedded_photos' => $embeddedPhotos,
+                    'photo_count' => count($rawPhotos),
+                ];
+            }
+
+            $minDate = $groupReports->min('report_date');
+            $maxDate = $groupReports->max('report_date');
+            $latestProgress = $groupReports->last()?->progress_percent ?? $proj->progress_percent ?? 0;
+
+            $groups[] = [
+                'project' => $proj,
+                'project_code' => $proj->resolvedProjectCode(),
+                'project_name' => $proj->name,
+                'client_name' => $proj->client_name ?: 'Klien',
+                'location' => $proj->cleanLocation() ?: '-',
+                'progress_percent' => (int) $latestProgress,
+                'total_reports' => count($entries),
+                'weather_summary' => collect($weatherCounts)
+                    ->map(fn (int $cnt, string $lbl): string => "{$cnt} {$lbl}")
+                    ->implode(' · '),
+                'total_work_items' => $totalWorkItems,
+                'total_photos' => $totalPhotos,
+                'avg_workers_present' => count($entries) > 0 ? round($totalWorkersSum / count($entries), 1) : 0,
+                'total_purchases_count' => $totalPurchasesCount,
+                'total_purchases_spend' => $totalPurchasesSpend,
+                'date_range_label' => ($minDate && $maxDate && $minDate->equalTo($maxDate))
+                    ? $formatIndoLong($minDate)
+                    : $formatIndoLong($minDate).' – '.$formatIndoLong($maxDate),
+                'entries' => $entries,
+            ];
+        }
+
+        $office = OfficeSetting::current();
+        $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
+        $stampDataUri = $this->resolveDataUri('/rim-stamp.png');
+        $signatureDataUri = $this->resolveDataUri('/rim-signature.png');
+
+        $slugPart = count($groups) === 1
+            ? Str::slug($groups[0]['project_code'].'-'.$periodPreset)
+            : Str::slug('multi-proyek-'.$periodPreset);
+        $filename = 'Laporan-Periodik-'.($slugPart ?: 'lhp').'-'.Carbon::today()->format('Ymd').'.pdf';
+
+        $pdf = Pdf::loadView('construction.periodic-daily-report-pdf', [
+            'periodTitle' => $periodTitle,
+            'isClientVersion' => $isClientVersion,
+            'includePhotos' => $includePhotos,
+            'groups' => $groups,
+            'generatedDateLong' => $formatIndoLong(Carbon::today()),
+            'office' => $office,
+            'logoDataUri' => $logoDataUri,
+            'stampDataUri' => $stampDataUri,
+            'signatureDataUri' => $signatureDataUri,
+        ])->setPaper('a4', 'portrait');
+
+        return $request->boolean('inline')
+            ? $pdf->stream($filename)
+            : $pdf->download($filename);
+    }
+
+    private function resolveDataUri(string $relativePath): ?string
+    {
+        $path = public_path(ltrim($relativePath, '/'));
+        if (! is_file($path)) {
+            return null;
+        }
+        $mime = mime_content_type($path) ?: 'image/png';
+
+        return "data:{$mime};base64,".base64_encode((string) file_get_contents($path));
     }
 
     /**

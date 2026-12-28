@@ -14,17 +14,6 @@
         .header-divider { border-top: 1px solid #cbd5e1; margin: 10px 0 14px; }
         .doc-title { font-size: 12px; font-weight: bold; color: #0f172a; }
         .doc-sub { font-size: 8.8px; color: #475569; margin-top: 2px; }
-        .audience-pill {
-            display: inline-block;
-            padding: 2px 8px;
-            border-radius: 10px;
-            font-size: 7.5px;
-            font-weight: bold;
-            letter-spacing: 0.5px;
-            text-transform: uppercase;
-        }
-        .audience-client { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
-        .audience-company { background: #fffbeb; color: #b45309; border: 1px solid #fcd34d; }
         .kpi-grid { margin-top: 12px; margin-bottom: 16px; border-collapse: separate; border-spacing: 7px 0; margin-left: -7px; margin-right: -7px; width: calc(100% + 14px); }
         .kpi-card { border: 1px solid #e2e8f0; border-radius: 6px; padding: 9px 11px; vertical-align: top; background: #ffffff; width: 33.33%; }
         .kpi-label { font-size: 7px; font-weight: bold; color: #64748b; letter-spacing: 0.6px; text-transform: uppercase; }
@@ -85,7 +74,7 @@
         <table>
             <tr>
                 <td>Daily Report (LHP) &middot; {{ $project->resolvedProjectCode() }} — {{ $project->name }}</td>
-                <td style="text-align: right;">{{ $isClientVersion ? 'Versi Klien' : 'Versi Perusahaan' }} &middot; {{ $report->ref_no }}</td>
+                <td style="text-align: right;">{{ $report->ref_no }}</td>
             </tr>
         </table>
     </div>
@@ -112,20 +101,11 @@
 
     <div class="header-divider"></div>
 
-    <!-- Title + Audience Pill -->
-    <table>
-        <tr>
-            <td style="vertical-align: top;">
-                <div class="doc-title">Daily Report (LHP)</div>
-                <div class="doc-sub">{{ $project->resolvedProjectCode() }} — {{ $project->name }}</div>
-            </td>
-            <td style="text-align: right; vertical-align: top; width: 150px;">
-                <span class="audience-pill {{ $isClientVersion ? 'audience-client' : 'audience-company' }}">
-                    {{ $isClientVersion ? 'VERSI KLIEN' : 'VERSI PERUSAHAAN' }}
-                </span>
-            </td>
-        </tr>
-    </table>
+    <!-- Title -->
+    <div>
+        <div class="doc-title">Daily Report (LHP)</div>
+        <div class="doc-sub">{{ $project->resolvedProjectCode() }} — {{ $project->name }}</div>
+    </div>
 
     <!-- 3 KPI Cards -->
     <table class="kpi-grid">

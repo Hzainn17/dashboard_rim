@@ -610,8 +610,9 @@ class ConstructionProjectPhase2Controller extends Controller
 
         $slug = Str::slug($project->resolvedProjectCode().'-'.$report->ref_no) ?: 'lhp';
         $prefix = $isClientVersion ? 'LHP-Klien' : 'LHP-Perusahaan';
+        $filename = "{$prefix}-{$slug}.pdf";
 
-        return Pdf::loadView('construction.daily-report-pdf', [
+        $pdf = Pdf::loadView('construction.daily-report-pdf', [
             'project' => $project,
             'report' => $report,
             'snapshot' => $snapshot,
@@ -622,9 +623,11 @@ class ConstructionProjectPhase2Controller extends Controller
             'isClientVersion' => $isClientVersion,
             'reportDateLong' => $reportDateLong,
             'weatherLabel' => $weatherLabel,
-        ])
-            ->setPaper('a4', 'portrait')
-            ->download("{$prefix}-{$slug}.pdf");
+        ])->setPaper('a4', 'portrait');
+
+        return $request->boolean('inline')
+            ? $pdf->stream($filename)
+            : $pdf->download($filename);
     }
 
     private function resolveDataUri(string $relativePath): ?string

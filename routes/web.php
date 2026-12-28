@@ -132,6 +132,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/kantor/inventaris-alat', [ConstructionGlobalController::class, 'officeEquipment'])->name('office.equipment');
         Route::get('/kantor/stok-material', [ConstructionGlobalController::class, 'officeMaterials'])->name('office.materials');
         Route::get('/kantor/lhp', [ConstructionGlobalController::class, 'officeDailyReports'])->name('office.daily-reports');
+        Route::get('/kantor/lhp/export-pdf', [ConstructionGlobalController::class, 'pdfPeriodicDailyReports'])->name('office.daily-reports.export-pdf');
         Route::get('/kantor/absensi', [ConstructionGlobalController::class, 'officeAttendance'])->name('office.attendance');
         Route::get('/kantor/karyawan-gaji', [ConstructionGlobalController::class, 'officeWorkforce'])->name('office.workforce');
         Route::get('/kantor/migrasi-data', [ConstructionGlobalController::class, 'officeMigration'])->name('office.migration');

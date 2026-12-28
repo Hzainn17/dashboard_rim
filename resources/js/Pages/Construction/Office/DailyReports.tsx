@@ -1,23 +1,17 @@
 import * as React from 'react';
 import { useMemo, useState } from 'react';
 import { Head, Link } from '@inertiajs/react';
-import { ArrowLeft, ClipboardList, FileDown } from 'lucide-react';
+import { ArrowLeft, CalendarRange, ClipboardList, FileDown } from 'lucide-react';
+import {
+    PeriodicDailyReportModal,
+    PeriodicReportItem,
+} from '@/Components/construction/PeriodicDailyReportModal';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 
-interface ReportRow {
-    id: number;
-    ref_no: string;
-    project_id: number;
-    project_code: string;
-    project_name: string;
-    report_date_formatted: string;
-    weather_label: string;
+interface ReportRow extends PeriodicReportItem {
     worker_count: number;
-    progress_percent: number;
-    status: string;
-    work_summary: string | null;
     pdf_url: string;
 }
 
@@ -28,7 +22,7 @@ interface Props extends PageProps {
         draft_count: number;
         projects_count: number;
     };
-    projects: Array<{ id: number; code: string; name: string }>;
+    projects: Array<{ id: number; code: string; name: string; client_name?: string }>;
     reports: ReportRow[];
 }
 
@@ -36,6 +30,7 @@ export default function OfficeDailyReports({ summary, projects, reports }: Props
     const [searchQuery, setSearchQuery] = useState('');
     const [projectFilter, setProjectFilter] = useState('all');
     const [statusFilter, setStatusFilter] = useState('all');
+    const [periodicModalOpen, setPeriodicModalOpen] = useState(false);
 
     const filtered = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
@@ -110,6 +105,15 @@ export default function OfficeDailyReports({ summary, projects, reports }: Props
                             <option value="final">Final</option>
                             <option value="draft">Draft</option>
                         </select>
+                        <button
+                            type="button"
+                            disabled={reports.length === 0}
+                            onClick={() => setPeriodicModalOpen(true)}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-45"
+                        >
+                            <CalendarRange className="h-3.5 w-3.5" />
+                            Export Laporan Periodik
+                        </button>
                     </div>
                 </div>
 
@@ -212,6 +216,13 @@ export default function OfficeDailyReports({ summary, projects, reports }: Props
                         </table>
                     </div>
                 </div>
+                <PeriodicDailyReportModal
+                    open={periodicModalOpen}
+                    allowProjectSelection
+                    projects={projects}
+                    reports={reports}
+                    onClose={() => setPeriodicModalOpen(false)}
+                />
             </div>
         </ConstructionShell>
     );
