@@ -13,6 +13,7 @@ import {
     Wrench,
     X,
 } from 'lucide-react';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
 import {
     formatRp,
@@ -472,11 +473,11 @@ export function ProjectEquipmentTab({
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Mulai Sewa</label>
-                                    <input type="date" required value={createForm.data.start_date} onChange={(e) => createForm.setData('start_date', e.target.value)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs" />
+                                    <ConstructionDatePicker required value={createForm.data.start_date} onChange={(val) => createForm.setData('start_date', val)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs" />
                                 </div>
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Rencana Kembali</label>
-                                    <input type="date" required value={createForm.data.end_date} onChange={(e) => createForm.setData('end_date', e.target.value)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs" />
+                                    <ConstructionDatePicker required value={createForm.data.end_date} onChange={(val) => createForm.setData('end_date', val)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs" />
                                 </div>
                             </div>
 
@@ -498,7 +499,7 @@ export function ProjectEquipmentTab({
                                 ) : (
                                     <div>
                                         <label className="text-xs font-semibold text-slate-700">Jatuh Tempo</label>
-                                        <input type="date" value={createForm.data.due_date} onChange={(e) => createForm.setData('due_date', e.target.value)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs" />
+                                        <ConstructionDatePicker value={createForm.data.due_date} onChange={(val) => createForm.setData('due_date', val)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs" />
                                     </div>
                                 )}
                             </div>
@@ -537,7 +538,7 @@ export function ProjectEquipmentTab({
                         >
                             <div>
                                 <label className="text-xs font-semibold text-slate-700">Tanggal Pengembalian</label>
-                                <input type="date" required value={returnForm.data.returned_at} onChange={(e) => returnForm.setData('returned_at', e.target.value)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs" />
+                                <ConstructionDatePicker required value={returnForm.data.returned_at} onChange={(val) => returnForm.setData('returned_at', val)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs" />
                             </div>
                             <div>
                                 <label className="text-xs font-semibold text-slate-700">Catatan Kondisi</label>

@@ -16,6 +16,7 @@ import {
     Wallet,
     X,
 } from 'lucide-react';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { formatCompactRp, formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -480,22 +481,21 @@ export function ProjectPayrollTab({
                             </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                            <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5">
-                                <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                                <input
-                                    type="date"
+                            <div className="inline-flex flex-wrap items-center gap-1.5">
+                                <ConstructionDatePicker
+                                    compact
                                     value={periodStart}
-                                    onChange={(e) => refreshRange(e.target.value, periodEnd)}
-                                    aria-label="Mulai periode mingguan"
-                                    className="border-0 bg-transparent text-xs font-semibold text-slate-700 outline-none"
+                                    onChange={(val) => refreshRange(val, periodEnd)}
+                                    ariaLabel="Mulai periode mingguan"
+                                    className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700"
                                 />
-                                <span className="text-xs text-slate-400">-</span>
-                                <input
-                                    type="date"
+                                <span className="text-xs text-slate-400">–</span>
+                                <ConstructionDatePicker
+                                    compact
                                     value={periodEnd}
-                                    onChange={(e) => refreshRange(periodStart, e.target.value)}
-                                    aria-label="Akhir periode mingguan"
-                                    className="border-0 bg-transparent text-xs font-semibold text-slate-700 outline-none"
+                                    onChange={(val) => refreshRange(periodStart, val)}
+                                    ariaLabel="Akhir periode mingguan"
+                                    className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700"
                                 />
                             </div>
                             <button
@@ -705,28 +705,25 @@ export function ProjectPayrollTab({
                         </div>
                         <div>
                             <label className="text-[10.5px] font-bold text-slate-500 uppercase">Periode Mulai</label>
-                            <input
-                                type="date"
+                            <ConstructionDatePicker
                                 value={periodStart}
-                                onChange={(e) => refreshRange(e.target.value, periodEnd)}
+                                onChange={(val) => refreshRange(val, periodEnd)}
                                 className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
                             />
                         </div>
                         <div>
                             <label className="text-[10.5px] font-bold text-slate-500 uppercase">Periode Akhir</label>
-                            <input
-                                type="date"
+                            <ConstructionDatePicker
                                 value={periodEnd}
-                                onChange={(e) => refreshRange(periodStart, e.target.value)}
+                                onChange={(val) => refreshRange(periodStart, val)}
                                 className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
                             />
                         </div>
                         <div>
                             <label className="text-[10.5px] font-bold text-slate-500 uppercase">Tanggal Bayar</label>
-                            <input
-                                type="date"
+                            <ConstructionDatePicker
                                 value={paymentDate}
-                                onChange={(e) => setPaymentDate(e.target.value)}
+                                onChange={setPaymentDate}
                                 className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
                             />
                         </div>
@@ -1169,11 +1166,10 @@ export function ProjectPayrollTab({
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Tanggal *</label>
-                                    <input
-                                        type="date"
+                                    <ConstructionDatePicker
                                         required
                                         value={kasbonForm.data.advance_date}
-                                        onChange={(e) => kasbonForm.setData('advance_date', e.target.value)}
+                                        onChange={(val) => kasbonForm.setData('advance_date', val)}
                                         className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
                                     />
                                 </div>

@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { AccountCardModal } from '@/Components/construction/AccountCardModal';
 import { BankCardAccount } from '@/Components/construction/BankCardWallet';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { ProjectAttendanceTab } from '@/Components/construction/ProjectAttendanceTab';
@@ -1213,10 +1214,9 @@ export default function ConstructionProjectShow({
                                 </div>
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Target Selesai</label>
-                                    <input
-                                        type="date"
+                                    <ConstructionDatePicker
                                         value={settingsForm.data.due_date}
-                                        onChange={(e) => settingsForm.setData('due_date', e.target.value)}
+                                        onChange={(val) => settingsForm.setData('due_date', val)}
                                         className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
                                     />
                                 </div>
@@ -1342,19 +1342,20 @@ export default function ConstructionProjectShow({
                                             placeholder="Nominal"
                                             className="col-span-3 h-8 rounded-lg border px-2 text-right text-xs font-bold"
                                         />
-                                        <input
-                                            type="date"
-                                            value={t.target_date}
-                                            onChange={(e) =>
-                                                termsForm.setData(
-                                                    'terms',
-                                                    termsForm.data.terms.map((x, i) =>
-                                                        i === idx ? { ...x, target_date: e.target.value } : x,
-                                                    ),
-                                                )
-                                            }
-                                            className="col-span-2 h-8 rounded-lg border px-1.5 text-[11px]"
-                                        />
+                                        <div className="col-span-2">
+                                            <ConstructionDatePicker
+                                                value={t.target_date}
+                                                onChange={(val) =>
+                                                    termsForm.setData(
+                                                        'terms',
+                                                        termsForm.data.terms.map((x, i) =>
+                                                            i === idx ? { ...x, target_date: val } : x,
+                                                        ),
+                                                    )
+                                                }
+                                                className="h-8 rounded-lg border px-1.5 text-[11px]"
+                                            />
+                                        </div>
                                         <button
                                             type="button"
                                             disabled={termsForm.data.terms.length <= 1}
@@ -1428,11 +1429,10 @@ export default function ConstructionProjectShow({
                                 </div>
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Tanggal</label>
-                                    <input
-                                        type="date"
+                                    <ConstructionDatePicker
                                         required
                                         value={txForm.data.transaction_date}
-                                        onChange={(e) => txForm.setData('transaction_date', e.target.value)}
+                                        onChange={(val) => txForm.setData('transaction_date', val)}
                                         className="mt-1 h-9 w-full rounded-xl border px-2.5 text-xs"
                                     />
                                 </div>
@@ -1580,11 +1580,10 @@ export default function ConstructionProjectShow({
                                 </div>
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Tanggal *</label>
-                                    <input
-                                        type="date"
+                                    <ConstructionDatePicker
                                         required
                                         value={debtPayForm.data.payment_date}
-                                        onChange={(e) => debtPayForm.setData('payment_date', e.target.value)}
+                                        onChange={(val) => debtPayForm.setData('payment_date', val)}
                                         className="mt-1 h-9 w-full rounded-xl border px-2.5 text-xs"
                                     />
                                 </div>

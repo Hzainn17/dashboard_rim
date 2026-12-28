@@ -26,6 +26,7 @@ import {
     Users,
     X,
 } from 'lucide-react';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { ImageLightbox, LightboxImage } from '@/Components/ImageLightbox';
 import { formatRp, WEATHER_META } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -540,12 +541,11 @@ export function ProjectDailyReportsTab({
                                     <label className="mb-1 block text-[11px] font-semibold text-slate-700">
                                         Tanggal Laporan <span className="text-rose-500">*</span>
                                     </label>
-                                    <input
-                                        type="date"
+                                    <ConstructionDatePicker
                                         required
                                         value={reportDate}
-                                        onChange={(e) => setReportDate(e.target.value)}
-                                        className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 outline-none focus:border-sky-400 focus:bg-white"
+                                        onChange={setReportDate}
+                                        className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800"
                                     />
                                 </div>
 

@@ -29,6 +29,7 @@ import {
     ProjectDirectoryItem,
     ProjectEditModal,
 } from '@/Components/construction/ProjectQuickModals';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { MemberAvatar } from '@/Components/dashboard/member-avatar';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
@@ -1152,22 +1153,20 @@ export default function ConstructionProjectsIndex({
                                 <div className="grid grid-cols-2 gap-3">
                                     <div>
                                         <label className="text-xs font-semibold text-slate-700">Mulai *</label>
-                                        <input
-                                            type="date"
+                                        <ConstructionDatePicker
                                             required
                                             value={form.data.start_date}
-                                            onChange={(e) => form.setData('start_date', e.target.value)}
-                                            className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-2.5 text-xs outline-none focus:border-[#1B3158]"
+                                            onChange={(val) => form.setData('start_date', val)}
+                                            className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
                                         />
                                     </div>
                                     <div>
                                         <label className="text-xs font-semibold text-slate-700">Target *</label>
-                                        <input
-                                            type="date"
+                                        <ConstructionDatePicker
                                             required
                                             value={form.data.due_date}
-                                            onChange={(e) => form.setData('due_date', e.target.value)}
-                                            className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-2.5 text-xs outline-none focus:border-[#1B3158]"
+                                            onChange={(val) => form.setData('due_date', val)}
+                                            className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
                                         />
                                     </div>
                                 </div>
@@ -1271,14 +1270,15 @@ export default function ConstructionProjectsIndex({
                                                     placeholder="Nominal"
                                                     className="col-span-3 h-8 rounded-lg border border-slate-200 px-2 text-right text-xs font-semibold"
                                                 />
-                                                <input
-                                                    type="date"
-                                                    value={t.target_date}
-                                                    onChange={(e) =>
-                                                        updateTerm(idx, { target_date: e.target.value })
-                                                    }
-                                                    className="col-span-2 h-8 rounded-lg border border-slate-200 px-1.5 text-[11px]"
-                                                />
+                                                <div className="col-span-2">
+                                                    <ConstructionDatePicker
+                                                        value={t.target_date}
+                                                        onChange={(val) =>
+                                                            updateTerm(idx, { target_date: val })
+                                                        }
+                                                        className="h-8 rounded-lg border border-slate-200 px-1.5 text-[11px]"
+                                                    />
+                                                </div>
                                                 <button
                                                     type="button"
                                                     onClick={() => removeTerm(idx)}

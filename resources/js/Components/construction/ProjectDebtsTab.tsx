@@ -23,6 +23,7 @@ import {
     Wrench,
     X,
 } from 'lucide-react';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { DEBT_CATEGORY_LABELS, formatRp, PAYMENT_STATUS_META } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -780,20 +781,18 @@ export function ProjectDebtsTab({
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className="font-semibold text-slate-700">Tanggal Transaksi *</label>
-                                    <input
-                                        type="date"
+                                    <ConstructionDatePicker
                                         required
                                         value={createForm.data.transaction_date}
-                                        onChange={(e) => createForm.setData('transaction_date', e.target.value)}
+                                        onChange={(val) => createForm.setData('transaction_date', val)}
                                         className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
                                     />
                                 </div>
                                 <div>
                                     <label className="font-semibold text-slate-700">Jatuh Tempo</label>
-                                    <input
-                                        type="date"
+                                    <ConstructionDatePicker
                                         value={createForm.data.due_date}
-                                        onChange={(e) => createForm.setData('due_date', e.target.value)}
+                                        onChange={(val) => createForm.setData('due_date', val)}
                                         className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
                                     />
                                 </div>

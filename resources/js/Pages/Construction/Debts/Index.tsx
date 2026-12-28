@@ -11,6 +11,7 @@ import {
     X,
 } from 'lucide-react';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import {
     DEBT_CATEGORY_LABELS,
@@ -486,20 +487,18 @@ export default function ConstructionDebtsIndex({
                                 </div>
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Tgl Transaksi *</label>
-                                    <input
-                                        type="date"
+                                    <ConstructionDatePicker
                                         required
                                         value={createForm.data.transaction_date}
-                                        onChange={(e) => createForm.setData('transaction_date', e.target.value)}
+                                        onChange={(val) => createForm.setData('transaction_date', val)}
                                         className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2 text-xs"
                                     />
                                 </div>
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Jatuh Tempo</label>
-                                    <input
-                                        type="date"
+                                    <ConstructionDatePicker
                                         value={createForm.data.due_date}
-                                        onChange={(e) => createForm.setData('due_date', e.target.value)}
+                                        onChange={(val) => createForm.setData('due_date', val)}
                                         className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2 text-xs"
                                     />
                                 </div>
@@ -598,11 +597,10 @@ export default function ConstructionDebtsIndex({
                                 </div>
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Tanggal Bayar *</label>
-                                    <input
-                                        type="date"
+                                    <ConstructionDatePicker
                                         required
                                         value={payForm.data.payment_date}
-                                        onChange={(e) => payForm.setData('payment_date', e.target.value)}
+                                        onChange={(val) => payForm.setData('payment_date', val)}
                                         className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
                                     />
                                 </div>

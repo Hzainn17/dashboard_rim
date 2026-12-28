@@ -20,6 +20,7 @@ import {
     X,
 } from 'lucide-react';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -459,16 +460,17 @@ export default function ConstructionOfficeMigration({
                                                     placeholder="Nominal"
                                                     className="col-span-4 h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-right text-xs font-semibold"
                                                 />
-                                                <input
-                                                    type="date"
-                                                    value={t.target_date}
-                                                    onChange={(e) =>
-                                                        setTerms((prev) =>
-                                                            prev.map((x, i) => (i === idx ? { ...x, target_date: e.target.value } : x)),
-                                                        )
-                                                    }
-                                                    className="col-span-2 h-8 rounded-lg border border-slate-200 bg-white px-1.5 text-[11px]"
-                                                />
+                                                <div className="col-span-2">
+                                                    <ConstructionDatePicker
+                                                        value={t.target_date}
+                                                        onChange={(val) =>
+                                                            setTerms((prev) =>
+                                                                prev.map((x, i) => (i === idx ? { ...x, target_date: val } : x)),
+                                                            )
+                                                        }
+                                                        className="h-8 rounded-lg border border-slate-200 bg-white px-1.5 text-[11px]"
+                                                    />
+                                                </div>
                                                 <button
                                                     type="button"
                                                     onClick={() => setTerms((prev) => prev.filter((_, i) => i !== idx))}

@@ -19,6 +19,7 @@ import {
     Wallet,
     X,
 } from 'lucide-react';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
 import {
     EMPLOYMENT_TYPE_LABELS,
@@ -912,10 +913,9 @@ export function ProjectTeamTab({
                                 </div>
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Tanggal Masuk</label>
-                                    <input
-                                        type="date"
+                                    <ConstructionDatePicker
                                         value={addForm.data.joined_at}
-                                        onChange={(e) => addForm.setData('joined_at', e.target.value)}
+                                        onChange={(val) => addForm.setData('joined_at', val)}
                                         className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
                                     />
                                 </div>

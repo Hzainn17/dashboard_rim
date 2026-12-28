@@ -17,6 +17,7 @@ import {
     Wallet,
     X,
 } from 'lucide-react';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -438,11 +439,10 @@ export function RecordClientPaymentModal({
                                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                                     Tanggal Diterima <span className="text-rose-500">*</span>
                                 </label>
-                                <input
-                                    type="date"
+                                <ConstructionDatePicker
                                     required
                                     value={paymentDate}
-                                    onChange={(e) => setPaymentDate(e.target.value)}
+                                    onChange={setPaymentDate}
                                     className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
                                 />
                             </div>
@@ -1023,11 +1023,10 @@ export function EditClientPaymentModal({
                                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                                     Tanggal Diterima <span className="text-rose-500">*</span>
                                 </label>
-                                <input
-                                    type="date"
+                                <ConstructionDatePicker
                                     required
                                     value={paymentDate}
-                                    onChange={(e) => setPaymentDate(e.target.value)}
+                                    onChange={setPaymentDate}
                                     className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
                                 />
                             </div>

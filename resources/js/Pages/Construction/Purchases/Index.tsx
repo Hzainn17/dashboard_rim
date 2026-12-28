@@ -11,6 +11,7 @@ import {
     Upload,
 } from 'lucide-react';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { formatRp, PAYMENT_STATUS_META } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -377,11 +378,10 @@ export default function ConstructionPurchasesIndex({
                             </div>
                             <div>
                                 <label className="text-xs font-semibold text-slate-700">Tanggal Transaksi *</label>
-                                <input
-                                    type="date"
+                                <ConstructionDatePicker
                                     required
                                     value={posForm.data.purchase_date}
-                                    onChange={(e) => posForm.setData('purchase_date', e.target.value)}
+                                    onChange={(val) => posForm.setData('purchase_date', val)}
                                     className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
                                 />
                             </div>
@@ -449,10 +449,9 @@ export default function ConstructionPurchasesIndex({
                             ) : (
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Jatuh Tempo Hutang</label>
-                                    <input
-                                        type="date"
+                                    <ConstructionDatePicker
                                         value={posForm.data.due_date}
-                                        onChange={(e) => posForm.setData('due_date', e.target.value)}
+                                        onChange={(val) => posForm.setData('due_date', val)}
                                         className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
                                     />
                                 </div>
@@ -695,11 +694,11 @@ export default function ConstructionPurchasesIndex({
                                     {bulkRows.map((row, idx) => (
                                         <tr key={idx}>
                                             <td className="px-2 py-2 align-top">
-                                                <input
-                                                    type="date"
+                                                <ConstructionDatePicker
+                                                    compact
                                                     value={row.purchase_date}
-                                                    onChange={(e) =>
-                                                        updateBulkRow(idx, { purchase_date: e.target.value })
+                                                    onChange={(val) =>
+                                                        updateBulkRow(idx, { purchase_date: val })
                                                     }
                                                     className="h-8 w-32 rounded-lg border border-slate-200 px-2 text-[11px]"
                                                 />
@@ -778,11 +777,11 @@ export default function ConstructionPurchasesIndex({
                                                         ))}
                                                     </select>
                                                 ) : (
-                                                    <input
-                                                        type="date"
+                                                    <ConstructionDatePicker
+                                                        compact
                                                         value={row.due_date}
-                                                        onChange={(e) =>
-                                                            updateBulkRow(idx, { due_date: e.target.value })
+                                                        onChange={(val) =>
+                                                            updateBulkRow(idx, { due_date: val })
                                                         }
                                                         className="h-7 w-36 rounded-lg border border-slate-200 px-2 text-[10.5px]"
                                                     />

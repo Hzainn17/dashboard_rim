@@ -936,11 +936,33 @@ class ConstructionProjectController extends Controller
 
         $term->load('payments');
         $office = OfficeSetting::current();
-        $bankAccount = ConstructionAccount::query()
+        $bankAccounts = ConstructionAccount::query()
             ->where('is_active', true)
             ->where('account_type', 'bank')
             ->orderBy('code')
-            ->first();
+            ->get();
+
+        $allTerms = $project->constructionClientTerms()
+            ->with('payments')
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get()
+            ->map(function (ConstructionClientTerm $t): array {
+                $paid = $t->paidAmount();
+                $isPaid = $t->amount > 0 && $paid >= (int) $t->amount;
+                $lastPayment = $t->payments->sortByDesc('payment_date')->first();
+
+                return [
+                    'id' => $t->id,
+                    'name' => $t->name,
+                    'amount' => (int) $t->amount,
+                    'paid_amount' => $paid,
+                    'is_paid' => $isPaid,
+                    'last_paid_formatted' => $lastPayment?->payment_date?->format('d-M-Y'),
+                ];
+            })
+            ->values()
+            ->all();
 
         $seq = max(1, (int) $term->sort_order);
         $invoiceNo = sprintf('INV-%s-%02d', $project->resolvedProjectCode(), $seq);
@@ -958,8 +980,9 @@ class ConstructionProjectController extends Controller
         return Pdf::loadView('construction.invoice-pdf', [
             'project' => $project,
             'term' => $term,
+            'allTerms' => $allTerms,
             'office' => $office,
-            'bankAccount' => $bankAccount,
+            'bankAccounts' => $bankAccounts,
             'invoiceNo' => $invoiceNo,
             'issuedDate' => Carbon::today(),
             'paidAmount' => $paidAmount,

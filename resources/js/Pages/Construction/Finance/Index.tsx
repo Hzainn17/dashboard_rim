@@ -26,6 +26,7 @@ import {
     BankCardWallet,
     getBankCardTheme,
 } from '@/Components/construction/BankCardWallet';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { formatCompactRp, formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -1030,11 +1031,10 @@ export default function ConstructionFinanceIndex({
                                 </div>
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Tanggal *</label>
-                                    <input
-                                        type="date"
+                                    <ConstructionDatePicker
                                         required
                                         value={txForm.data.transaction_date}
-                                        onChange={(e) => txForm.setData('transaction_date', e.target.value)}
+                                        onChange={(val) => txForm.setData('transaction_date', val)}
                                         className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
                                     />
                                 </div>

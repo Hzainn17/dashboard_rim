@@ -10,6 +10,7 @@ import {
     Search,
     Users,
 } from 'lucide-react';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { ATTENDANCE_STATUS_META, formatCompactRp, formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -409,12 +410,12 @@ export function ProjectAttendanceTab({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                            <input
-                                type="date"
+                            <ConstructionDatePicker
+                                compact
                                 value={selectedDate}
-                                onChange={(e) => setSelectedDate(e.target.value)}
-                                aria-label="Tanggal absensi"
-                                className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                onChange={setSelectedDate}
+                                ariaLabel="Tanggal absensi"
+                                className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700"
                             />
                             <div className="relative">
                                 <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -733,10 +734,11 @@ export function ProjectAttendanceTab({
                                 </span>
                             </div>
                             <div className="flex items-center gap-2">
-                                <input
-                                    type="date"
+                                <ConstructionDatePicker
+                                    compact
                                     value={selectedDate}
-                                    onChange={(e) => setSelectedDate(e.target.value)}
+                                    onChange={setSelectedDate}
+                                    ariaLabel="Tanggal rekap absensi"
                                     className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700"
                                 />
                                 <a

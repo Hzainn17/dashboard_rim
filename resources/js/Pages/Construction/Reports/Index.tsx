@@ -11,6 +11,7 @@ import {
     ShoppingBasket,
     TrendingUp,
 } from 'lucide-react';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { formatCompactRp, formatRp, PROJECT_STATUS_META } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -269,18 +270,20 @@ export default function ConstructionReportsIndex({
                         onSubmit={applyFilters}
                         className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs"
                     >
-                        <input
-                            type="date"
+                        <ConstructionDatePicker
+                            compact
                             value={startDate}
-                            onChange={(e) => setStartDate(e.target.value)}
-                            className="rounded-lg border-slate-200 px-2.5 py-1.5 text-xs text-slate-700"
+                            onChange={setStartDate}
+                            ariaLabel="Tanggal mulai laporan"
+                            className="h-8 rounded-lg border-slate-200 px-2.5 text-xs text-slate-700"
                         />
                         <span className="text-xs text-slate-400">s/d</span>
-                        <input
-                            type="date"
+                        <ConstructionDatePicker
+                            compact
                             value={endDate}
-                            onChange={(e) => setEndDate(e.target.value)}
-                            className="rounded-lg border-slate-200 px-2.5 py-1.5 text-xs text-slate-700"
+                            onChange={setEndDate}
+                            ariaLabel="Tanggal akhir laporan"
+                            className="h-8 rounded-lg border-slate-200 px-2.5 text-xs text-slate-700"
                         />
                         <select
                             value={pphRate}

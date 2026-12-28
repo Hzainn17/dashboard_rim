@@ -2,6 +2,7 @@ import * as React from 'react';
 import { useMemo, useState } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import { ArrowLeft, CalendarCheck, ExternalLink } from 'lucide-react';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
@@ -142,10 +143,11 @@ export default function OfficeAttendance({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                        <input
-                            type="date"
+                        <ConstructionDatePicker
+                            compact
                             value={selectedDate}
-                            onChange={(e) => handleDateChange(e.target.value)}
+                            onChange={handleDateChange}
+                            ariaLabel="Tanggal absensi kantor"
                             className="h-9 rounded-full border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 shadow-xs"
                         />
                         <div className="inline-flex rounded-full border border-slate-200 bg-white p-1 text-xs shadow-xs">

@@ -15,6 +15,7 @@ import {
     ZoomIn,
     ZoomOut,
 } from 'lucide-react';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { formatCompactRp, formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 import { ProjectReportData } from './types';
@@ -234,22 +235,21 @@ export function ProjectReportsTab({
 
             {/* Right-aligned Period Filter & Ekspor */}
             <div className="flex flex-wrap items-center justify-end gap-2">
-                <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 shadow-2xs">
-                    <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                    <input
-                        type="date"
+                <div className="inline-flex flex-wrap items-center gap-1.5">
+                    <ConstructionDatePicker
+                        compact
                         value={dateFrom}
-                        onChange={(e) => setDateFrom(e.target.value)}
-                        aria-label="Tanggal mulai laporan"
-                        className="border-0 bg-transparent text-xs font-medium text-slate-700 outline-none"
+                        onChange={setDateFrom}
+                        ariaLabel="Tanggal mulai laporan"
+                        className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-2xs"
                     />
-                    <span className="text-xs text-slate-400">-</span>
-                    <input
-                        type="date"
+                    <span className="text-xs text-slate-400">–</span>
+                    <ConstructionDatePicker
+                        compact
                         value={dateTo}
-                        onChange={(e) => setDateTo(e.target.value)}
-                        aria-label="Tanggal akhir laporan"
-                        className="border-0 bg-transparent text-xs font-medium text-slate-700 outline-none"
+                        onChange={setDateTo}
+                        ariaLabel="Tanggal akhir laporan"
+                        className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-2xs"
                     />
                 </div>
                 <select

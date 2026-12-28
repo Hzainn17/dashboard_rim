@@ -19,6 +19,7 @@ import {
     X,
 } from 'lucide-react';
 import { ImageLightbox } from '@/Components/ImageLightbox';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
 import {
     formatCompactRp,
@@ -924,20 +925,18 @@ export function ProjectSubcontractorsTab({
                                     </div>
                                     <div>
                                         <label className="text-xs font-semibold text-slate-700">Tgl Mulai</label>
-                                        <input
-                                            type="date"
+                                        <ConstructionDatePicker
                                             required
                                             value={createForm.data.start_date}
-                                            onChange={(e) => createForm.setData('start_date', e.target.value)}
+                                            onChange={(val) => createForm.setData('start_date', val)}
                                             className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2 text-xs"
                                         />
                                     </div>
                                     <div>
                                         <label className="text-xs font-semibold text-slate-700">Est. Selesai</label>
-                                        <input
-                                            type="date"
+                                        <ConstructionDatePicker
                                             value={createForm.data.end_date}
-                                            onChange={(e) => createForm.setData('end_date', e.target.value)}
+                                            onChange={(val) => createForm.setData('end_date', val)}
                                             className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2 text-xs"
                                         />
                                     </div>
@@ -1082,7 +1081,7 @@ export function ProjectSubcontractorsTab({
                         >
                             <div>
                                 <label className="text-xs font-semibold text-slate-700">Tanggal Opname</label>
-                                <input type="date" required value={progressForm.data.progress_date} onChange={(e) => progressForm.setData('progress_date', e.target.value)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs" />
+                                <ConstructionDatePicker required value={progressForm.data.progress_date} onChange={(val) => progressForm.setData('progress_date', val)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs" />
                             </div>
                             <div>
                                 <label className="text-xs font-semibold text-slate-700">Progress Kumulatif (%)</label>
@@ -1176,7 +1175,7 @@ export function ProjectSubcontractorsTab({
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Tanggal Bayar</label>
-                                    <input type="date" required value={payForm.data.payment_date} onChange={(e) => payForm.setData('payment_date', e.target.value)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs" />
+                                    <ConstructionDatePicker required value={payForm.data.payment_date} onChange={(val) => payForm.setData('payment_date', val)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs" />
                                 </div>
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Nominal</label>

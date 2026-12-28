@@ -16,6 +16,7 @@ import {
     X,
 } from 'lucide-react';
 import { BankCardAccount } from '@/Components/construction/BankCardWallet';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { formatRp, PAYMENT_STATUS_META } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -403,12 +404,11 @@ export function ProjectPurchasesTab({
                                 <label className="text-xs font-semibold text-slate-700">
                                     Tanggal Transaksi <span className="text-rose-500">*</span>
                                 </label>
-                                <input
-                                    type="date"
+                                <ConstructionDatePicker
                                     required
                                     value={purchaseDate}
-                                    onChange={(e) => setPurchaseDate(e.target.value)}
-                                    className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-800 outline-none focus:border-blue-400 focus:bg-white"
+                                    onChange={setPurchaseDate}
+                                    className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-800"
                                 />
                             </div>
 
@@ -450,11 +450,10 @@ export function ProjectPurchasesTab({
                                     <label className="text-xs font-semibold text-slate-700">
                                         Jatuh Tempo
                                     </label>
-                                    <input
-                                        type="date"
+                                    <ConstructionDatePicker
                                         value={dueDate}
-                                        onChange={(e) => setDueDate(e.target.value)}
-                                        className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs text-slate-800 outline-none focus:border-blue-400 focus:bg-white"
+                                        onChange={setDueDate}
+                                        className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs text-slate-800"
                                     />
                                 </div>
                             )}

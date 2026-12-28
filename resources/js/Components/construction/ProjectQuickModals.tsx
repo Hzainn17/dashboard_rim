@@ -11,6 +11,7 @@ import {
     Settings,
     X,
 } from 'lucide-react';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { formatRp, PROJECT_STATUS_META } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 
@@ -634,24 +635,22 @@ export function ProjectEditModal({
                                 <label className="text-xs font-semibold text-slate-700">
                                     Tanggal Mulai <span className="text-rose-500">*</span>
                                 </label>
-                                <input
-                                    type="date"
+                                <ConstructionDatePicker
                                     required
                                     value={form.data.start_date}
-                                    onChange={(e) => form.setData('start_date', e.target.value)}
-                                    className="mt-1.5 h-10 w-full rounded-xl border border-transparent bg-slate-100/85 px-3 text-xs font-medium text-slate-800 outline-none focus:border-[#0B66B8] focus:bg-white focus:ring-2 focus:ring-[#0B66B8]/15"
+                                    onChange={(val) => form.setData('start_date', val)}
+                                    className="mt-1.5 h-10 w-full rounded-xl border border-transparent bg-slate-100/85 px-3 text-xs font-medium text-slate-800"
                                 />
                             </div>
                             <div>
                                 <label className="text-xs font-semibold text-slate-700">
                                     Target Selesai <span className="text-rose-500">*</span>
                                 </label>
-                                <input
-                                    type="date"
+                                <ConstructionDatePicker
                                     required
                                     value={form.data.due_date}
-                                    onChange={(e) => form.setData('due_date', e.target.value)}
-                                    className="mt-1.5 h-10 w-full rounded-xl border border-transparent bg-slate-100/85 px-3 text-xs font-medium text-slate-800 outline-none focus:border-[#0B66B8] focus:bg-white focus:ring-2 focus:ring-[#0B66B8]/15"
+                                    onChange={(val) => form.setData('due_date', val)}
+                                    className="mt-1.5 h-10 w-full rounded-xl border border-transparent bg-slate-100/85 px-3 text-xs font-medium text-slate-800"
                                 />
                             </div>
                         </div>
