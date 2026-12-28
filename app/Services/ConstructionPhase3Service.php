@@ -233,6 +233,12 @@ class ConstructionPhase3Service
 
             $tx->update(['source_id' => $payment->id]);
 
+            $syncedPaid = min((int) $subcontract->contract_value, (int) $subcontract->payments()->sum('amount'));
+            ConstructionDebt::query()
+                ->where('source_type', 'subcontract')
+                ->where('source_id', $subcontract->id)
+                ->update(['paid_amount' => $syncedPaid]);
+
             return $payment->load(['term', 'account']);
         });
     }
@@ -243,10 +249,19 @@ class ConstructionPhase3Service
     public function deleteSubcontractPayment(ConstructionSubcontractPayment $payment): void
     {
         DB::transaction(function () use ($payment): void {
+            $subcontract = $payment->subcontract;
             if ($payment->transaction_id) {
                 ConstructionTransaction::query()->where('id', $payment->transaction_id)->delete();
             }
             $payment->delete();
+
+            if ($subcontract) {
+                $syncedPaid = min((int) $subcontract->contract_value, (int) $subcontract->payments()->sum('amount'));
+                ConstructionDebt::query()
+                    ->where('source_type', 'subcontract')
+                    ->where('source_id', $subcontract->id)
+                    ->update(['paid_amount' => $syncedPaid]);
+            }
         });
     }
 
@@ -456,12 +471,21 @@ class ConstructionPhase3Service
                 'remaining_amount' => $d->remainingAmount(),
             ])->values()->all();
 
+        $linkedSubcontractIds = ConstructionDebt::query()
+            ->where('project_id', $project->id)
+            ->where('direction', 'payable')
+            ->where('source_type', 'subcontract')
+            ->whereNotNull('source_id')
+            ->pluck('source_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+
         $subcontractOutstanding = ConstructionSubcontract::query()
             ->with('payments')
             ->where('project_id', $project->id)
             ->whereIn('status', ['active', 'completed'])
             ->get()
-            ->filter(fn (ConstructionSubcontract $s): bool => $s->remainingAmount() > 0)
+            ->filter(fn (ConstructionSubcontract $s): bool => $s->remainingAmount() > 0 && ! in_array($s->id, $linkedSubcontractIds, true))
             ->map(fn (ConstructionSubcontract $s): array => [
                 'ref_no' => $s->ref_no,
                 'category' => 'subkon_spk',

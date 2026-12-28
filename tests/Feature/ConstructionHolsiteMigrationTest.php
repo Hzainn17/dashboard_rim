@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ConstructionAccount;
 use App\Models\ConstructionClientPayment;
 use App\Models\ConstructionDebt;
 use App\Models\ConstructionMaterial;
@@ -12,6 +13,8 @@ use App\Models\ConstructionWorker;
 use App\Models\ConstructionWorkerAttendance;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\ConstructionFinanceService;
+use App\Services\ConstructionPhase3Service;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -171,5 +174,48 @@ class ConstructionHolsiteMigrationTest extends TestCase
         $this->assertSame(3, ConstructionPurchase::query()->where('project_id', $project->id)->count());
         $this->assertSame(1, ConstructionWagePayroll::query()->where('project_id', $project->id)->count());
         $this->assertSame(1, ConstructionSubcontract::query()->where('project_id', $project->id)->count());
+
+        // Regression: personal bank account imported from Holsite must be classified as 'bank' (BNK-xxxx)
+        $annisaAccount = ConstructionAccount::query()->where('name', 'Annisa Intan Kencana')->firstOrFail();
+        $this->assertSame('bank', $annisaAccount->account_type);
+        $this->assertStringStartsWith('BNK-', $annisaAccount->code);
+
+        // Regression: subcontract linked to ConstructionDebt must not be double-counted in report liabilities
+        $phase3 = app(ConstructionPhase3Service::class);
+        $report = $phase3->buildProjectReportData($project, '2026-11-01', '2026-12-31', 0);
+        $this->assertSame(112000000, $report['outstanding_liabilities']['total']);
+        $this->assertSame(0, $report['current']['pph_final']);
+
+        // Regression: controller defaults PPh 4(2) rate to 0%
+        $this->actingAs($admin)
+            ->get(route('construction.projects.show', ['project' => $project->id, 'tab' => 'reports']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('projectReport.pph_rate', 0));
+
+        // Regression: paying a subcontract term syncs linked ConstructionDebt paid_amount & metrics
+        $finance = app(ConstructionFinanceService::class);
+        $subcontract = ConstructionSubcontract::query()->where('project_id', $project->id)->firstOrFail();
+        $term = $subcontract->terms()->firstOrFail();
+        $bank = ConstructionAccount::query()->where('name', 'Bank BCA')->firstOrFail();
+
+        $payment = $phase3->recordSubcontractPayment($subcontract, [
+            'term_id' => $term->id,
+            'account_id' => $bank->id,
+            'payment_date' => '2026-12-20',
+            'amount' => 12000000,
+        ], $admin->id);
+
+        $debt = ConstructionDebt::query()
+            ->where('source_type', 'subcontract')
+            ->where('source_id', $subcontract->id)
+            ->firstOrFail();
+
+        $this->assertSame(20000000, $debt->fresh()->paid_amount);
+        $this->assertSame(100000000, $finance->computeProjectMetrics($project)['unpaid_payables']);
+
+        $phase3->deleteSubcontractPayment($payment);
+        $this->assertSame(8000000, $debt->fresh()->paid_amount);
+        $this->assertSame(112000000, $finance->computeProjectMetrics($project)['unpaid_payables']);
     }
 }

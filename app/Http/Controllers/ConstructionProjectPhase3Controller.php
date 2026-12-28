@@ -277,7 +277,7 @@ class ConstructionProjectPhase3Controller extends Controller
 
         $from = (string) ($request->query('from') ?: Carbon::today()->startOfMonth()->format('Y-m-d'));
         $to = (string) ($request->query('to') ?: Carbon::today()->format('Y-m-d'));
-        $pphRate = (float) ($request->query('pph_rate', 1.75));
+        $pphRate = (float) ($request->query('pph_rate', 0));
         $section = (string) ($request->query('section', 'overview'));
         $orientation = $request->query('orientation') === 'landscape' ? 'landscape' : 'portrait';
         $paper = $request->query('paper') === 'letter' ? 'letter' : 'a4';
@@ -305,7 +305,7 @@ class ConstructionProjectPhase3Controller extends Controller
 
         $from = (string) ($request->query('from') ?: Carbon::today()->startOfMonth()->format('Y-m-d'));
         $to = (string) ($request->query('to') ?: Carbon::today()->format('Y-m-d'));
-        $pphRate = (float) ($request->query('pph_rate', 1.75));
+        $pphRate = (float) ($request->query('pph_rate', 0));
         $section = (string) ($request->query('section', 'pnl'));
         $customName = Str::slug((string) $request->query('filename', ''));
         $filename = ($customName !== '' ? $customName : 'Laporan-'.Str::slug($project->resolvedProjectCode().'-'.$section)).'.csv';

@@ -124,7 +124,7 @@ class ConstructionProjectController extends Controller
                 })
                 ->orderByDesc('transaction_date')
                 ->orderByDesc('id')
-                ->take(150)
+                ->take(500)
                 ->get()
                 ->map(fn (ConstructionTransaction $tx): array => [
                     'id' => $tx->id,
@@ -511,7 +511,7 @@ class ConstructionProjectController extends Controller
 
         $reportFrom = (string) ($request->query('report_from') ?: $today->copy()->startOfMonth()->format('Y-m-d'));
         $reportTo = (string) ($request->query('report_to') ?: $today->format('Y-m-d'));
-        $reportPphRate = (float) ($request->query('pph_rate', 1.75));
+        $reportPphRate = (float) ($request->query('pph_rate', 0));
         $projectReport = $canViewFinancials
             ? $this->phase3->buildProjectReportData($project, $reportFrom, $reportTo, $reportPphRate)
             : null;
@@ -642,8 +642,8 @@ class ConstructionProjectController extends Controller
         $startRef = $earliestExpenseDate
             ? Carbon::parse((string) $earliestExpenseDate)
             : ($project->start_date ?: $project->created_at ?: $today);
-        $activeDays = max(1, (int) $startRef->diffInDays($today) + 1);
-        $activeWeeks = max(1, (int) ceil($activeDays / 7));
+        $activeDays = max(1, (int) $startRef->diffInDays($today));
+        $activeWeeks = $activeDays / 7;
         $weeklyAvgExpense = $metrics ? round(((int) $metrics['total_expenses']) / $activeWeeks, 2) : 0.0;
 
         $overviewMeta = [

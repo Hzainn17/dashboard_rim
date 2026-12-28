@@ -97,10 +97,10 @@ class ConstructionGlobalController extends Controller
             $end = $tmp->endOfDay();
         }
 
-        $allowedRates = [1.75, 2.0, 2.65, 3.0, 4.0];
-        $pphRate = (float) $request->query('pph_rate', 2.0);
+        $allowedRates = [0.0, 1.75, 2.0, 2.65, 3.0, 4.0];
+        $pphRate = (float) $request->query('pph_rate', 0.0);
         if (! in_array($pphRate, $allowedRates, true)) {
-            $pphRate = 2.0;
+            $pphRate = 0.0;
         }
 
         return [

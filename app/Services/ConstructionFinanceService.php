@@ -596,7 +596,6 @@ class ConstructionFinanceService
 
         $scheduledTermsTotal = (int) $terms->sum('amount');
         $clientPaid = (int) $project->constructionClientPayments()->sum('amount');
-        $clientReceivable = max(0, $contractValue - $clientPaid);
 
         $transactions = ConstructionTransaction::query()
             ->where(function ($q) use ($project): void {
@@ -631,7 +630,11 @@ class ConstructionFinanceService
                     $thisMonthOutflow += (int) $tx->amount;
                 }
             } elseif ($tx->project_id === $project->id && $tx->type === 'income') {
-                if ($tx->category !== 'pembayaran_klien') {
+                if ($tx->category === 'pembayaran_klien') {
+                    if ($tx->source_type !== 'client_payment') {
+                        $clientPaid += (int) $tx->amount;
+                    }
+                } else {
                     $otherIncome += (int) $tx->amount;
                 }
                 if ($isThisMonth) {
@@ -639,6 +642,8 @@ class ConstructionFinanceService
                 }
             }
         }
+
+        $clientReceivable = max(0, $contractValue - $clientPaid);
 
         $debts = ConstructionDebt::query()
             ->where('project_id', $project->id)

@@ -288,6 +288,7 @@ export default function ConstructionReportsIndex({
                             className="rounded-lg border-slate-200 px-2.5 py-1.5 text-xs text-slate-700"
                             title="Tarif PPh Final 4(2)"
                         >
+                            <option value="0">PPh 4(2) 0% (Non-PPh)</option>
                             <option value="1.75">PPh 4(2) 1.75%</option>
                             <option value="2">PPh 4(2) 2.00%</option>
                             <option value="2.65">PPh 4(2) 2.65%</option>

@@ -399,14 +399,8 @@ class HolsiteCsvImportService
                 $supplierName = 'Supplier Umum';
             }
 
-            $subtotal = $this->parseAmount($row['subtotal'] ?? '0');
             $discount = $this->parseAmount($row['diskon'] ?? '0');
-            $ppn = $this->parseAmount($row['ppn'] ?? '0');
-            if ($subtotal <= 0) {
-                $subtotal = $total + $discount;
-            } elseif ($ppn > 0 && ($subtotal - $discount + $ppn) === $total) {
-                $subtotal += $ppn;
-            }
+            $unitPrice = $total + $discount;
 
             $remaining = $this->parseAmount($row['sisa'] ?? '0');
             $statusRaw = mb_strtolower(trim((string) ($row['status'] ?? 'paid')));
@@ -456,7 +450,7 @@ class HolsiteCsvImportService
                     'category' => 'Material',
                     'quantity' => 1,
                     'unit' => 'Nota',
-                    'unit_price' => $subtotal,
+                    'unit_price' => $unitPrice,
                     'discount_amount' => 0,
                 ]],
             ], $userId);
@@ -876,7 +870,8 @@ class HolsiteCsvImportService
             return $existing;
         }
 
-        $isBank = (bool) preg_match('/bank|bca|bni|bri|mandiri|bsi|cimb|danamon|permata|btn|ocbc|maybank/i', $clean);
+        $isPettyCash = (bool) preg_match('/\b(kas|petty|tunai|cash)\b/i', $clean);
+        $isBank = ! $isPettyCash;
         $prefix = $isBank ? 'BNK' : 'KAS';
         $code = $this->finance->nextCode('construction_accounts', 'code', $prefix, 4);
 
