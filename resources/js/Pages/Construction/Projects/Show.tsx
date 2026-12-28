@@ -640,7 +640,7 @@ export default function ConstructionProjectShow({
         <ConstructionShell
             activeNav="projects"
             minimalHeader
-            backHref={route('construction.projects.index')}
+            backHref={tab === 'hub' ? route('construction.projects.index') : undefined}
         >
             <Head title={`${project.project_code} ${project.name} — RIM Konstruksi`} />
 
