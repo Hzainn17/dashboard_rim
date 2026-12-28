@@ -1,10 +1,13 @@
 import * as React from 'react';
+import { useState } from 'react';
 import {
+    Activity,
     ArrowLeft,
     Banknote,
     ChevronRight,
     MapPin,
     PieChart,
+    Receipt,
     TrendingUp,
     User,
     Wallet,
@@ -20,7 +23,38 @@ type OverviewTargetTab =
     | 'attendance'
     | 'payroll'
     | 'subcontractors'
-    | 'equipment';
+    | 'equipment'
+    | 'daily-reports';
+
+interface OverviewDebtRow {
+    id: number;
+    direction: 'payable' | 'receivable';
+    counterparty_name: string;
+    due_date_formatted: string | null;
+    days_until_due?: number | null;
+    is_overdue: boolean;
+    remaining_amount: number;
+}
+
+interface OverviewTermRow {
+    id: number;
+    name: string;
+    percentage: number;
+    amount: number;
+    paid_amount: number;
+    remaining_amount: number;
+    status: string;
+    target_date_formatted: string | null;
+}
+
+interface OverviewActivityRow {
+    tag: string;
+    date_formatted: string;
+    short_date?: string;
+    title: string;
+    amount: number;
+    tab: OverviewTargetTab;
+}
 
 interface ProjectOverviewMetrics {
     contract_value: number;
@@ -30,6 +64,7 @@ interface ProjectOverviewMetrics {
     total_inflow: number;
     total_expenses: number;
     unpaid_payables: number;
+    due_soon_payables?: number;
     running_profit: number;
     est_margin: number;
     est_margin_percent: number;
@@ -53,6 +88,9 @@ interface ProjectOverviewTabProps {
         weekly_avg_expense: number;
         pic_name: string | null;
     };
+    debts?: OverviewDebtRow[];
+    terms?: OverviewTermRow[];
+    activityFeed?: OverviewActivityRow[];
     onBackToHub: () => void;
     onOpenModule: (tab: OverviewTargetTab) => void;
 }
@@ -133,9 +171,13 @@ export function ProjectOverviewTab({
     metrics,
     canViewFinancials,
     overviewMeta,
+    debts = [],
+    terms = [],
+    activityFeed = [],
     onBackToHub,
     onOpenModule,
 }: ProjectOverviewTabProps) {
+    const [debtTermTab, setDebtTermTab] = useState<'debts' | 'terms'>('debts');
     const header = (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3">
@@ -670,6 +712,305 @@ export function ProjectOverviewTab({
                     </div>
                 </div>
             </div>
+
+            {/* ROW 3: Termin & Hutang (Left) + Aktivitas Terakhir Timeline (Right) */}
+            {(() => {
+                const unpaidPayablesList = debts.filter(
+                    (d) => d.direction === 'payable' && d.remaining_amount > 0,
+                );
+                const overdueDebts = unpaidPayablesList.filter((d) => d.is_overdue);
+                const soonDebts = unpaidPayablesList.filter(
+                    (d) => !d.is_overdue && d.days_until_due !== null && d.days_until_due !== undefined && d.days_until_due <= 7,
+                );
+                const laterDebts = unpaidPayablesList.filter(
+                    (d) => !d.is_overdue && (d.days_until_due === null || d.days_until_due === undefined || d.days_until_due > 7),
+                );
+                const paidTermsCount = terms.filter((t) => t.status === 'paid').length;
+
+                const debtGroups = [
+                    {
+                        key: 'overdue',
+                        label: 'Lewat Jatuh Tempo',
+                        dotClass: 'bg-rose-500',
+                        textClass: 'text-rose-600',
+                        items: overdueDebts,
+                        total: overdueDebts.reduce((s, d) => s + d.remaining_amount, 0),
+                    },
+                    {
+                        key: 'soon',
+                        label: 'Dalam 7 Hari',
+                        dotClass: 'bg-amber-400',
+                        textClass: 'text-amber-700',
+                        items: soonDebts,
+                        total: soonDebts.reduce((s, d) => s + d.remaining_amount, 0),
+                    },
+                    {
+                        key: 'later',
+                        label: 'Nanti',
+                        dotClass: 'bg-slate-400',
+                        textClass: 'text-slate-500',
+                        items: laterDebts,
+                        total: laterDebts.reduce((s, d) => s + d.remaining_amount, 0),
+                    },
+                ].filter((g) => g.items.length > 0);
+
+                const tagMeta: Record<string, { label: string; dotClass: string }> = {
+                    PAYROLL: { label: 'Gaji Dibayar', dotClass: 'bg-sky-500' },
+                    PURCHASE: { label: 'Pembelian Material', dotClass: 'bg-sky-400' },
+                    PAYMENT: { label: 'Pembayaran Klien', dotClass: 'bg-emerald-500' },
+                    KASBON: { label: 'Kasbon Pekerja', dotClass: 'bg-amber-500' },
+                    LHP: { label: 'Laporan Harian', dotClass: 'bg-violet-500' },
+                    SUBKON: { label: 'Pembayaran Subkon', dotClass: 'bg-indigo-500' },
+                    EQUIPMENT: { label: 'Sewa Alat', dotClass: 'bg-cyan-500' },
+                };
+
+                return (
+                    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                        {/* Left: Termin & Hutang */}
+                        <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
+                            <div>
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2.5">
+                                        <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                                            <Receipt className="h-4 w-4" />
+                                        </span>
+                                        <h2 className="text-sm font-bold text-slate-900">Termin &amp; Hutang</h2>
+                                    </div>
+                                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                                        {debtTermTab === 'debts'
+                                            ? `${unpaidPayablesList.length} tagihan`
+                                            : `${terms.length} termin`}
+                                    </span>
+                                </div>
+
+                                {/* 2-Pill Toggle Switcher */}
+                                <div className="mt-4 grid grid-cols-2 rounded-full bg-slate-100/90 p-1 text-xs">
+                                    <button
+                                        type="button"
+                                        onClick={() => setDebtTermTab('debts')}
+                                        className={cn(
+                                            'rounded-full py-1.5 font-semibold transition',
+                                            debtTermTab === 'debts'
+                                                ? 'bg-white text-slate-900 shadow-xs'
+                                                : 'text-slate-500 hover:text-slate-800',
+                                        )}
+                                    >
+                                        Hutang &amp; Jatuh Tempo
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setDebtTermTab('terms')}
+                                        className={cn(
+                                            'rounded-full py-1.5 font-semibold transition',
+                                            debtTermTab === 'terms'
+                                                ? 'bg-white text-slate-900 shadow-xs'
+                                                : 'text-slate-500 hover:text-slate-800',
+                                        )}
+                                    >
+                                        Jadwal Termin Klien
+                                    </button>
+                                </div>
+
+                                {debtTermTab === 'debts' ? (
+                                    <div className="mt-5">
+                                        <div className="text-center">
+                                            <div className="flex items-baseline justify-center gap-1.5">
+                                                <span className="text-sm font-medium text-slate-400">Rp</span>
+                                                <span className="font-num text-3xl font-bold tracking-tight text-slate-900">
+                                                    {formatNumberOnly(metrics.unpaid_payables)}
+                                                </span>
+                                            </div>
+                                            <p className="mt-1 text-[10px] font-bold tracking-[0.12em] text-slate-400 uppercase">
+                                                Harus Dibayar
+                                            </p>
+                                            <p className="mt-0.5 text-[11px] text-slate-400">
+                                                {formatRp(metrics.due_soon_payables ?? 0)} jatuh tempo dalam 7 hari
+                                            </p>
+                                        </div>
+
+                                        <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">
+                                            {debtGroups.length === 0 ? (
+                                                <p className="py-5 text-center text-xs text-slate-400">
+                                                    Tidak ada hutang berjalan. Semua tagihan lunas!
+                                                </p>
+                                            ) : (
+                                                debtGroups.map((group) => (
+                                                    <div key={group.key} className="space-y-1.5">
+                                                        <div className="flex items-center justify-between text-[11px]">
+                                                            <span className={cn('inline-flex items-center gap-1.5 font-semibold', group.textClass)}>
+                                                                <span className={cn('h-1.5 w-1.5 rounded-full', group.dotClass)} />
+                                                                {group.label}
+                                                            </span>
+                                                            <span className="font-num font-semibold text-slate-700">
+                                                                {formatRp(group.total)}
+                                                            </span>
+                                                        </div>
+                                                        {group.items.slice(0, 4).map((d) => {
+                                                            const dueLabel =
+                                                                d.days_until_due === null || d.days_until_due === undefined
+                                                                    ? d.due_date_formatted || '-'
+                                                                    : d.days_until_due < 0
+                                                                      ? `Lewat ${Math.abs(d.days_until_due)} hari`
+                                                                      : d.days_until_due === 0
+                                                                        ? 'Hari ini'
+                                                                        : `${d.days_until_due} hari lagi`;
+                                                            return (
+                                                                <div
+                                                                    key={d.id}
+                                                                    className="flex items-center justify-between py-1.5 text-xs"
+                                                                >
+                                                                    <span className="inline-flex min-w-0 items-center gap-2 font-medium text-slate-700">
+                                                                        <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', group.dotClass)} />
+                                                                        <span className="truncate">{d.counterparty_name}</span>
+                                                                    </span>
+                                                                    <span className="ml-3 flex shrink-0 items-center gap-2.5">
+                                                                        <span className="text-[11px] text-slate-400">
+                                                                            {dueLabel}
+                                                                        </span>
+                                                                        <span className="font-num font-bold text-slate-900">
+                                                                            {formatRp(d.remaining_amount)}
+                                                                        </span>
+                                                                    </span>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                ))
+                                            )}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="mt-5">
+                                        <div className="text-center">
+                                            <div className="flex items-baseline justify-center gap-1.5">
+                                                <span className="text-sm font-medium text-slate-400">Rp</span>
+                                                <span className="font-num text-3xl font-bold tracking-tight text-slate-900">
+                                                    {formatNumberOnly(metrics.client_receivable)}
+                                                </span>
+                                            </div>
+                                            <p className="mt-1 text-[10px] font-bold tracking-[0.12em] text-slate-400 uppercase">
+                                                Sisa Tagihan Klien
+                                            </p>
+                                            <p className="mt-0.5 text-[11px] text-slate-400">
+                                                {paidTermsCount} dari {terms.length} termin sudah lunas
+                                            </p>
+                                        </div>
+
+                                        <div className="mt-5 divide-y divide-slate-100 border-t border-slate-100">
+                                            {terms.length === 0 ? (
+                                                <p className="py-5 text-center text-xs text-slate-400">
+                                                    Belum ada jadwal termin klien.
+                                                </p>
+                                            ) : (
+                                                terms.map((t) => (
+                                                    <div key={t.id} className="flex items-center justify-between py-2.5 text-xs">
+                                                        <div className="min-w-0">
+                                                            <p className="truncate font-semibold text-slate-800">
+                                                                {t.name}{' '}
+                                                                <span className="font-normal text-slate-400">({t.percentage}%)</span>
+                                                            </p>
+                                                            <p className="text-[10.5px] text-slate-400">
+                                                                {t.target_date_formatted || 'Target belum diatur'}
+                                                            </p>
+                                                        </div>
+                                                        <div className="flex shrink-0 items-center gap-2.5">
+                                                            <span
+                                                                className={cn(
+                                                                    'rounded-full px-2 py-0.5 text-[10px] font-bold',
+                                                                    t.status === 'paid'
+                                                                        ? 'bg-emerald-50 text-emerald-700'
+                                                                        : t.status === 'partial'
+                                                                          ? 'bg-amber-50 text-amber-800'
+                                                                          : 'bg-slate-100 text-slate-500',
+                                                                )}
+                                                            >
+                                                                {t.status === 'paid'
+                                                                    ? 'Lunas'
+                                                                    : t.status === 'partial'
+                                                                      ? 'Sebagian'
+                                                                      : 'Belum'}
+                                                            </span>
+                                                            <span className="font-num font-bold text-slate-900">
+                                                                {formatRp(t.amount)}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                ))
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="mt-4 flex justify-end border-t border-slate-100 pt-3">
+                                <button
+                                    type="button"
+                                    onClick={() => onOpenModule(debtTermTab === 'debts' ? 'debts' : 'payments')}
+                                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 transition hover:text-[#12203B]"
+                                >
+                                    {debtTermTab === 'debts' ? 'Lihat Hutang' : 'Lihat Pembayaran Klien'}
+                                    <ChevronRight className="h-3.5 w-3.5" />
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Right: Aktivitas Terakhir Vertical Timeline */}
+                        <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
+                            <div className="mb-4 flex items-center gap-2.5">
+                                <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                                    <Activity className="h-4 w-4" />
+                                </span>
+                                <h2 className="text-sm font-bold text-slate-900">Aktivitas Terakhir</h2>
+                            </div>
+
+                            {activityFeed.length === 0 ? (
+                                <p className="py-12 text-center text-xs text-slate-400">
+                                    Belum ada aktivitas transaksi atau laporan pada proyek ini.
+                                </p>
+                            ) : (
+                                <div className="relative space-y-1">
+                                    {activityFeed.slice(0, 6).map((a, idx, arr) => {
+                                        const meta = tagMeta[a.tag] ?? { label: a.tag, dotClass: 'bg-sky-500' };
+                                        return (
+                                            <button
+                                                key={idx}
+                                                type="button"
+                                                onClick={() => onOpenModule(a.tab)}
+                                                className="group relative flex w-full items-start gap-3 rounded-xl px-1 py-2.5 text-left transition hover:bg-slate-50/80"
+                                            >
+                                                <div className="relative flex flex-col items-center pt-1">
+                                                    <span className={cn('z-10 h-2.5 w-2.5 rounded-full ring-4 ring-white', meta.dotClass)} />
+                                                    {idx < arr.length - 1 && (
+                                                        <span className="absolute top-3.5 h-12 w-px bg-slate-200" />
+                                                    )}
+                                                </div>
+
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                                                        {a.tag}
+                                                    </p>
+                                                    <p className="mt-0.5 text-xs font-bold text-slate-900">
+                                                        {meta.label}
+                                                    </p>
+                                                    <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                                                        {a.title}
+                                                        {a.amount > 0 ? ` · ${formatRp(a.amount)}` : ''}
+                                                    </p>
+                                                </div>
+
+                                                <div className="flex shrink-0 items-center gap-1 pt-0.5 text-[11px] text-slate-400">
+                                                    <span>{a.short_date || a.date_formatted}</span>
+                                                    <ChevronRight className="h-3.5 w-3.5 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-slate-500" />
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                );
+            })()}
         </div>
     );
 }

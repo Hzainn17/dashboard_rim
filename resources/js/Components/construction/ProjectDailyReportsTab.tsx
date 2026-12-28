@@ -5,7 +5,6 @@ import {
     AlertTriangle,
     ArrowLeft,
     Calendar,
-    Camera,
     ClipboardList,
     Cloud,
     CloudRain,
@@ -13,8 +12,10 @@ import {
     Edit3,
     Eye,
     FileText,
+    ImagePlus,
     Info,
     LayoutGrid,
+    Package,
     Plus,
     Search,
     Send,
@@ -26,7 +27,7 @@ import {
     X,
 } from 'lucide-react';
 import { ImageLightbox, LightboxImage } from '@/Components/ImageLightbox';
-import { formatCompactRp, formatRp, WEATHER_META } from '@/lib/construction';
+import { formatRp, WEATHER_META } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 import {
     DailyReportPhoto,
@@ -48,6 +49,7 @@ interface ProjectDailyReportsTabProps {
     projectCode: string;
     projectName: string;
     projectProgressPercent: number;
+    currentUserName: string;
     todayIso: string;
     initialReportId?: number | null;
     dailyReports: DailyReportRow[];
@@ -66,11 +68,57 @@ interface NewPhotoDraft {
     work_item_index: number | null;
 }
 
+interface FormWorkItem {
+    title: string;
+    volumeQty: string;
+    volumeUnit: string;
+    area: string;
+    status: 'proses' | 'selesai' | 'kendala';
+    notes: string;
+}
+
 const PHOTO_TYPE_LABELS: Record<'before' | 'after' | 'progress', { label: string; badgeClass: string }> = {
     before: { label: 'Sebelum', badgeClass: 'bg-amber-500 text-white' },
     after: { label: 'Sesudah', badgeClass: 'bg-emerald-600 text-white' },
     progress: { label: 'Progres', badgeClass: 'bg-blue-600 text-white' },
 };
+
+const WEATHER_OPTIONS: Array<{
+    key: string;
+    label: string;
+    Icon: typeof Sun;
+    activeClass: string;
+    iconClass: string;
+}> = [
+    {
+        key: 'cerah',
+        label: 'Cerah',
+        Icon: Sun,
+        activeClass: 'border-amber-300 bg-amber-50/90 text-amber-800 shadow-2xs',
+        iconClass: 'text-amber-500',
+    },
+    {
+        key: 'berawan',
+        label: 'Mendung',
+        Icon: Cloud,
+        activeClass: 'border-sky-300 bg-sky-50/90 text-sky-800 shadow-2xs',
+        iconClass: 'text-sky-500',
+    },
+    {
+        key: 'hujan_ringan',
+        label: 'Hujan',
+        Icon: CloudRain,
+        activeClass: 'border-blue-300 bg-blue-50/90 text-blue-800 shadow-2xs',
+        iconClass: 'text-blue-500',
+    },
+    {
+        key: 'hujan_deras',
+        label: 'Hujan Lebat',
+        Icon: CloudRain,
+        activeClass: 'border-indigo-300 bg-indigo-50/90 text-indigo-800 shadow-2xs',
+        iconClass: 'text-indigo-600',
+    },
+];
 
 function getWeatherTheme(weather: string) {
     if (weather === 'cerah') {
@@ -86,7 +134,7 @@ function getWeatherTheme(weather: string) {
             Icon: Cloud,
             cardBg: 'bg-gradient-to-b from-sky-50/90 via-white to-white hover:border-sky-300',
             iconBox: 'bg-sky-400 text-white',
-            label: 'Berawan',
+            label: 'Mendung',
         };
     }
     if (weather === 'hujan_deras') {
@@ -94,7 +142,7 @@ function getWeatherTheme(weather: string) {
             Icon: CloudRain,
             cardBg: 'bg-gradient-to-b from-blue-100/80 via-white to-white hover:border-blue-300',
             iconBox: 'bg-blue-600 text-white',
-            label: 'Hujan Deras',
+            label: 'Hujan Lebat',
         };
     }
     if (weather === 'hujan_ringan') {
@@ -102,7 +150,7 @@ function getWeatherTheme(weather: string) {
             Icon: CloudRain,
             cardBg: 'bg-gradient-to-b from-blue-50/90 via-white to-white hover:border-blue-300',
             iconBox: 'bg-blue-500 text-white',
-            label: 'Hujan Ringan',
+            label: 'Hujan',
         };
     }
     return {
@@ -121,11 +169,23 @@ const ATTENDANCE_STATUS_LABELS: Record<string, { label: string; className: strin
     absent: { label: 'Alpa', className: 'bg-rose-50 text-rose-700' },
 };
 
+function parseVolume(raw: string | null | undefined): { volumeQty: string; volumeUnit: string } {
+    if (!raw) {
+        return { volumeQty: '', volumeUnit: '' };
+    }
+    const parts = raw.trim().split(/\s+/);
+    if (parts.length === 1) {
+        return { volumeQty: parts[0], volumeUnit: '' };
+    }
+    return { volumeQty: parts[0], volumeUnit: parts.slice(1).join(' ') };
+}
+
 export function ProjectDailyReportsTab({
     projectId,
     projectCode,
     projectName,
     projectProgressPercent,
+    currentUserName,
     todayIso,
     initialReportId = null,
     dailyReports,
@@ -135,22 +195,25 @@ export function ProjectDailyReportsTab({
     onOpenAttendanceTab,
     onOpenPurchasesTab,
 }: ProjectDailyReportsTabProps) {
+    const [viewMode, setViewMode] = useState<'archive' | 'detail' | 'form'>(
+        initialReportId ? 'detail' : 'archive',
+    );
     const [selectedReportId, setSelectedReportId] = useState<number | null>(initialReportId);
     const [searchQuery, setSearchQuery] = useState('');
     const [weatherFilter, setWeatherFilter] = useState('all');
 
-    const [modalOpen, setModalOpen] = useState(false);
     const [editingId, setEditingId] = useState<number | null>(null);
     const [saving, setSaving] = useState(false);
 
     const [reportDate, setReportDate] = useState(todayIso);
-    const [reportStatus, setReportStatus] = useState<'draft' | 'final'>('final');
     const [weatherMorning, setWeatherMorning] = useState('cerah');
     const [weatherAfternoon, setWeatherAfternoon] = useState('cerah');
     const [progressPercent, setProgressPercent] = useState<string>(String(projectProgressPercent));
     const [syncProgress, setSyncProgress] = useState(true);
     const [workSummary, setWorkSummary] = useState('');
-    const [workItems, setWorkItems] = useState<DailyReportWorkItem[]>([]);
+    const [workItems, setWorkItems] = useState<FormWorkItem[]>([
+        { title: '', volumeQty: '', volumeUnit: '', area: '', status: 'proses', notes: '' },
+    ]);
     const [issues, setIssues] = useState('');
     const [tomorrowPlan, setTomorrowPlan] = useState('');
     const [existingPhotos, setExistingPhotos] = useState<DailyReportPhoto[]>([]);
@@ -162,6 +225,7 @@ export function ProjectDailyReportsTab({
     useEffect(() => {
         if (initialReportId) {
             setSelectedReportId(initialReportId);
+            setViewMode('detail');
         }
     }, [initialReportId]);
 
@@ -185,7 +249,7 @@ export function ProjectDailyReportsTab({
                 bestCount = c;
             }
         });
-        return best ? (WEATHER_META[best]?.label ?? best) : '-';
+        return best ? getWeatherTheme(best).label : '-';
     }, [dailyReports]);
 
     const filteredReports = useMemo(() => {
@@ -209,27 +273,25 @@ export function ProjectDailyReportsTab({
         });
     }, [dailyReports, searchQuery, weatherFilter]);
 
-    const openCreateModal = () => {
+    const openCreateForm = () => {
         setEditingId(null);
         setReportDate(todayIso);
-        setReportStatus('final');
         setWeatherMorning('cerah');
         setWeatherAfternoon('cerah');
         setProgressPercent(String(projectProgressPercent));
         setSyncProgress(true);
         setWorkSummary('');
-        setWorkItems([{ title: '', area: '', volume: '', status: 'proses', notes: '' }]);
+        setWorkItems([{ title: '', volumeQty: '', volumeUnit: '', area: '', status: 'proses', notes: '' }]);
         setIssues('');
         setTomorrowPlan('');
         setExistingPhotos([]);
         setNewPhotos([]);
-        setModalOpen(true);
+        setViewMode('form');
     };
 
-    const openEditModal = (rep: DailyReportRow) => {
+    const openEditForm = (rep: DailyReportRow) => {
         setEditingId(rep.id);
         setReportDate(rep.report_date);
-        setReportStatus(rep.status || 'final');
         setWeatherMorning(rep.weather_morning);
         setWeatherAfternoon(rep.weather_afternoon);
         setProgressPercent(rep.progress_percent !== null ? String(rep.progress_percent) : String(projectProgressPercent));
@@ -237,24 +299,61 @@ export function ProjectDailyReportsTab({
         setWorkSummary(rep.work_summary);
         setWorkItems(
             rep.work_items?.length
-                ? rep.work_items.map((w) => ({ ...w, notes: w.notes ?? '' }))
-                : [{ title: '', area: '', volume: '', status: 'proses', notes: '' }],
+                ? rep.work_items.map((w: DailyReportWorkItem) => {
+                      const vol = parseVolume(w.volume);
+                      return {
+                          title: w.title,
+                          volumeQty: vol.volumeQty,
+                          volumeUnit: vol.volumeUnit,
+                          area: w.area ?? '',
+                          status: w.status || 'proses',
+                          notes: w.notes ?? '',
+                      };
+                  })
+                : [{ title: rep.work_summary, volumeQty: '', volumeUnit: '', area: '', status: 'proses', notes: '' }],
         );
         setIssues(rep.issues ?? '');
         setTomorrowPlan(rep.tomorrow_plan ?? '');
         setExistingPhotos(rep.photos ?? []);
         setNewPhotos([]);
-        setModalOpen(true);
+        setViewMode('form');
     };
 
-    const livePreview = useMemo(() => {
-        const atts = workerAttendances.filter((a) => a.attendance_date === reportDate);
-        const present = atts.filter((a) => a.status === 'present' || a.status === 'half_day').length;
-        const wage = atts.reduce((s, a) => s + a.total_wage, 0);
-        const dayPurchases = purchases.filter((p) => p.purchase_date === reportDate);
-        const spend = dayPurchases.reduce((s, p) => s + p.total_amount, 0);
-        return { present, wage, purchasesCount: dayPurchases.length, spend };
-    }, [reportDate, workerAttendances, purchases]);
+    const removeWorkItem = (removeIdx: number) => {
+        if (workItems.length <= 1) {
+            setWorkItems([{ title: '', volumeQty: '', volumeUnit: '', area: '', status: 'proses', notes: '' }]);
+            return;
+        }
+        setWorkItems((prev) => prev.filter((_, i) => i !== removeIdx));
+        setExistingPhotos((prev) =>
+            prev
+                .filter((p) => p.work_item_index !== removeIdx)
+                .map((p) =>
+                    p.work_item_index !== null && p.work_item_index !== undefined && p.work_item_index > removeIdx
+                        ? { ...p, work_item_index: p.work_item_index - 1 }
+                        : p,
+                ),
+        );
+        setNewPhotos((prev) =>
+            prev
+                .filter((p) => p.work_item_index !== removeIdx)
+                .map((p) =>
+                    p.work_item_index !== null && p.work_item_index !== undefined && p.work_item_index > removeIdx
+                        ? { ...p, work_item_index: p.work_item_index - 1 }
+                        : p,
+                ),
+        );
+    };
+
+    const liveFormAttendance = useMemo(
+        () => workerAttendances.filter((a) => a.attendance_date === reportDate),
+        [reportDate, workerAttendances],
+    );
+
+    const liveFormPurchases = useMemo(
+        () => purchases.filter((p) => p.purchase_date === reportDate),
+        [reportDate, purchases],
+    );
 
     const handleAddFiles = (
         e: React.ChangeEvent<HTMLInputElement>,
@@ -290,37 +389,46 @@ export function ProjectDailyReportsTab({
                 onSuccess: () => {
                     if (selectedReportId === rep.id) {
                         setSelectedReportId(null);
+                        setViewMode('archive');
                     }
                 },
             });
         }
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!workSummary.trim()) return;
+    const submitReport = (targetStatus: 'draft' | 'final') => {
+        const filledItems = workItems.filter((wi) => wi.title.trim() !== '');
+
+        if (targetStatus === 'draft' && filledItems.length === 0 && !workSummary.trim() && !issues.trim() && !tomorrowPlan.trim()) {
+            setViewMode(selectedReportId ? 'detail' : 'archive');
+            return;
+        }
+
+        const autoSummary =
+            filledItems.length > 0
+                ? filledItems.map((wi) => wi.title.trim()).join('; ')
+                : workSummary.trim() || `Laporan Harian ${reportDate}`;
 
         const formData = new FormData();
         if (editingId) formData.append('report_id', String(editingId));
         formData.append('report_date', reportDate);
-        formData.append('status', reportStatus);
+        formData.append('status', targetStatus);
         formData.append('weather_morning', weatherMorning);
         formData.append('weather_afternoon', weatherAfternoon);
         if (progressPercent !== '') formData.append('progress_percent', progressPercent);
         formData.append('sync_project_progress', syncProgress ? '1' : '0');
-        formData.append('work_summary', workSummary);
+        formData.append('work_summary', autoSummary);
         formData.append('issues', issues);
         formData.append('tomorrow_plan', tomorrowPlan);
 
-        workItems
-            .filter((wi) => wi.title.trim() !== '')
-            .forEach((wi, idx) => {
-                formData.append(`work_items[${idx}][title]`, wi.title);
-                if (wi.area) formData.append(`work_items[${idx}][area]`, wi.area);
-                if (wi.volume) formData.append(`work_items[${idx}][volume]`, wi.volume);
-                formData.append(`work_items[${idx}][status]`, wi.status);
-                if (wi.notes) formData.append(`work_items[${idx}][notes]`, wi.notes);
-            });
+        filledItems.forEach((wi, idx) => {
+            const combinedVolume = [wi.volumeQty.trim(), wi.volumeUnit.trim()].filter(Boolean).join(' ');
+            formData.append(`work_items[${idx}][title]`, wi.title.trim());
+            if (wi.area.trim()) formData.append(`work_items[${idx}][area]`, wi.area.trim());
+            if (combinedVolume) formData.append(`work_items[${idx}][volume]`, combinedVolume);
+            formData.append(`work_items[${idx}][status]`, wi.status);
+            if (wi.notes.trim()) formData.append(`work_items[${idx}][notes]`, wi.notes.trim());
+        });
 
         existingPhotos.forEach((ph, idx) => {
             formData.append(`existing_photos[${idx}][type]`, ph.type);
@@ -346,7 +454,8 @@ export function ProjectDailyReportsTab({
             forceFormData: true,
             onSuccess: () => {
                 newPhotos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
-                setModalOpen(false);
+                setViewMode('archive');
+                setSelectedReportId(null);
             },
             onFinish: () => setSaving(false),
         });
@@ -389,9 +498,561 @@ export function ProjectDailyReportsTab({
         }));
     }, [selectedReport]);
 
+    const totalFormPhotos = existingPhotos.length + newPhotos.length;
+
     return (
         <div className="space-y-5">
-            {selectedReport ? (
+            {viewMode === 'form' ? (
+                /* VIEW C: FULL-PAGE FORM LAPORAN HARIAN (HOLSITE 2-COLUMN STICKY LAYOUT — GAMBAR 2 & 3) */
+                <div className="space-y-5">
+                    <div className="flex items-center gap-3">
+                        <button
+                            type="button"
+                            onClick={() => setViewMode(selectedReport ? 'detail' : 'archive')}
+                            aria-label="Kembali"
+                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:bg-slate-50 hover:text-slate-900"
+                        >
+                            <ArrowLeft className="h-4 w-4" />
+                        </button>
+                        <div>
+                            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                                Form Laporan Harian
+                            </h1>
+                            <p className="text-xs text-slate-500">
+                                Catatan pekerjaan, cuaca, progress, foto, dan kendala lapangan.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-col items-start gap-5 lg:flex-row">
+                        {/* Left Sticky Sidebar */}
+                        <aside className="w-full shrink-0 space-y-4 lg:sticky lg:top-20 lg:w-[290px] xl:w-[310px]">
+                            {/* Card 1: Informasi Laporan */}
+                            <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+                                <div className="flex items-center gap-2">
+                                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-slate-600">
+                                        <Info className="h-3.5 w-3.5" />
+                                    </span>
+                                    <h3 className="text-sm font-bold text-slate-900">Informasi Laporan</h3>
+                                </div>
+
+                                <div>
+                                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                                        Tanggal Laporan <span className="text-rose-500">*</span>
+                                    </label>
+                                    <input
+                                        type="date"
+                                        required
+                                        value={reportDate}
+                                        onChange={(e) => setReportDate(e.target.value)}
+                                        className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 outline-none focus:border-sky-400 focus:bg-white"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                                        Penginput Laporan
+                                    </label>
+                                    <div className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-700">
+                                        <User className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                        <span className="truncate">{currentUserName}</span>
+                                    </div>
+                                    <p className="mt-1 text-[10.5px] leading-snug text-slate-400">
+                                        Otomatis dari akun yang membuat &amp; menyunting laporan.
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <label className="mb-1.5 block text-[11px] font-semibold text-slate-700">
+                                        Kondisi Cuaca
+                                    </label>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        {WEATHER_OPTIONS.map((opt) => {
+                                            const WIcon = opt.Icon;
+                                            const active = weatherMorning === opt.key;
+                                            return (
+                                                <button
+                                                    key={opt.key}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setWeatherMorning(opt.key);
+                                                        setWeatherAfternoon(opt.key);
+                                                    }}
+                                                    className={cn(
+                                                        'flex flex-col items-center justify-center gap-1 rounded-xl border py-3 text-[11.5px] font-semibold transition',
+                                                        active
+                                                            ? opt.activeClass
+                                                            : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50',
+                                                    )}
+                                                >
+                                                    <WIcon className={cn('h-4 w-4', active ? opt.iconClass : 'text-slate-400')} />
+                                                    <span>{opt.label}</span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Card 2: Ringkasan */}
+                            <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+                                <div className="flex items-center gap-2">
+                                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-violet-50 text-violet-600">
+                                        <LayoutGrid className="h-3.5 w-3.5" />
+                                    </span>
+                                    <h3 className="text-sm font-bold text-slate-900">Ringkasan</h3>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2.5">
+                                    <div className="rounded-xl bg-slate-50 p-3">
+                                        <p className="font-num text-lg font-bold text-slate-900">
+                                            {workItems.length}
+                                        </p>
+                                        <p className="text-[11px] text-slate-500">Pekerjaan</p>
+                                    </div>
+                                    <div className="rounded-xl bg-slate-50 p-3">
+                                        <p className="font-num text-lg font-bold text-slate-900">
+                                            {totalFormPhotos}
+                                        </p>
+                                        <p className="text-[11px] text-slate-500">Foto</p>
+                                    </div>
+                                </div>
+
+                                <div className="rounded-xl bg-amber-50/90 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                                    {editingId ? 'Mode edit laporan' : 'Draft · simpan saat siap'}
+                                </div>
+
+                                <div className="border-t border-slate-100 pt-3">
+                                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                                        <span className="font-semibold text-slate-600">Progres Proyek (%)</span>
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            max={100}
+                                            value={progressPercent}
+                                            onChange={(e) => setProgressPercent(e.target.value)}
+                                            className="font-num h-7 w-16 rounded-lg border border-slate-200 px-2 text-center text-xs font-bold"
+                                        />
+                                    </div>
+                                    <label className="mt-2 inline-flex cursor-pointer items-center gap-1.5 text-[10.5px] font-medium text-slate-500">
+                                        <input
+                                            type="checkbox"
+                                            checked={syncProgress}
+                                            onChange={(e) => setSyncProgress(e.target.checked)}
+                                            className="rounded border-slate-300 text-[#12203B]"
+                                        />
+                                        Sinkronkan progres utama proyek
+                                    </label>
+                                </div>
+                            </div>
+
+                            {/* Card 3: Save Actions */}
+                            <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+                                <button
+                                    type="button"
+                                    disabled={saving}
+                                    onClick={() => submitReport('final')}
+                                    className="flex h-10 w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#0B66B8] to-[#0F2C59] text-xs font-semibold text-white shadow-sm transition hover:opacity-95 disabled:opacity-50"
+                                >
+                                    {saving ? 'Menyimpan...' : 'Simpan Laporan'}
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={saving}
+                                    onClick={() => submitReport('draft')}
+                                    className="flex h-9 w-full items-center justify-center rounded-xl text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                                >
+                                    Tutup (simpan draft)
+                                </button>
+                            </div>
+                        </aside>
+
+                        {/* Right Main Form Column */}
+                        <div className="min-w-0 flex-1 space-y-5">
+                            {/* Section 1: Pekerjaan Hari Ini */}
+                            <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
+                                <div className="mb-5 flex items-center gap-2.5">
+                                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                                        <ClipboardList className="h-4 w-4" />
+                                    </span>
+                                    <h2 className="text-sm font-bold text-slate-900">Pekerjaan Hari Ini</h2>
+                                </div>
+
+                                <div className="divide-y divide-slate-100">
+                                    {workItems.map((wi, idx) => {
+                                        const exBefore = existingPhotos
+                                            .map((p, origIdx) => ({ p, origIdx }))
+                                            .filter((x) => x.p.work_item_index === idx && x.p.type === 'before');
+                                        const newBefore = newPhotos
+                                            .map((p, origIdx) => ({ p, origIdx }))
+                                            .filter((x) => x.p.work_item_index === idx && x.p.type === 'before');
+                                        const exAfter = existingPhotos
+                                            .map((p, origIdx) => ({ p, origIdx }))
+                                            .filter((x) => x.p.work_item_index === idx && (x.p.type === 'after' || x.p.type === 'progress'));
+                                        const newAfter = newPhotos
+                                            .map((p, origIdx) => ({ p, origIdx }))
+                                            .filter((x) => x.p.work_item_index === idx && (x.p.type === 'after' || x.p.type === 'progress'));
+
+                                        return (
+                                            <div key={idx} className={cn('space-y-4', idx > 0 ? 'pt-6' : '', idx < workItems.length - 1 ? 'pb-6' : '')}>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="inline-flex rounded-full bg-sky-50 px-3 py-1 text-[11px] font-bold text-sky-700">
+                                                        Pekerjaan {idx + 1}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => removeWorkItem(idx)}
+                                                        title="Hapus pekerjaan ini"
+                                                        className="rounded-lg p-1.5 text-slate-300 transition hover:bg-rose-50 hover:text-rose-500"
+                                                    >
+                                                        <Trash2 className="h-4 w-4" />
+                                                    </button>
+                                                </div>
+
+                                                <div>
+                                                    <label className="mb-1 block text-[11.5px] font-semibold text-slate-700">
+                                                        Lingkup Pekerjaan
+                                                    </label>
+                                                    <input
+                                                        type="text"
+                                                        value={wi.title}
+                                                        onChange={(e) =>
+                                                            setWorkItems((prev) =>
+                                                                prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)),
+                                                            )
+                                                        }
+                                                        placeholder="Mis. Pengecoran slab lantai 2, zona B"
+                                                        className="h-10 w-full rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-sky-400 focus:bg-white"
+                                                    />
+                                                </div>
+
+                                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                                    <div>
+                                                        <label className="mb-1 block text-[11.5px] font-semibold text-slate-700">
+                                                            Volume
+                                                        </label>
+                                                        <input
+                                                            type="text"
+                                                            value={wi.volumeQty}
+                                                            onChange={(e) =>
+                                                                setWorkItems((prev) =>
+                                                                    prev.map((x, i) => (i === idx ? { ...x, volumeQty: e.target.value } : x)),
+                                                                )
+                                                            }
+                                                            placeholder="0"
+                                                            className="font-num h-10 w-full rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-sky-400 focus:bg-white"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label className="mb-1 block text-[11.5px] font-semibold text-slate-700">
+                                                            Satuan
+                                                        </label>
+                                                        <input
+                                                            type="text"
+                                                            value={wi.volumeUnit}
+                                                            onChange={(e) =>
+                                                                setWorkItems((prev) =>
+                                                                    prev.map((x, i) => (i === idx ? { ...x, volumeUnit: e.target.value } : x)),
+                                                                )
+                                                            }
+                                                            placeholder="mis. m³"
+                                                            className="h-10 w-full rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-sky-400 focus:bg-white"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label className="mb-1 block text-[11.5px] font-semibold text-slate-700">
+                                                            Lokasi / Area
+                                                        </label>
+                                                        <input
+                                                            type="text"
+                                                            value={wi.area}
+                                                            onChange={(e) =>
+                                                                setWorkItems((prev) =>
+                                                                    prev.map((x, i) => (i === idx ? { ...x, area: e.target.value } : x)),
+                                                                )
+                                                            }
+                                                            placeholder="mis. Lantai 2"
+                                                            className="h-10 w-full rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-sky-400 focus:bg-white"
+                                                        />
+                                                    </div>
+                                                </div>
+
+                                                {/* Square Dashed Before / After Photo Uploaders */}
+                                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                                    <div>
+                                                        <p className="mb-2 text-[11.5px] font-semibold text-slate-700">
+                                                            Sebelum Dikerjakan
+                                                        </p>
+                                                        <div className="flex flex-wrap items-center gap-2.5">
+                                                            {exBefore.map(({ p, origIdx }) => (
+                                                                <div key={`exb-${origIdx}`} className="relative h-14 w-14 overflow-hidden rounded-xl border border-slate-200">
+                                                                    <img src={p.url} alt="" className="h-full w-full object-cover" />
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setExistingPhotos((prev) => prev.filter((_, i) => i !== origIdx))}
+                                                                        className="absolute top-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-slate-900/80 text-white"
+                                                                    >
+                                                                        <X className="h-2.5 w-2.5" />
+                                                                    </button>
+                                                                </div>
+                                                            ))}
+                                                            {newBefore.map(({ p, origIdx }) => (
+                                                                <div key={`nwb-${origIdx}`} className="relative h-14 w-14 overflow-hidden rounded-xl border border-amber-300">
+                                                                    <img src={p.previewUrl} alt="" className="h-full w-full object-cover" />
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            URL.revokeObjectURL(p.previewUrl);
+                                                                            setNewPhotos((prev) => prev.filter((_, i) => i !== origIdx));
+                                                                        }}
+                                                                        className="absolute top-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-slate-900/80 text-white"
+                                                                    >
+                                                                        <X className="h-2.5 w-2.5" />
+                                                                    </button>
+                                                                </div>
+                                                            ))}
+                                                            <label className="flex h-14 w-14 cursor-pointer items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/70 text-slate-400 transition hover:border-sky-400 hover:bg-sky-50 hover:text-sky-600">
+                                                                <ImagePlus className="h-5 w-5" />
+                                                                <input
+                                                                    type="file"
+                                                                    multiple
+                                                                    accept="image/jpeg,image/png,image/webp"
+                                                                    onChange={(e) => handleAddFiles(e, 'before', idx)}
+                                                                    className="hidden"
+                                                                />
+                                                            </label>
+                                                        </div>
+                                                    </div>
+
+                                                    <div>
+                                                        <p className="mb-2 text-[11.5px] font-semibold text-slate-700">
+                                                            Sudah Dikerjakan
+                                                        </p>
+                                                        <div className="flex flex-wrap items-center gap-2.5">
+                                                            {exAfter.map(({ p, origIdx }) => (
+                                                                <div key={`exa-${origIdx}`} className="relative h-14 w-14 overflow-hidden rounded-xl border border-slate-200">
+                                                                    <img src={p.url} alt="" className="h-full w-full object-cover" />
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setExistingPhotos((prev) => prev.filter((_, i) => i !== origIdx))}
+                                                                        className="absolute top-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-slate-900/80 text-white"
+                                                                    >
+                                                                        <X className="h-2.5 w-2.5" />
+                                                                    </button>
+                                                                </div>
+                                                            ))}
+                                                            {newAfter.map(({ p, origIdx }) => (
+                                                                <div key={`nwa-${origIdx}`} className="relative h-14 w-14 overflow-hidden rounded-xl border border-emerald-300">
+                                                                    <img src={p.previewUrl} alt="" className="h-full w-full object-cover" />
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            URL.revokeObjectURL(p.previewUrl);
+                                                                            setNewPhotos((prev) => prev.filter((_, i) => i !== origIdx));
+                                                                        }}
+                                                                        className="absolute top-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-slate-900/80 text-white"
+                                                                    >
+                                                                        <X className="h-2.5 w-2.5" />
+                                                                    </button>
+                                                                </div>
+                                                            ))}
+                                                            <label className="flex h-14 w-14 cursor-pointer items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/70 text-slate-400 transition hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-600">
+                                                                <ImagePlus className="h-5 w-5" />
+                                                                <input
+                                                                    type="file"
+                                                                    multiple
+                                                                    accept="image/jpeg,image/png,image/webp"
+                                                                    onChange={(e) => handleAddFiles(e, 'after', idx)}
+                                                                    className="hidden"
+                                                                />
+                                                            </label>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                <div>
+                                                    <label className="mb-1 block text-[11.5px] font-semibold text-slate-700">
+                                                        Catatan Pekerjaan (opsional)
+                                                    </label>
+                                                    <textarea
+                                                        rows={2}
+                                                        value={wi.notes}
+                                                        onChange={(e) =>
+                                                            setWorkItems((prev) =>
+                                                                prev.map((x, i) => (i === idx ? { ...x, notes: e.target.value } : x)),
+                                                            )
+                                                        }
+                                                        placeholder="Catatan khusus untuk pekerjaan ini..."
+                                                        className="w-full rounded-xl border border-slate-200/80 bg-slate-50 p-3 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-sky-400 focus:bg-white"
+                                                    />
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+
+                                <div className="mt-5 border-t border-slate-100 pt-4 text-center">
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setWorkItems((prev) => [
+                                                ...prev,
+                                                { title: '', volumeQty: '', volumeUnit: '', area: '', status: 'proses', notes: '' },
+                                            ])
+                                        }
+                                        className="inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                                    >
+                                        <Plus className="h-3.5 w-3.5" />
+                                        Tambah Pekerjaan
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Section 2: Laporan Kehadiran Pekerja (Live Preview) */}
+                            <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
+                                <div className="mb-4 flex items-center gap-2.5">
+                                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                                        <Users className="h-4 w-4" />
+                                    </span>
+                                    <h2 className="text-sm font-bold text-slate-900">Laporan Kehadiran Pekerja</h2>
+                                </div>
+
+                                {liveFormAttendance.length === 0 ? (
+                                    <div className="py-6 text-center">
+                                        <Users className="mx-auto mb-2.5 h-10 w-10 text-slate-200" />
+                                        <p className="text-sm font-bold text-slate-800">Belum ada absensi</p>
+                                        <p className="mx-auto mt-1 max-w-sm text-xs text-slate-400">
+                                            Kehadiran pekerja untuk proyek ini pada tanggal laporan akan tampil otomatis di sini. Catat dulu di halaman Absensi.
+                                        </p>
+                                        {onOpenAttendanceTab && (
+                                            <button
+                                                type="button"
+                                                onClick={onOpenAttendanceTab}
+                                                className="mt-4 inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                                            >
+                                                <Users className="h-3.5 w-3.5" />
+                                                Buka Absensi
+                                            </button>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-left text-xs">
+                                            <thead className="border-b border-slate-100 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                                                <tr>
+                                                    <th className="py-2 pr-3">Nama Pekerja</th>
+                                                    <th className="px-3 py-2 text-center">Status</th>
+                                                    <th className="py-2 pl-3 text-right">Upah</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-100">
+                                                {liveFormAttendance.map((att) => {
+                                                    const st = ATTENDANCE_STATUS_LABELS[att.status] ?? {
+                                                        label: att.status,
+                                                        className: 'bg-slate-100 text-slate-600',
+                                                    };
+                                                    return (
+                                                        <tr key={att.id}>
+                                                            <td className="py-2.5 pr-3 font-semibold text-slate-800">{att.worker_name}</td>
+                                                            <td className="px-3 py-2.5 text-center">
+                                                                <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold', st.className)}>
+                                                                    {st.label}
+                                                                </span>
+                                                            </td>
+                                                            <td className="font-num py-2.5 pl-3 text-right font-semibold text-slate-800">
+                                                                {formatRp(att.total_wage)}
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Section 3: Pembelian Material Hari Ini (Live Preview) */}
+                            <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
+                                <div className="mb-4 flex items-center gap-2.5">
+                                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-rose-50 text-rose-500">
+                                        <ShoppingCart className="h-4 w-4" />
+                                    </span>
+                                    <h2 className="text-sm font-bold text-slate-900">Pembelian Material Hari Ini</h2>
+                                </div>
+
+                                {liveFormPurchases.length === 0 ? (
+                                    <div className="py-6 text-center">
+                                        <Package className="mx-auto mb-2.5 h-10 w-10 text-slate-200" />
+                                        <p className="text-sm font-bold text-slate-800">Belum ada pembelian material</p>
+                                        <p className="mx-auto mt-1 max-w-sm text-xs text-slate-400">
+                                            Pembelian material untuk proyek ini pada tanggal laporan akan tampil otomatis di sini. Catat dulu di halaman Pembelian.
+                                        </p>
+                                        {onOpenPurchasesTab && (
+                                            <button
+                                                type="button"
+                                                onClick={onOpenPurchasesTab}
+                                                className="mt-4 inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                                            >
+                                                <Plus className="h-3.5 w-3.5" />
+                                                Catat Pembelian
+                                            </button>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <div className="divide-y divide-slate-100">
+                                        {liveFormPurchases.map((p, idx) => (
+                                            <div key={idx} className="flex items-center justify-between py-2.5 text-xs">
+                                                <div>
+                                                    <p className="font-semibold text-slate-800">{p.supplier_name}</p>
+                                                    <p className="text-[11px] text-slate-400">{p.items.length} item material</p>
+                                                </div>
+                                                <span className="font-num font-bold text-slate-900">{formatRp(p.total_amount)}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Section 4: Kendala & Catatan */}
+                            <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
+                                <div className="mb-4 flex items-center gap-2.5">
+                                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                                        <AlertTriangle className="h-4 w-4" />
+                                    </span>
+                                    <h2 className="text-sm font-bold text-slate-900">Kendala &amp; Catatan</h2>
+                                </div>
+
+                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                    <div>
+                                        <label className="mb-1 block text-[11.5px] font-semibold text-slate-700">
+                                            Kendala Lapangan (opsional)
+                                        </label>
+                                        <textarea
+                                            rows={3}
+                                            value={issues}
+                                            onChange={(e) => setIssues(e.target.value)}
+                                            placeholder="Tuliskan kendala atau masalah hari ini..."
+                                            className="w-full rounded-xl border border-slate-200/80 bg-slate-50 p-3 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-amber-400 focus:bg-white"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="mb-1 block text-[11.5px] font-semibold text-slate-700">
+                                            Catatan / Rencana Besok (opsional)
+                                        </label>
+                                        <textarea
+                                            rows={3}
+                                            value={tomorrowPlan}
+                                            onChange={(e) => setTomorrowPlan(e.target.value)}
+                                            placeholder="Catatan tambahan atau rencana pekerjaan besok..."
+                                            className="w-full rounded-xl border border-slate-200/80 bg-slate-50 p-3 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:border-sky-400 focus:bg-white"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            ) : viewMode === 'detail' && selectedReport ? (
                 /* VIEW B: DETAIL DAILY REPORT (LHP) — HOLSITE 2-COLUMN STICKY LAYOUT */
                 (() => {
                     const weatherInfo = getWeatherTheme(selectedReport.weather_morning);
@@ -403,11 +1064,13 @@ export function ProjectDailyReportsTab({
 
                     return (
                         <div className="space-y-5">
-                            {/* Detail Header */}
                             <div className="flex items-center gap-3">
                                 <button
                                     type="button"
-                                    onClick={() => setSelectedReportId(null)}
+                                    onClick={() => {
+                                        setSelectedReportId(null);
+                                        setViewMode('archive');
+                                    }}
                                     aria-label="Kembali ke Arsip LHP"
                                     className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:bg-slate-50 hover:text-slate-900"
                                 >
@@ -424,10 +1087,8 @@ export function ProjectDailyReportsTab({
                             </div>
 
                             <div className="flex flex-col items-start gap-5 lg:flex-row">
-                                {/* Left Sticky Sidebar */}
                                 <aside className="w-full shrink-0 space-y-4 lg:sticky lg:top-20 lg:w-[290px] xl:w-[310px]">
-                                    {/* Card 1: Informasi Laporan */}
-                                    <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs space-y-4">
+                                    <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
                                         <div className="flex items-center justify-between gap-2">
                                             <div className="flex items-center gap-2">
                                                 <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-slate-600">
@@ -446,12 +1107,7 @@ export function ProjectDailyReportsTab({
                                                         : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100',
                                                 )}
                                             >
-                                                <span
-                                                    className={cn(
-                                                        'h-1.5 w-1.5 rounded-full',
-                                                        isFinal ? 'bg-emerald-500' : 'bg-amber-500',
-                                                    )}
-                                                />
+                                                <span className={cn('h-1.5 w-1.5 rounded-full', isFinal ? 'bg-emerald-500' : 'bg-amber-500')} />
                                                 {isFinal ? 'Final' : 'Draft'}
                                             </button>
                                         </div>
@@ -462,7 +1118,7 @@ export function ProjectDailyReportsTab({
                                                 <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-600">
                                                     {projectCode}
                                                 </span>
-                                                <span className="text-xs font-semibold text-slate-800 leading-snug">
+                                                <span className="text-xs leading-snug font-semibold text-slate-800">
                                                     {projectName}
                                                 </span>
                                             </div>
@@ -493,7 +1149,6 @@ export function ProjectDailyReportsTab({
                                         </div>
                                     </div>
 
-                                    {/* Card 2: Ringkasan 2x2 */}
                                     <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
                                         <div className="mb-3 flex items-center gap-2">
                                             <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-violet-50 text-violet-600">
@@ -529,7 +1184,6 @@ export function ProjectDailyReportsTab({
                                         </div>
                                     </div>
 
-                                    {/* Card 3: Kendala & Catatan */}
                                     <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
                                         <div className="mb-3 flex items-center gap-2">
                                             <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-amber-50 text-amber-600">
@@ -545,11 +1199,9 @@ export function ProjectDailyReportsTab({
                                                 {selectedReport.tomorrow_plan && (
                                                     <div className="border-t border-slate-100 pt-2.5">
                                                         <p className="text-[10.5px] font-bold text-slate-400 uppercase">
-                                                            Rencana Besok
+                                                            Catatan / Rencana Besok
                                                         </p>
-                                                        <p className="mt-1 whitespace-pre-line">
-                                                            {selectedReport.tomorrow_plan}
-                                                        </p>
+                                                        <p className="mt-1 whitespace-pre-line">{selectedReport.tomorrow_plan}</p>
                                                     </div>
                                                 )}
                                             </div>
@@ -564,7 +1216,6 @@ export function ProjectDailyReportsTab({
                                         )}
                                     </div>
 
-                                    {/* Card 4: Actions */}
                                     <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
                                         <a
                                             href={route('construction.projects.daily-reports.pdf', [projectId, selectedReport.id])}
@@ -575,7 +1226,7 @@ export function ProjectDailyReportsTab({
                                         </a>
                                         <button
                                             type="button"
-                                            onClick={() => openEditModal(selectedReport)}
+                                            onClick={() => openEditForm(selectedReport)}
                                             className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-400 to-blue-500 text-xs font-semibold text-white shadow-xs transition hover:opacity-95"
                                         >
                                             <Edit3 className="h-3.5 w-3.5" />
@@ -592,9 +1243,7 @@ export function ProjectDailyReportsTab({
                                     </div>
                                 </aside>
 
-                                {/* Right Main Content Column */}
                                 <div className="min-w-0 flex-1 space-y-5">
-                                    {/* Card 1: Pekerjaan Hari Ini */}
                                     <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
                                         <div className="mb-4 flex items-center justify-between gap-2">
                                             <div className="flex items-center gap-2.5">
@@ -603,13 +1252,13 @@ export function ProjectDailyReportsTab({
                                                 </span>
                                                 <h2 className="text-sm font-bold text-slate-900">Pekerjaan Hari Ini</h2>
                                             </div>
-                                            <span className="rounded-md bg-indigo-50 px-2.5 py-0.5 font-num text-[11px] font-bold text-indigo-700">
+                                            <span className="font-num rounded-md bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
                                                 Progres: {selectedReport.progress_percent ?? projectProgressPercent}%
                                             </span>
                                         </div>
 
-                                        {(!selectedReport.work_items || selectedReport.work_items.length === 0) ? (
-                                            <div className="rounded-xl bg-slate-50 p-4 text-xs leading-relaxed text-slate-700 whitespace-pre-line">
+                                        {!selectedReport.work_items || selectedReport.work_items.length === 0 ? (
+                                            <div className="rounded-xl bg-slate-50 p-4 text-xs leading-relaxed whitespace-pre-line text-slate-700">
                                                 {selectedReport.work_summary}
                                             </div>
                                         ) : (
@@ -621,7 +1270,6 @@ export function ProjectDailyReportsTab({
                                                     const afterPhotos = (selectedReport.photos ?? []).filter(
                                                         (p) => p.work_item_index === wiIdx && (p.type === 'after' || p.type === 'progress'),
                                                     );
-
                                                     return (
                                                         <div key={wiIdx} className={cn('space-y-3', wiIdx > 0 ? 'pt-6' : '', wiIdx < selectedReport.work_items.length - 1 ? 'pb-6' : '')}>
                                                             <div className="flex flex-wrap items-center gap-2">
@@ -634,7 +1282,6 @@ export function ProjectDailyReportsTab({
                                                                     </span>
                                                                 )}
                                                             </div>
-
                                                             <div className="inline-block max-w-full rounded-xl bg-slate-50 px-4 py-2.5">
                                                                 <p className="text-[9.5px] font-bold tracking-[0.1em] text-slate-400 uppercase">
                                                                     Uraian Pekerjaan
@@ -643,12 +1290,10 @@ export function ProjectDailyReportsTab({
                                                                     {wi.title}
                                                                 </p>
                                                             </div>
-
                                                             <p className="text-xs text-slate-500">
                                                                 <strong className="font-semibold text-slate-700">Catatan:</strong>{' '}
                                                                 {wi.notes || '—'}
                                                             </p>
-
                                                             <div className="grid grid-cols-1 gap-5 pt-1 md:grid-cols-2">
                                                                 <div>
                                                                     <p className="mb-2 text-[10px] font-bold tracking-[0.08em] text-slate-500 uppercase">
@@ -660,9 +1305,7 @@ export function ProjectDailyReportsTab({
                                                                         )}
                                                                     </p>
                                                                     {beforePhotos.length === 0 ? (
-                                                                        <p className="text-xs italic text-slate-400">
-                                                                            Tidak ada foto
-                                                                        </p>
+                                                                        <p className="text-xs italic text-slate-400">Tidak ada foto</p>
                                                                     ) : (
                                                                         <div className="grid grid-cols-1 gap-2.5">
                                                                             {beforePhotos.map((ph, idx) => (
@@ -672,17 +1315,12 @@ export function ProjectDailyReportsTab({
                                                                                     onClick={() => openReportGallery(selectedReport.photos, selectedReport.photos.indexOf(ph))}
                                                                                     className="overflow-hidden rounded-2xl border border-slate-200/80 transition hover:opacity-95"
                                                                                 >
-                                                                                    <img
-                                                                                        src={ph.url}
-                                                                                        alt={ph.caption || 'Sebelum dikerjakan'}
-                                                                                        className="h-64 w-full object-cover"
-                                                                                    />
+                                                                                    <img src={ph.url} alt="" className="h-64 w-full object-cover" />
                                                                                 </button>
                                                                             ))}
                                                                         </div>
                                                                     )}
                                                                 </div>
-
                                                                 <div>
                                                                     <p className="mb-2 text-[10px] font-bold tracking-[0.08em] text-slate-500 uppercase">
                                                                         Sudah Dikerjakan
@@ -693,9 +1331,7 @@ export function ProjectDailyReportsTab({
                                                                         )}
                                                                     </p>
                                                                     {afterPhotos.length === 0 ? (
-                                                                        <p className="text-xs italic text-slate-400">
-                                                                            Tidak ada foto
-                                                                        </p>
+                                                                        <p className="text-xs italic text-slate-400">Tidak ada foto</p>
                                                                     ) : (
                                                                         <div className="grid grid-cols-1 gap-2.5">
                                                                             {afterPhotos.map((ph, idx) => (
@@ -705,11 +1341,7 @@ export function ProjectDailyReportsTab({
                                                                                     onClick={() => openReportGallery(selectedReport.photos, selectedReport.photos.indexOf(ph))}
                                                                                     className="overflow-hidden rounded-2xl border border-slate-200/80 transition hover:opacity-95"
                                                                                 >
-                                                                                    <img
-                                                                                        src={ph.url}
-                                                                                        alt={ph.caption || 'Sudah dikerjakan'}
-                                                                                        className="h-64 w-full object-cover"
-                                                                                    />
+                                                                                    <img src={ph.url} alt="" className="h-64 w-full object-cover" />
                                                                                 </button>
                                                                             ))}
                                                                         </div>
@@ -722,7 +1354,6 @@ export function ProjectDailyReportsTab({
                                             </div>
                                         )}
 
-                                        {/* General / Unbound Photos */}
                                         {(selectedReport.photos ?? []).some((p) => p.work_item_index === null || p.work_item_index === undefined) && (
                                             <div className="mt-6 border-t border-slate-100 pt-5">
                                                 <p className="mb-2.5 text-[10px] font-bold tracking-[0.08em] text-slate-400 uppercase">
@@ -741,12 +1372,7 @@ export function ProjectDailyReportsTab({
                                                                     className="relative overflow-hidden rounded-2xl border border-slate-200"
                                                                 >
                                                                     <img src={ph.url} alt="" className="h-28 w-full object-cover" />
-                                                                    <span
-                                                                        className={cn(
-                                                                            'absolute top-2 left-2 rounded-full px-2 py-0.5 text-[9.5px] font-bold',
-                                                                            badge.badgeClass,
-                                                                        )}
-                                                                    >
+                                                                    <span className={cn('absolute top-2 left-2 rounded-full px-2 py-0.5 text-[9.5px] font-bold', badge.badgeClass)}>
                                                                         {badge.label}
                                                                     </span>
                                                                 </button>
@@ -757,7 +1383,6 @@ export function ProjectDailyReportsTab({
                                         )}
                                     </div>
 
-                                    {/* Card 2: Laporan Kehadiran Pekerja */}
                                     <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
                                         <div className="mb-4 flex items-center justify-between gap-2">
                                             <div className="flex items-center gap-2.5">
@@ -834,25 +1459,9 @@ export function ProjectDailyReportsTab({
                                                     </tbody>
                                                 </table>
                                             </div>
-                                        ) : (
-                                            <div className="grid grid-cols-4 gap-2 text-center text-xs">
-                                                <div className="rounded-xl bg-emerald-50 p-3 font-bold text-emerald-800">
-                                                    Hadir: {selectedReport.auto_snapshot.attendance.present_count + selectedReport.auto_snapshot.attendance.half_day_count}
-                                                </div>
-                                                <div className="rounded-xl bg-violet-50 p-3 font-bold text-violet-800">
-                                                    Sakit: {selectedReport.auto_snapshot.attendance.sick_count ?? 0}
-                                                </div>
-                                                <div className="rounded-xl bg-sky-50 p-3 font-bold text-sky-800">
-                                                    Izin: {selectedReport.auto_snapshot.attendance.permit_count}
-                                                </div>
-                                                <div className="rounded-xl bg-rose-50 p-3 font-bold text-rose-800">
-                                                    Alpa: {selectedReport.auto_snapshot.attendance.absent_count}
-                                                </div>
-                                            </div>
-                                        )}
+                                        ) : null}
                                     </div>
 
-                                    {/* Card 3: Pembelian Material */}
                                     <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
                                         <div className="flex items-center justify-between gap-2 px-6 py-4">
                                             <div className="flex items-center gap-2.5">
@@ -893,27 +1502,16 @@ export function ProjectDailyReportsTab({
                                                             const isPaid = inv.payment_status === 'paid' || inv.payment_type === 'cash';
                                                             return (
                                                                 <tr key={`${inv.id}-${inv.ref_no}`} className="hover:bg-slate-50/70">
-                                                                    <td className="px-6 py-3 font-semibold text-slate-800">
-                                                                        {inv.supplier_name}
-                                                                    </td>
-                                                                    <td className="px-4 py-3 text-slate-500">
-                                                                        {inv.invoice_number || '—'}
-                                                                    </td>
+                                                                    <td className="px-6 py-3 font-semibold text-slate-800">{inv.supplier_name}</td>
+                                                                    <td className="px-4 py-3 text-slate-500">{inv.invoice_number || '—'}</td>
                                                                     <td className="px-4 py-3">
                                                                         <span
                                                                             className={cn(
                                                                                 'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
-                                                                                isPaid
-                                                                                    ? 'bg-emerald-50 text-emerald-700'
-                                                                                    : 'bg-amber-50 text-amber-800',
+                                                                                isPaid ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800',
                                                                             )}
                                                                         >
-                                                                            <span
-                                                                                className={cn(
-                                                                                    'h-1.5 w-1.5 rounded-full',
-                                                                                    isPaid ? 'bg-emerald-500' : 'bg-amber-500',
-                                                                                )}
-                                                                            />
+                                                                            <span className={cn('h-1.5 w-1.5 rounded-full', isPaid ? 'bg-emerald-500' : 'bg-amber-500')} />
                                                                             {isPaid ? 'Paid' : 'Kredit'}
                                                                         </span>
                                                                     </td>
@@ -944,9 +1542,8 @@ export function ProjectDailyReportsTab({
                     );
                 })()
             ) : (
-                /* VIEW A: ARSIP DAILY REPORTS (LHP) — HOLSITE 3 KPI + 6-COLUMN WEATHER-TINTED GRID */
+                /* VIEW A: ARSIP DAILY REPORTS (LHP) — 3 KPI + 6-COLUMN WEATHER-TINTED GRID */
                 <>
-                    {/* Header */}
                     <div className="flex items-center gap-3">
                         {onBackToHub && (
                             <button
@@ -968,7 +1565,6 @@ export function ProjectDailyReportsTab({
                         </div>
                     </div>
 
-                    {/* 3 Gradient-Tinted KPI Cards */}
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                         <div className="rounded-2xl border border-sky-200/80 bg-gradient-to-tr from-white via-white to-sky-50/80 p-5 shadow-xs">
                             <div className="flex items-center gap-2">
@@ -1007,11 +1603,10 @@ export function ProjectDailyReportsTab({
                         </div>
                     </div>
 
-                    {/* Right-aligned CTA Button */}
                     <div className="flex justify-end">
                         <button
                             type="button"
-                            onClick={openCreateModal}
+                            onClick={openCreateForm}
                             className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-r from-sky-400 to-blue-500 px-4 text-xs font-semibold text-white shadow-xs transition hover:opacity-95"
                         >
                             <Plus className="h-3.5 w-3.5" />
@@ -1019,7 +1614,6 @@ export function ProjectDailyReportsTab({
                         </button>
                     </div>
 
-                    {/* Main Archive Card */}
                     <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
                         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                             <div className="flex flex-wrap items-center gap-2">
@@ -1076,7 +1670,10 @@ export function ProjectDailyReportsTab({
                                     return (
                                         <article
                                             key={rep.id}
-                                            onClick={() => setSelectedReportId(rep.id)}
+                                            onClick={() => {
+                                                setSelectedReportId(rep.id);
+                                                setViewMode('detail');
+                                            }}
                                             className={cn(
                                                 'flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 p-3.5 shadow-2xs transition hover:shadow-md',
                                                 wt.cardBg,
@@ -1084,12 +1681,7 @@ export function ProjectDailyReportsTab({
                                         >
                                             <div>
                                                 <div className="flex items-center gap-2.5">
-                                                    <span
-                                                        className={cn(
-                                                            'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl shadow-2xs',
-                                                            wt.iconBox,
-                                                        )}
-                                                    >
+                                                    <span className={cn('inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl shadow-2xs', wt.iconBox)}>
                                                         <WIcon className="h-4 w-4" />
                                                     </span>
                                                     <div className="min-w-0 leading-tight">
@@ -1133,21 +1725,16 @@ export function ProjectDailyReportsTab({
                                                 <span
                                                     className={cn(
                                                         'rounded-md px-2 py-0.5 text-[10px] font-bold',
-                                                        isFinal
-                                                            ? 'bg-emerald-50 text-emerald-700'
-                                                            : 'bg-amber-50 text-amber-700',
+                                                        isFinal ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700',
                                                     )}
                                                 >
                                                     {isFinal ? 'Final' : 'Draft'}
                                                 </span>
 
-                                                <div
-                                                    className="flex items-center gap-1"
-                                                    onClick={(e) => e.stopPropagation()}
-                                                >
+                                                <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                                                     <button
                                                         type="button"
-                                                        onClick={() => openEditModal(rep)}
+                                                        onClick={() => openEditForm(rep)}
                                                         title="Edit LHP"
                                                         className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                                                     >
@@ -1179,7 +1766,6 @@ export function ProjectDailyReportsTab({
                 </>
             )}
 
-            {/* MODAL: DETAIL NOTA PEMBELIAN MATERIAL */}
             {selectedInvoice && (
                 <div
                     onClick={() => setSelectedInvoice(null)}
@@ -1203,10 +1789,14 @@ export function ProjectDailyReportsTab({
                             </button>
                         </div>
 
-                        <div className="p-5 space-y-4">
+                        <div className="space-y-4 p-5">
                             <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-2.5 text-xs">
-                                <span className="text-slate-500">No. Nota: <strong className="text-slate-800">{selectedInvoice.invoice_number}</strong></span>
-                                <span className="font-num font-bold text-slate-900">{formatRp(selectedInvoice.total_amount)}</span>
+                                <span className="text-slate-500">
+                                    No. Nota: <strong className="text-slate-800">{selectedInvoice.invoice_number}</strong>
+                                </span>
+                                <span className="font-num font-bold text-slate-900">
+                                    {formatRp(selectedInvoice.total_amount)}
+                                </span>
                             </div>
 
                             <div className="overflow-hidden rounded-xl border border-slate-200">
@@ -1245,351 +1835,6 @@ export function ProjectDailyReportsTab({
                                 </a>
                             )}
                         </div>
-                    </div>
-                </div>
-            )}
-
-            {/* MODAL: BUAT / EDIT LHP */}
-            {modalOpen && (
-                <div
-                    onClick={() => setModalOpen(false)}
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
-                >
-                    <div
-                        onClick={(e) => e.stopPropagation()}
-                        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-                    >
-                        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-                            <h3 className="text-sm font-bold text-slate-900">
-                                {editingId ? 'Edit Laporan Harian (LHP)' : 'Buat Laporan Harian (LHP)'}
-                            </h3>
-                            <button type="button" onClick={() => setModalOpen(false)} className="text-slate-400">
-                                <X className="h-4 w-4" />
-                            </button>
-                        </div>
-
-                        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-                            <div className="space-y-4 overflow-y-auto p-6">
-                                <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Tanggal *</label>
-                                        <input
-                                            type="date"
-                                            required
-                                            value={reportDate}
-                                            onChange={(e) => setReportDate(e.target.value)}
-                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2 text-xs"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Status</label>
-                                        <select
-                                            value={reportStatus}
-                                            onChange={(e) => setReportStatus(e.target.value as 'draft' | 'final')}
-                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2 text-xs font-semibold"
-                                        >
-                                            <option value="final">Final</option>
-                                            <option value="draft">Draft</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Cuaca Pagi</label>
-                                        <select
-                                            value={weatherMorning}
-                                            onChange={(e) => setWeatherMorning(e.target.value)}
-                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2 text-xs"
-                                        >
-                                            {Object.entries(WEATHER_META).map(([k, v]) => (
-                                                <option key={k} value={k}>
-                                                    {v.label}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Cuaca Sore</label>
-                                        <select
-                                            value={weatherAfternoon}
-                                            onChange={(e) => setWeatherAfternoon(e.target.value)}
-                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2 text-xs"
-                                        >
-                                            {Object.entries(WEATHER_META).map(([k, v]) => (
-                                                <option key={k} value={k}>
-                                                    {v.label}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Progres (%)</label>
-                                        <input
-                                            type="number"
-                                            min={0}
-                                            max={100}
-                                            value={progressPercent}
-                                            onChange={(e) => setProgressPercent(e.target.value)}
-                                            className="font-num mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[11px]">
-                                    <span className="text-slate-600">
-                                        Auto-tarik <strong>{reportDate}</strong>:{' '}
-                                        <strong>{livePreview.present} pekerja hadir</strong> ({formatCompactRp(livePreview.wage)}) ·{' '}
-                                        <strong>{livePreview.purchasesCount} nota</strong> ({formatCompactRp(livePreview.spend)})
-                                    </span>
-                                    <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-700">
-                                        <input
-                                            type="checkbox"
-                                            checked={syncProgress}
-                                            onChange={(e) => setSyncProgress(e.target.checked)}
-                                            className="rounded border-slate-300 text-[#12203B]"
-                                        />
-                                        Sinkronkan progres proyek
-                                    </label>
-                                </div>
-
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Ringkasan Pekerjaan Hari Ini *</label>
-                                    <textarea
-                                        required
-                                        rows={2}
-                                        value={workSummary}
-                                        onChange={(e) => setWorkSummary(e.target.value)}
-                                        placeholder="Contoh: Pengecoran sloof area depan & pemasangan bekisting kolom..."
-                                        className="mt-1 w-full rounded-xl border border-slate-200 p-3 text-xs"
-                                    />
-                                </div>
-
-                                {/* Dynamic Work Items with Per-Item Before/After Uploaders */}
-                                <div className="space-y-2.5">
-                                    <div className="flex items-center justify-between">
-                                        <label className="text-xs font-semibold text-slate-700">
-                                            Item Pekerjaan &amp; Foto Sebelum/Sesudah per Item
-                                        </label>
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setWorkItems((prev) => [
-                                                    ...prev,
-                                                    { title: '', area: '', volume: '', status: 'proses', notes: '' },
-                                                ])
-                                            }
-                                            className="text-[11px] font-semibold text-[#1B3158] hover:underline"
-                                        >
-                                            + Tambah Item
-                                        </button>
-                                    </div>
-                                    {workItems.map((wi, idx) => (
-                                        <div key={idx} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/40 p-3">
-                                            <div className="grid grid-cols-12 gap-2">
-                                                <input
-                                                    type="text"
-                                                    placeholder="Uraian pekerjaan *"
-                                                    value={wi.title}
-                                                    onChange={(e) =>
-                                                        setWorkItems((prev) =>
-                                                            prev.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)),
-                                                        )
-                                                    }
-                                                    className="col-span-5 h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
-                                                />
-                                                <input
-                                                    type="text"
-                                                    placeholder="Area"
-                                                    value={wi.area ?? ''}
-                                                    onChange={(e) =>
-                                                        setWorkItems((prev) =>
-                                                            prev.map((x, i) => (i === idx ? { ...x, area: e.target.value } : x)),
-                                                        )
-                                                    }
-                                                    className="col-span-3 h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
-                                                />
-                                                <input
-                                                    type="text"
-                                                    placeholder="Vol"
-                                                    value={wi.volume ?? ''}
-                                                    onChange={(e) =>
-                                                        setWorkItems((prev) =>
-                                                            prev.map((x, i) => (i === idx ? { ...x, volume: e.target.value } : x)),
-                                                        )
-                                                    }
-                                                    className="col-span-2 h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs"
-                                                />
-                                                <select
-                                                    value={wi.status}
-                                                    onChange={(e) =>
-                                                        setWorkItems((prev) =>
-                                                            prev.map((x, i) =>
-                                                                i === idx
-                                                                    ? { ...x, status: e.target.value as DailyReportWorkItem['status'] }
-                                                                    : x,
-                                                            ),
-                                                        )
-                                                    }
-                                                    className="col-span-2 h-8 rounded-lg border border-slate-200 bg-white px-1.5 text-[11px]"
-                                                >
-                                                    <option value="proses">Proses</option>
-                                                    <option value="selesai">Selesai</option>
-                                                    <option value="kendala">Kendala</option>
-                                                </select>
-                                            </div>
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                <input
-                                                    type="text"
-                                                    placeholder="Catatan item (opsional)"
-                                                    value={wi.notes ?? ''}
-                                                    onChange={(e) =>
-                                                        setWorkItems((prev) =>
-                                                            prev.map((x, i) => (i === idx ? { ...x, notes: e.target.value } : x)),
-                                                        )
-                                                    }
-                                                    className="h-7 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px]"
-                                                />
-                                                <label className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[10.5px] font-semibold text-amber-800 hover:bg-amber-100">
-                                                    <Camera className="h-3 w-3" /> + Foto Sebelum
-                                                    <input
-                                                        type="file"
-                                                        accept="image/jpeg,image/png,image/webp"
-                                                        onChange={(e) => handleAddFiles(e, 'before', idx)}
-                                                        className="hidden"
-                                                    />
-                                                </label>
-                                                <label className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-800 hover:bg-emerald-100">
-                                                    <Camera className="h-3 w-3" /> + Foto Sesudah
-                                                    <input
-                                                        type="file"
-                                                        accept="image/jpeg,image/png,image/webp"
-                                                        onChange={(e) => handleAddFiles(e, 'after', idx)}
-                                                        className="hidden"
-                                                    />
-                                                </label>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Kendala / Catatan</label>
-                                        <textarea
-                                            rows={2}
-                                            value={issues}
-                                            onChange={(e) => setIssues(e.target.value)}
-                                            placeholder="Hujan sore / material terlambat..."
-                                            className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-xs"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Rencana Pekerjaan Besok</label>
-                                        <textarea
-                                            rows={2}
-                                            value={tomorrowPlan}
-                                            onChange={(e) => setTomorrowPlan(e.target.value)}
-                                            placeholder="Lanjut pasang bata dinding belakang..."
-                                            className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-xs"
-                                        />
-                                    </div>
-                                </div>
-
-                                {(existingPhotos.length > 0 || newPhotos.length > 0) && (
-                                    <div className="space-y-1.5">
-                                        <p className="text-[10.5px] font-bold tracking-wider text-slate-400 uppercase">
-                                            Lampiran Foto ({existingPhotos.length + newPhotos.length})
-                                        </p>
-                                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                            {existingPhotos.map((ph, idx) => (
-                                                <div key={`ex-${idx}`} className="flex items-center gap-2 rounded-xl border border-slate-200 p-2">
-                                                    <img src={ph.url} alt="" className="h-12 w-12 rounded-lg object-cover" />
-                                                    <div className="min-w-0 flex-1">
-                                                        <p className="text-[10.5px] font-bold text-slate-700">
-                                                            {PHOTO_TYPE_LABELS[ph.type]?.label}
-                                                            {ph.work_item_index !== null && ph.work_item_index !== undefined
-                                                                ? ` · Item #${ph.work_item_index + 1}`
-                                                                : ' · Umum'}
-                                                        </p>
-                                                        <input
-                                                            type="text"
-                                                            value={ph.caption ?? ''}
-                                                            placeholder="Keterangan..."
-                                                            onChange={(e) =>
-                                                                setExistingPhotos((prev) =>
-                                                                    prev.map((x, i) =>
-                                                                        i === idx ? { ...x, caption: e.target.value } : x,
-                                                                    ),
-                                                                )
-                                                            }
-                                                            className="mt-1 h-6 w-full rounded border border-slate-200 px-2 text-[10.5px]"
-                                                        />
-                                                    </div>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setExistingPhotos((prev) => prev.filter((_, i) => i !== idx))}
-                                                        className="text-rose-500"
-                                                    >
-                                                        <X className="h-3.5 w-3.5" />
-                                                    </button>
-                                                </div>
-                                            ))}
-                                            {newPhotos.map((ph, idx) => (
-                                                <div key={`new-${idx}`} className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/40 p-2">
-                                                    <img src={ph.previewUrl} alt="" className="h-12 w-12 rounded-lg object-cover" />
-                                                    <div className="min-w-0 flex-1">
-                                                        <p className="text-[10.5px] font-bold text-amber-900">
-                                                            {PHOTO_TYPE_LABELS[ph.type]?.label} (Baru)
-                                                            {ph.work_item_index !== null && ph.work_item_index !== undefined
-                                                                ? ` · Item #${ph.work_item_index + 1}`
-                                                                : ' · Umum'}
-                                                        </p>
-                                                        <input
-                                                            type="text"
-                                                            value={ph.caption}
-                                                            placeholder="Keterangan..."
-                                                            onChange={(e) =>
-                                                                setNewPhotos((prev) =>
-                                                                    prev.map((x, i) =>
-                                                                        i === idx ? { ...x, caption: e.target.value } : x,
-                                                                    ),
-                                                                )
-                                                            }
-                                                            className="mt-1 h-6 w-full rounded border border-slate-200 bg-white px-2 text-[10.5px]"
-                                                        />
-                                                    </div>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            URL.revokeObjectURL(ph.previewUrl);
-                                                            setNewPhotos((prev) => prev.filter((_, i) => i !== idx));
-                                                        }}
-                                                        className="text-rose-500"
-                                                    >
-                                                        <X className="h-3.5 w-3.5" />
-                                                    </button>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-
-                            <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
-                                <button
-                                    type="button"
-                                    onClick={() => setModalOpen(false)}
-                                    className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600"
-                                >
-                                    Batal
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={saving}
-                                    className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1B3158] disabled:opacity-50"
-                                >
-                                    {saving ? 'Menyimpan...' : 'Simpan Laporan Harian'}
-                                </button>
-                            </div>
-                        </form>
                     </div>
                 </div>
             )}

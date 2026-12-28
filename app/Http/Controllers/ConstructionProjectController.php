@@ -200,6 +200,7 @@ class ConstructionProjectController extends Controller
                     'transaction_date' => $d->transaction_date->format('Y-m-d'),
                     'due_date' => $d->due_date?->format('Y-m-d'),
                     'due_date_formatted' => $d->due_date?->format('d M Y'),
+                    'days_until_due' => $d->due_date ? (int) $today->diffInDays($d->due_date, false) : null,
                     'is_overdue' => $d->remainingAmount() > 0 && $d->due_date && $d->due_date->lt($today),
                     'total_amount' => (int) $d->total_amount,
                     'paid_amount' => (int) $d->paid_amount,
@@ -589,7 +590,27 @@ class ConstructionProjectController extends Controller
                 ]);
             }
         }
-        $activityFeed = $activityFeed->sortByDesc('date')->take(12)->values()->all();
+        $activityFeed = $activityFeed
+            ->sortByDesc('date')
+            ->take(10)
+            ->map(function (array $item) use ($idMonthsShort): array {
+                $shortDate = $item['date_formatted'];
+                if (! empty($item['date'])) {
+                    try {
+                        $cd = Carbon::parse((string) $item['date']);
+                        $shortDate = $cd->format('d').' '.($idMonthsShort[(int) $cd->month] ?? $cd->format('M'));
+                    } catch (\Throwable) {
+                        $shortDate = $item['date_formatted'];
+                    }
+                }
+
+                return [
+                    ...$item,
+                    'short_date' => $shortDate,
+                ];
+            })
+            ->values()
+            ->all();
 
         $accounts = $canViewFinancials
             ? ($accountBalances['accounts'] ?? [])

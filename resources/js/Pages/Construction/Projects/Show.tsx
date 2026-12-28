@@ -11,6 +11,7 @@ import {
     Boxes,
     CheckCircle2,
     ClipboardCheck,
+    CreditCard,
     Download,
     ExternalLink,
     FileBarChart2,
@@ -28,13 +29,23 @@ import {
     Trash2,
     Upload,
     Wallet,
+    Wifi,
     Wrench,
     X,
 } from 'lucide-react';
+import {
+    BankCardAccount,
+    getBankCardTheme,
+} from '@/Components/construction/BankCardWallet';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { ProjectAttendanceTab } from '@/Components/construction/ProjectAttendanceTab';
 import { ProjectDailyReportsTab } from '@/Components/construction/ProjectDailyReportsTab';
 import { ProjectEquipmentTab } from '@/Components/construction/ProjectEquipmentTab';
+import {
+    ProjectCashflowMonth,
+    ProjectFinanceTab,
+    ProjectFinanceTransactionRow,
+} from '@/Components/construction/ProjectFinanceTab';
 import { ProjectOverviewTab } from '@/Components/construction/ProjectOverviewTab';
 import { ProjectPayrollTab } from '@/Components/construction/ProjectPayrollTab';
 import { ProjectReportsTab } from '@/Components/construction/ProjectReportsTab';
@@ -196,6 +207,7 @@ interface DebtRow {
     source_type: string | null;
     counterparty_name: string;
     due_date_formatted: string | null;
+    days_until_due?: number | null;
     is_overdue: boolean;
     total_amount: number;
     paid_amount: number;
@@ -216,9 +228,10 @@ interface Props extends PageProps {
     todayIso: string;
     project: ProjectDetail;
     metrics: ProjectMetrics | null;
+    cashflow12m?: ProjectCashflowMonth[];
     terms: TermRow[];
     clientPayments: ClientPaymentRow[];
-    transactions: TransactionRow[];
+    transactions: ProjectFinanceTransactionRow[];
     purchases: PurchaseRow[];
     materialInventory: {
         items: Array<{
@@ -242,17 +255,12 @@ interface Props extends PageProps {
     activityFeed: Array<{
         tag: string;
         date_formatted: string;
+        short_date?: string;
         title: string;
         amount: number;
         tab: HubTab;
     }>;
-    accounts: Array<{
-        id: number;
-        code: string;
-        name: string;
-        account_type: string;
-        balance: number;
-    }>;
+    accounts: BankCardAccount[];
     suppliers: Array<{ id: number; code: string; name: string; category: string }>;
     materials: Array<{
         id: number;
@@ -276,6 +284,7 @@ interface Props extends PageProps {
 }
 
 export default function ConstructionProjectShow({
+    auth,
     canViewFinancials,
     activeTab: initialTab,
     initialReportId = null,
@@ -287,6 +296,7 @@ export default function ConstructionProjectShow({
     todayIso,
     project,
     metrics,
+    cashflow12m = [],
     terms,
     clientPayments,
     transactions,
@@ -327,8 +337,31 @@ export default function ConstructionProjectShow({
     const [termsModal, setTermsModal] = useState(false);
     const [clientPayModal, setClientPayModal] = useState(false);
     const [txModal, setTxModal] = useState(false);
+    const [cardModal, setCardModal] = useState(false);
     const [purchaseModal, setPurchaseModal] = useState(false);
     const [payDebtTarget, setPayDebtTarget] = useState<DebtRow | null>(null);
+
+    const cardForm = useForm({
+        name: '',
+        account_type: 'bank' as 'bank' | 'petty_cash',
+        bank_name: 'BCA',
+        account_number: '',
+        account_holder: '',
+        opening_balance: 0,
+        project_id: String(project.id),
+        notes: '',
+    });
+
+    const submitNewCard = (e: React.FormEvent) => {
+        e.preventDefault();
+        cardForm.post(route('construction.accounts.store'), {
+            preserveScroll: true,
+            onSuccess: () => {
+                setCardModal(false);
+                cardForm.reset('name', 'account_number', 'account_holder', 'opening_balance', 'notes');
+            },
+        });
+    };
 
     const statusMeta = PROJECT_STATUS_META[project.status] ?? PROJECT_STATUS_META.ongoing;
 
@@ -941,7 +974,7 @@ export default function ConstructionProjectShow({
                                 ))}
                         </div>
                     </>
-                ) : tab === 'overview' || tab === 'daily-reports' ? null : (
+                ) : tab === 'overview' || tab === 'daily-reports' || tab === 'finance' ? null : (
                     /* VIEW 2: DEDICATED MODULE SUB-PAGE WITH CLEAN BACK-TO-HUB HEADER */
                     <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
                         <div className="flex items-center gap-3">
@@ -1003,16 +1036,6 @@ export default function ConstructionProjectShow({
                                     Terima Termin
                                 </button>
                             )}
-                            {tab === 'finance' && canViewFinancials && (
-                                <button
-                                    type="button"
-                                    onClick={() => setTxModal(true)}
-                                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#12203B] px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-[#1B3158]"
-                                >
-                                    <Plus className="h-3.5 w-3.5" />
-                                    Catat Mutasi
-                                </button>
-                            )}
                         </div>
                     </div>
                 )}
@@ -1024,6 +1047,14 @@ export default function ConstructionProjectShow({
                         metrics={metrics}
                         canViewFinancials={canViewFinancials}
                         overviewMeta={overviewMeta}
+                        debts={debts}
+                        terms={terms}
+                        activityFeed={activityFeed
+                            .filter((a) => a.tab !== 'hub' && a.tab !== 'overview' && a.tab !== 'inventory' && a.tab !== 'team' && a.tab !== 'reports')
+                            .map((a) => ({
+                                ...a,
+                                tab: a.tab as 'finance' | 'payments' | 'purchases' | 'debts' | 'attendance' | 'payroll' | 'subcontractors' | 'equipment' | 'daily-reports',
+                            }))}
                         onBackToHub={() => openModule('hub')}
                         onOpenModule={(target) => openModule(target)}
                     />
@@ -1031,95 +1062,17 @@ export default function ConstructionProjectShow({
 
                 {/* TAB 2: KEUANGAN & KAS PROYEK */}
                 {tab === 'finance' && canViewFinancials && (
-                    <div className="space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                                <h2 className="text-sm font-bold text-slate-900">Mutasi Bank &amp; Kas Lapangan Proyek</h2>
-                                <p className="text-xs text-slate-500">
-                                    Saldo virtual proyek saat ini:{' '}
-                                    <strong className="font-num text-slate-900">
-                                        {formatRp(metrics?.virtual_balance ?? 0)}
-                                    </strong>
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setTxModal(true)}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#12203B] px-4 text-xs font-semibold text-white hover:bg-[#1B3158]"
-                            >
-                                <Plus className="h-3.5 w-3.5" /> Catat Mutasi / Top-Up Kas
-                            </button>
-                        </div>
-
-                        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-left text-xs">
-                                    <thead className="border-b border-slate-100 bg-slate-50 text-[10.5px] font-bold text-slate-500 uppercase">
-                                        <tr>
-                                            <th className="px-4 py-3">Tanggal</th>
-                                            <th className="px-4 py-3">Ref</th>
-                                            <th className="px-4 py-3">Rekening</th>
-                                            <th className="px-4 py-3">Keterangan</th>
-                                            <th className="px-4 py-3">Arus</th>
-                                            <th className="px-4 py-3 text-right">Nominal</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-100">
-                                        {transactions.length === 0 ? (
-                                            <tr>
-                                                <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
-                                                    Belum ada mutasi keuangan untuk proyek ini.
-                                                </td>
-                                            </tr>
-                                        ) : (
-                                            transactions.map((t) => (
-                                                <tr key={t.id}>
-                                                    <td className="px-4 py-3 text-slate-600">{t.transaction_date_formatted}</td>
-                                                    <td className="px-4 py-3 font-mono font-bold text-[#12203B]">{t.ref_no}</td>
-                                                    <td className="px-4 py-3 text-slate-600">
-                                                        {t.account_name}
-                                                        {t.target_account_name ? ` → ${t.target_account_name}` : ''}
-                                                    </td>
-                                                    <td className="px-4 py-3">
-                                                        <p className="font-medium text-slate-900">{t.description}</p>
-                                                        <p className="text-[10.5px] text-slate-400">{t.category_label}</p>
-                                                    </td>
-                                                    <td className="px-4 py-3">
-                                                        {t.type === 'income' ? (
-                                                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                                                                <ArrowDownLeft className="h-3 w-3" /> DB
-                                                            </span>
-                                                        ) : t.type === 'expense' ? (
-                                                            <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                                                                <ArrowUpRight className="h-3 w-3" /> CR
-                                                            </span>
-                                                        ) : (
-                                                            <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
-                                                                <ArrowLeftRight className="h-3 w-3" /> TRF
-                                                            </span>
-                                                        )}
-                                                    </td>
-                                                    <td
-                                                        className={cn(
-                                                            'font-num px-4 py-3 text-right font-bold',
-                                                            t.type === 'income'
-                                                                ? 'text-emerald-700'
-                                                                : t.type === 'expense'
-                                                                  ? 'text-rose-700'
-                                                                  : 'text-slate-800',
-                                                        )}
-                                                    >
-                                                        {t.type === 'income' ? '+' : t.type === 'expense' ? '-' : ''}
-                                                        {formatRp(t.amount)}
-                                                    </td>
-                                                </tr>
-                                            ))
-                                        )}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                    </div>
+                    <ProjectFinanceTab
+                        project={project}
+                        metrics={metrics}
+                        transactions={transactions}
+                        cashflow12m={cashflow12m}
+                        accounts={accounts}
+                        categories={categories}
+                        onBackToHub={() => openModule('hub')}
+                        onOpenTxModal={() => setTxModal(true)}
+                        onOpenAddCardModal={() => setCardModal(true)}
+                    />
                 )}
 
                 {/* TAB 3: PEMBAYARAN KLIEN (TERMIN + PARTIAL + KWITANSI PDF) */}
@@ -1631,6 +1584,7 @@ export default function ConstructionProjectShow({
                         projectCode={project.project_code}
                         projectName={project.name}
                         projectProgressPercent={project.progress_percent}
+                        currentUserName={auth?.user?.name || project.owner_name}
                         todayIso={todayIso}
                         initialReportId={initialReportId}
                         dailyReports={dailyReports}
@@ -2496,6 +2450,165 @@ export default function ConstructionProjectShow({
                     </div>
                 </div>
             )}
+
+            {/* Modal Tambah Kartu / Rekening Baru */}
+            {cardModal && (() => {
+                const previewTheme = getBankCardTheme(
+                    cardForm.data.bank_name,
+                    cardForm.data.name,
+                    cardForm.data.account_type,
+                    0,
+                );
+                return (
+                    <div
+                        onClick={() => setCardModal(false)}
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                    >
+                        <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                        >
+                            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+                                <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                                    <CreditCard className="h-4 w-4 text-sky-600" />
+                                    Tambah Kartu / Rekening Baru
+                                </h2>
+                                <button
+                                    type="button"
+                                    onClick={() => setCardModal(false)}
+                                    className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                                >
+                                    <X className="h-4 w-4" />
+                                </button>
+                            </div>
+
+                            <form onSubmit={submitNewCard} className="space-y-4 p-5">
+                                <div
+                                    className={cn(
+                                        'relative mx-auto h-[146px] w-full max-w-[290px] overflow-hidden rounded-2xl bg-gradient-to-br p-4 text-white shadow-xl transition-all duration-300',
+                                        previewTheme.gradient,
+                                    )}
+                                >
+                                    <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_15%,rgba(255,255,255,0.22),transparent_48%)]" />
+                                    <div className={cn('pointer-events-none absolute -right-8 -bottom-10 h-32 w-32 rounded-full blur-2xl', previewTheme.orb)} />
+                                    <div className="relative z-10 flex h-full flex-col justify-between">
+                                        <div className="flex items-center justify-between">
+                                            <p className="text-[11px] font-extrabold tracking-[0.12em] uppercase">{previewTheme.label}</p>
+                                            <Wifi className="h-3.5 w-3.5 rotate-90 text-white/60" />
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <span className={cn('h-5 w-7 rounded-[4px] bg-gradient-to-br shadow-inner', previewTheme.chip)} />
+                                            <p className="font-num text-base font-bold">{formatRp(cardForm.data.opening_balance)}</p>
+                                        </div>
+                                        <div className="flex items-end justify-between gap-2 text-[11px]">
+                                            <p className="truncate font-medium text-white/90">{cardForm.data.name || 'Nama Rekening / Kas'}</p>
+                                            <p className="font-mono shrink-0 text-[10px] text-white/75">{cardForm.data.account_number || '•••• 0000'}</p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="text-xs font-semibold text-slate-700">Tipe Akun *</label>
+                                        <select
+                                            value={cardForm.data.account_type}
+                                            onChange={(e) => cardForm.setData('account_type', e.target.value as 'bank' | 'petty_cash')}
+                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold"
+                                        >
+                                            <option value="bank">Rekening Bank</option>
+                                            <option value="petty_cash">Kas Lapangan / Kecil</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="text-xs font-semibold text-slate-700">Saldo Awal (Rp)</label>
+                                        <input
+                                            type="number"
+                                            value={cardForm.data.opening_balance}
+                                            onChange={(e) => cardForm.setData('opening_balance', Number(e.target.value || 0))}
+                                            className="font-num mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                        />
+                                    </div>
+                                </div>
+
+                                {cardForm.data.account_type === 'bank' && (
+                                    <div>
+                                        <label className="text-xs font-semibold text-slate-700">Bank</label>
+                                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                            {['BCA', 'Mandiri', 'BNI', 'BRI', 'BSI', 'CIMB'].map((b) => (
+                                                <button
+                                                    key={b}
+                                                    type="button"
+                                                    onClick={() => cardForm.setData('bank_name', b)}
+                                                    className={cn(
+                                                        'rounded-full px-3 py-1 text-[11px] font-semibold transition',
+                                                        cardForm.data.bank_name.toLowerCase() === b.toLowerCase()
+                                                            ? 'bg-[#12203B] text-white'
+                                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
+                                                    )}
+                                                >
+                                                    {b}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+
+                                <div>
+                                    <label className="text-xs font-semibold text-slate-700">Nama Rekening / Kas *</label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={cardForm.data.name}
+                                        onChange={(e) => cardForm.setData('name', e.target.value)}
+                                        placeholder="Misal: BCA Proyek / Kas Mandor"
+                                        className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                    />
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="text-xs font-semibold text-slate-700">No. Rekening</label>
+                                        <input
+                                            type="text"
+                                            value={cardForm.data.account_number}
+                                            onChange={(e) => cardForm.setData('account_number', e.target.value)}
+                                            placeholder="Opsional"
+                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 font-mono text-xs"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="text-xs font-semibold text-slate-700">Atas Nama</label>
+                                        <input
+                                            type="text"
+                                            value={cardForm.data.account_holder}
+                                            onChange={(e) => cardForm.setData('account_holder', e.target.value)}
+                                            placeholder="Opsional"
+                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => setCardModal(false)}
+                                        className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
+                                    >
+                                        Batal
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={cardForm.processing}
+                                        className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1B3158]"
+                                    >
+                                        {cardForm.processing ? 'Menyimpan...' : 'Simpan Kartu'}
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                );
+            })()}
         </ConstructionShell>
     );
 }
