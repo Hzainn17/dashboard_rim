@@ -3,14 +3,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { router } from '@inertiajs/react';
 import {
     AlertCircle,
-    Calendar,
-    CheckCheck,
-    ChevronLeft,
-    ChevronRight,
+    ArrowLeft,
     Clock,
     Download,
-    Save,
+    LogIn,
     Search,
+    Users,
 } from 'lucide-react';
 import { ATTENDANCE_STATUS_META, formatCompactRp, formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -18,9 +16,11 @@ import { ProjectWorkerRow, WorkerAttendanceRow } from './types';
 
 interface ProjectAttendanceTabProps {
     projectId: number;
+    projectName: string;
     todayIso: string;
     projectWorkers: ProjectWorkerRow[];
     workerAttendances: WorkerAttendanceRow[];
+    onBackToHub: () => void;
     onOpenTeamTab: () => void;
 }
 
@@ -37,38 +37,52 @@ interface DraftEntry {
     notes: string;
 }
 
-function shiftDate(iso: string, deltaDays: number): string {
-    const d = new Date(`${iso}T12:00:00`);
-    d.setDate(d.getDate() + deltaDays);
-    return d.toISOString().slice(0, 10);
-}
-
 function calcDurationMinutes(clockIn: string, clockOut: string): number {
     const m1 = clockIn.match(/^(\d{1,2}):(\d{2})/);
     const m2 = clockOut.match(/^(\d{1,2}):(\d{2})/);
-    if (!m1 || !m2) return 0;
+    if (!m1 || !m2) {
+        return 0;
+    }
     const s = Number(m1[1]) * 60 + Number(m1[2]);
     const e = Number(m2[1]) * 60 + Number(m2[2]);
     return e > s ? e - s : 0;
 }
 
 function formatDuration(minutes: number): string {
-    if (!minutes || minutes <= 0) return '-';
+    if (!minutes || minutes <= 0) {
+        return '-';
+    }
     const h = Math.floor(minutes / 60);
     const m = minutes % 60;
     return m > 0 ? `${h}j ${m}m` : `${h}j`;
 }
 
+function getRoleBadgeClass(roleType: string): string {
+    switch (roleType) {
+        case 'tukang':
+            return 'bg-sky-50 text-sky-700 border-sky-200/70';
+        case 'kenek':
+            return 'bg-emerald-50 text-emerald-700 border-emerald-200/70';
+        case 'mandor':
+            return 'bg-amber-50 text-amber-700 border-amber-200/70';
+        default:
+            return 'bg-slate-100 text-slate-700 border-slate-200/70';
+    }
+}
+
 export function ProjectAttendanceTab({
     projectId,
+    projectName,
     todayIso,
     projectWorkers,
     workerAttendances,
+    onBackToHub,
     onOpenTeamTab,
 }: ProjectAttendanceTabProps) {
     const [tab, setTab] = useState<AttendanceTab>('check_in');
     const [selectedDate, setSelectedDate] = useState(todayIso);
     const [searchQuery, setSearchQuery] = useState('');
+    const [statusFilter, setStatusFilter] = useState<string>('all');
     const [saving, setSaving] = useState(false);
 
     const activeWorkers = useMemo(
@@ -116,6 +130,13 @@ export function ProjectAttendanceTab({
         }));
     };
 
+    const quickCheckInNow = (workerId: number) => {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        updateDraft(workerId, { status: 'present', clock_in: `${hh}:${mm}` });
+    };
+
     const markAllPresent = () => {
         setDrafts((prev) => {
             const next = { ...prev };
@@ -129,7 +150,7 @@ export function ProjectAttendanceTab({
                         notes: '',
                     }),
                     status: 'present',
-                    clock_in: '08:00',
+                    clock_in: next[pw.worker_id]?.clock_in || '08:00',
                 };
             });
             return next;
@@ -141,7 +162,9 @@ export function ProjectAttendanceTab({
             const next = { ...prev };
             activeWorkers.forEach((pw) => {
                 const cur = next[pw.worker_id];
-                if (!cur || ['absent', 'permit', 'sick'].includes(cur.status)) return;
+                if (!cur || ['absent', 'permit', 'sick'].includes(cur.status)) {
+                    return;
+                }
                 next[pw.worker_id] = { ...cur, clock_out: '17:00' };
             });
             return next;
@@ -150,14 +173,21 @@ export function ProjectAttendanceTab({
 
     const filteredWorkers = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
-        if (!q) return activeWorkers;
-        return activeWorkers.filter(
-            (pw) =>
+        return activeWorkers.filter((pw) => {
+            const st = drafts[pw.worker_id]?.status ?? 'present';
+            if (statusFilter !== 'all' && st !== statusFilter) {
+                return false;
+            }
+            if (!q) {
+                return true;
+            }
+            return (
                 pw.name.toLowerCase().includes(q) ||
                 pw.code.toLowerCase().includes(q) ||
-                pw.role_in_project.toLowerCase().includes(q),
-        );
-    }, [activeWorkers, searchQuery]);
+                pw.role_in_project.toLowerCase().includes(q)
+            );
+        });
+    }, [activeWorkers, searchQuery, statusFilter, drafts]);
 
     const counters = useMemo(() => {
         let H = 0;
@@ -166,10 +196,15 @@ export function ProjectAttendanceTab({
         let A = 0;
         activeWorkers.forEach((pw) => {
             const st = drafts[pw.worker_id]?.status;
-            if (st === 'present' || st === 'half_day') H++;
-            else if (st === 'sick') S++;
-            else if (st === 'permit') I++;
-            else if (st === 'absent') A++;
+            if (st === 'present' || st === 'half_day') {
+                H++;
+            } else if (st === 'sick') {
+                S++;
+            } else if (st === 'permit') {
+                I++;
+            } else if (st === 'absent') {
+                A++;
+            }
         });
         return { H, S, I, A };
     }, [activeWorkers, drafts]);
@@ -177,7 +212,9 @@ export function ProjectAttendanceTab({
     const hasCheckInSaved = existingForDate.length > 0;
 
     const saveAttendanceMode = (mode: 'check_in' | 'check_out') => {
-        if (activeWorkers.length === 0) return;
+        if (activeWorkers.length === 0) {
+            return;
+        }
 
         const entries = activeWorkers
             .filter((pw) => {
@@ -201,7 +238,9 @@ export function ProjectAttendanceTab({
                 };
             });
 
-        if (entries.length === 0) return;
+        if (entries.length === 0) {
+            return;
+        }
 
         setSaving(true);
         router.post(
@@ -251,10 +290,15 @@ export function ProjectAttendanceTab({
                 ot: 0,
                 wage: 0,
             };
-            if (att.status === 'present' || att.status === 'half_day') cur.h++;
-            else if (att.status === 'sick') cur.s++;
-            else if (att.status === 'permit') cur.i++;
-            else cur.a++;
+            if (att.status === 'present' || att.status === 'half_day') {
+                cur.h++;
+            } else if (att.status === 'sick') {
+                cur.s++;
+            } else if (att.status === 'permit') {
+                cur.i++;
+            } else {
+                cur.a++;
+            }
             cur.ot += att.overtime_hours;
             cur.wage += att.total_wage;
             map.set(att.attendance_date, cur);
@@ -263,7 +307,9 @@ export function ProjectAttendanceTab({
     }, [workerAttendances]);
 
     const calcWorkingWage = (pw: ProjectWorkerRow, d?: DraftEntry) => {
-        if (!d || ['absent', 'permit', 'sick'].includes(d.status)) return 0;
+        if (!d || ['absent', 'permit', 'sick'].includes(d.status)) {
+            return 0;
+        }
         const frac = d.status === 'half_day' ? 0.5 : 1;
         const base = Math.round(frac * pw.daily_rate);
         const ot = Math.round(Math.max(0, Number(d.overtime_hours || 0)) * pw.overtime_hourly_rate);
@@ -275,119 +321,135 @@ export function ProjectAttendanceTab({
         return st === 'present' || st === 'half_day';
     });
 
-    return (
-        <div className="space-y-4">
-            {/* Date & 3-Tab Workflow Header */}
-            <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between">
-                <div className="flex flex-wrap items-center gap-1 rounded-full bg-slate-100 p-1">
-                    {(
-                        [
-                            { id: 'check_in', label: '1. Jam Masuk' },
-                            { id: 'check_out', label: '2. Jam Pulang' },
-                            { id: 'recap', label: '3. Rekap Harian' },
-                        ] as Array<{ id: AttendanceTab; label: string }>
-                    ).map((t) => (
-                        <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => setTab(t.id)}
-                            className={cn(
-                                'rounded-full px-4 py-1.5 text-xs font-semibold transition',
-                                tab === t.id
-                                    ? 'bg-[#12203B] text-white'
-                                    : 'text-slate-600 hover:text-slate-900',
-                            )}
-                        >
-                            {t.label}
-                        </button>
-                    ))}
-                </div>
+    const getSegmentedActiveClass = (st: AttendanceStatus) => {
+        switch (st) {
+            case 'present':
+                return 'bg-white text-emerald-600 shadow-xs ring-1 ring-emerald-200';
+            case 'half_day':
+                return 'bg-white text-amber-700 shadow-xs ring-1 ring-amber-200';
+            case 'sick':
+                return 'bg-white text-violet-700 shadow-xs ring-1 ring-violet-200';
+            case 'permit':
+                return 'bg-white text-sky-700 shadow-xs ring-1 ring-sky-200';
+            case 'absent':
+                return 'bg-white text-rose-600 shadow-xs ring-1 ring-rose-200';
+        }
+    };
 
-                <div className="flex flex-wrap items-center gap-2">
-                    <button
-                        type="button"
-                        onClick={() => setSelectedDate((d) => shiftDate(d, -1))}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                    >
-                        <ChevronLeft className="h-4 w-4" />
-                    </button>
-                    <div className="relative flex items-center">
-                        <Calendar className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-slate-400" />
-                        <input
-                            type="date"
-                            value={selectedDate}
-                            onChange={(e) => setSelectedDate(e.target.value)}
-                            className="h-9 rounded-full border border-slate-200 bg-slate-50 pr-3 pl-9 text-xs font-semibold text-slate-900"
-                        />
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => setSelectedDate((d) => shiftDate(d, 1))}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                    >
-                        <ChevronRight className="h-4 w-4" />
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setSelectedDate(todayIso)}
-                        className="rounded-full border border-slate-200 px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                    >
-                        Hari Ini
-                    </button>
-                    {tab !== 'recap' && (
-                        <div className="relative">
-                            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                            <input
-                                type="text"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Cari nama..."
-                                className="h-9 w-36 rounded-full border border-slate-200 bg-white pr-3 pl-8 text-xs"
-                            />
-                        </div>
-                    )}
+    return (
+        <div className="space-y-5">
+            {/* Holsite Clean Top Header */}
+            <div className="flex items-start gap-3">
+                <button
+                    type="button"
+                    onClick={onBackToHub}
+                    aria-label="Kembali ke Menu Proyek"
+                    className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+                >
+                    <ArrowLeft className="h-4 w-4" />
+                </button>
+                <div>
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900">Absensi Pekerja</h1>
+                    <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px]">
+                        Kehadiran pekerja dan lembur harian.
+                    </p>
                 </div>
             </div>
 
+            {/* 3 Clean Pill Tabs */}
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-slate-200/80 bg-slate-100/80 p-1">
+                {(
+                    [
+                        { id: 'check_in', label: 'Jam Masuk' },
+                        { id: 'check_out', label: 'Jam Pulang' },
+                        { id: 'recap', label: 'Rekap Harian' },
+                    ] as Array<{ id: AttendanceTab; label: string }>
+                ).map((t) => (
+                    <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setTab(t.id)}
+                        className={cn(
+                            'rounded-full px-4 py-1.5 text-xs font-semibold transition',
+                            tab === t.id
+                                ? 'bg-white text-blue-600 shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900',
+                        )}
+                    >
+                        {t.label}
+                    </button>
+                ))}
+            </div>
+
             {activeWorkers.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-12 text-center">
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-12 text-center shadow-xs">
+                    <Users className="mx-auto mb-2 h-8 w-8 text-slate-300" />
                     <p className="text-xs font-semibold text-slate-700">Belum ada kru aktif di proyek ini.</p>
                     <button
                         type="button"
                         onClick={onOpenTeamTab}
-                        className="mt-3 rounded-full bg-[#12203B] px-4 py-2 text-xs font-semibold text-white"
+                        className="mt-3 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 py-2 text-xs font-semibold text-white"
                     >
                         Tambah Tim Proyek Dulu
                     </button>
                 </div>
             ) : tab === 'check_in' ? (
                 /* TAB 1: WORKSTATION MASUK */
-                <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3">
-                        <div>
-                            <h3 className="text-xs font-bold text-slate-900">Workstation Absensi Pagi (Jam Masuk)</h3>
-                            <p className="text-[11px] text-slate-500">
-                                Pilih status kehadiran (Hadir / ½ Hari / Sakit / Izin / Alpa) dan jam masuk masing-masing pekerja.
-                            </p>
+                <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+                    <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                                <LogIn className="h-4 w-4" />
+                            </span>
+                            <h2 className="text-sm font-bold text-slate-900">Workstation Masuk</h2>
+                            <span className="rounded-lg bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700">
+                                {projectName}
+                            </span>
                         </div>
-                        <button
-                            type="button"
-                            onClick={markAllPresent}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-                        >
-                            <CheckCheck className="h-3.5 w-3.5" />
-                            Hadir Semua (08:00)
-                        </button>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                            <input
+                                type="date"
+                                value={selectedDate}
+                                onChange={(e) => setSelectedDate(e.target.value)}
+                                aria-label="Tanggal absensi"
+                                className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                            />
+                            <div className="relative">
+                                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    placeholder="Cari pekerja..."
+                                    className="h-9 w-44 rounded-xl border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                />
+                            </div>
+                            <select
+                                value={statusFilter}
+                                onChange={(e) => setStatusFilter(e.target.value)}
+                                aria-label="Filter status kehadiran"
+                                className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                            >
+                                <option value="all">Semua Status</option>
+                                <option value="present">Hadir</option>
+                                <option value="half_day">Setengah Hari</option>
+                                <option value="sick">Sakit</option>
+                                <option value="permit">Izin</option>
+                                <option value="absent">Alpa</option>
+                            </select>
+                        </div>
                     </div>
+
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
                             <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
                                 <tr>
                                     <th className="px-5 py-3">Nama Pekerja</th>
                                     <th className="px-4 py-3">Role</th>
-                                    <th className="px-4 py-3">Kehadiran</th>
+                                    <th className="px-4 py-3 text-center">Kehadiran</th>
                                     <th className="px-4 py-3">Keterangan</th>
-                                    <th className="px-5 py-3">Jam Masuk</th>
+                                    <th className="px-5 py-3 text-right">Jam Masuk</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
@@ -395,54 +457,68 @@ export function ProjectAttendanceTab({
                                     const entry = drafts[pw.worker_id];
                                     const isOff = !entry || ['absent', 'permit', 'sick'].includes(entry.status);
                                     return (
-                                        <tr key={pw.worker_id} className="hover:bg-slate-50/60">
-                                            <td className="px-5 py-3 font-semibold text-slate-900">{pw.name}</td>
-                                            <td className="px-4 py-3 text-slate-500">{pw.role_in_project}</td>
-                                            <td className="px-4 py-3">
-                                                <div className="flex flex-wrap gap-1">
-                                                    {(['present', 'half_day', 'sick', 'permit', 'absent'] as AttendanceStatus[]).map(
-                                                        (st) => {
-                                                            const meta = ATTENDANCE_STATUS_META[st];
-                                                            const active = entry?.status === st;
-                                                            return (
-                                                                <button
-                                                                    key={st}
-                                                                    type="button"
-                                                                    onClick={() =>
-                                                                        updateDraft(pw.worker_id, {
-                                                                            status: st,
-                                                                            ...(st === 'absent' || st === 'permit' || st === 'sick'
-                                                                                ? { overtime_hours: 0, deduction_amount: 0 }
-                                                                                : {}),
-                                                                        })
-                                                                    }
-                                                                    className={cn(
-                                                                        'rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition',
-                                                                        active
-                                                                            ? meta.activeBtnClass
-                                                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
-                                                                    )}
-                                                                >
-                                                                    {meta.shortLabel}
-                                                                </button>
-                                                            );
-                                                        },
+                                        <tr key={pw.worker_id} className="transition hover:bg-slate-50/60">
+                                            <td className="px-5 py-3.5 font-semibold text-slate-900">{pw.name}</td>
+                                            <td className="px-4 py-3.5">
+                                                <span
+                                                    className={cn(
+                                                        'inline-flex rounded-md border px-2.5 py-0.5 text-[10.5px] font-semibold',
+                                                        getRoleBadgeClass(pw.role_type),
                                                     )}
+                                                >
+                                                    {pw.role_in_project}
+                                                </span>
+                                            </td>
+                                            <td className="px-4 py-3.5 text-center">
+                                                <div className="inline-flex items-center gap-0.5 rounded-full bg-slate-100/90 p-1">
+                                                    {(
+                                                        [
+                                                            { id: 'present' as AttendanceStatus, label: 'HADIR' },
+                                                            { id: 'half_day' as AttendanceStatus, label: '½ HARI' },
+                                                            { id: 'sick' as AttendanceStatus, label: 'SAKIT' },
+                                                            { id: 'permit' as AttendanceStatus, label: 'IZIN' },
+                                                            { id: 'absent' as AttendanceStatus, label: 'ALPA' },
+                                                        ]
+                                                    ).map((st) => {
+                                                        const active = entry?.status === st.id;
+                                                        return (
+                                                            <button
+                                                                key={st.id}
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    updateDraft(pw.worker_id, {
+                                                                        status: st.id,
+                                                                        ...(st.id === 'absent' || st.id === 'permit' || st.id === 'sick'
+                                                                            ? { overtime_hours: 0, deduction_amount: 0 }
+                                                                            : {}),
+                                                                    })
+                                                                }
+                                                                className={cn(
+                                                                    'rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wide transition',
+                                                                    active
+                                                                        ? getSegmentedActiveClass(st.id)
+                                                                        : 'text-slate-500 hover:text-slate-800',
+                                                                )}
+                                                            >
+                                                                {st.label}
+                                                            </button>
+                                                        );
+                                                    })}
                                                 </div>
                                             </td>
-                                            <td className="px-4 py-3">
+                                            <td className="px-4 py-3.5">
                                                 <input
                                                     type="text"
                                                     value={entry?.notes ?? ''}
                                                     onChange={(e) =>
                                                         updateDraft(pw.worker_id, { notes: e.target.value })
                                                     }
-                                                    placeholder="Catatan mandor..."
-                                                    className="h-8 w-44 rounded-lg border border-slate-200 px-2.5 text-xs"
+                                                    placeholder="Catatan pimpinan/mandor..."
+                                                    className="h-9 w-full min-w-[180px] rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 text-xs text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
                                                 />
                                             </td>
-                                            <td className="px-5 py-3">
-                                                <div className="flex items-center gap-1.5">
+                                            <td className="px-5 py-3.5">
+                                                <div className="flex items-center justify-end gap-2">
                                                     <input
                                                         type="time"
                                                         disabled={isOff}
@@ -450,23 +526,16 @@ export function ProjectAttendanceTab({
                                                         onChange={(e) =>
                                                             updateDraft(pw.worker_id, { clock_in: e.target.value })
                                                         }
-                                                        className="h-8 w-[100px] rounded-lg border border-slate-200 px-2 text-xs disabled:bg-slate-100 disabled:text-slate-400"
+                                                        className="font-num h-9 w-[104px] rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-800 disabled:bg-slate-100 disabled:text-slate-400"
                                                     />
-                                                    {!isOff && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                const now = new Date();
-                                                                const hh = String(now.getHours()).padStart(2, '0');
-                                                                const mm = String(now.getMinutes()).padStart(2, '0');
-                                                                updateDraft(pw.worker_id, { clock_in: `${hh}:${mm}` });
-                                                            }}
-                                                            title="Set waktu sekarang"
-                                                            className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-50"
-                                                        >
-                                                            <Clock className="h-3.5 w-3.5" />
-                                                        </button>
-                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => quickCheckInNow(pw.worker_id)}
+                                                        title="Check-in waktu sekarang"
+                                                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white shadow-xs transition hover:bg-emerald-600"
+                                                    >
+                                                        <LogIn className="h-3.5 w-3.5" />
+                                                    </button>
                                                 </div>
                                             </td>
                                         </tr>
@@ -476,30 +545,42 @@ export function ProjectAttendanceTab({
                         </table>
                     </div>
 
-                    {/* Sticky Bottom Action Bar */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
-                        <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-                            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-emerald-800">H: {counters.H}</span>
-                            <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-violet-800">S: {counters.S}</span>
-                            <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-sky-800">I: {counters.I}</span>
-                            <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-rose-800">A: {counters.A}</span>
+                    {/* Bottom Action Bar */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/40 px-5 py-3.5">
+                        <div>
+                            <p className="text-[11px] font-semibold text-blue-600">Input workstation...</p>
+                            <div className="mt-0.5 flex items-center gap-2.5 text-[11px] font-bold">
+                                <span className="text-emerald-600">H{counters.H}</span>
+                                <span className="text-amber-600">S{counters.S}</span>
+                                <span className="text-sky-600">I{counters.I}</span>
+                                <span className="text-rose-600">A{counters.A}</span>
+                            </div>
                         </div>
-                        <button
-                            type="button"
-                            disabled={saving}
-                            onClick={() => saveAttendanceMode('check_in')}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#12203B] px-5 text-xs font-semibold text-white shadow-sm hover:bg-[#1B3158] disabled:opacity-50"
-                        >
-                            <Save className="h-3.5 w-3.5" />
-                            {saving ? 'Menyimpan...' : 'Simpan Absensi Pagi'}
-                        </button>
+                        <div className="flex items-center gap-2.5">
+                            <button
+                                type="button"
+                                onClick={markAllPresent}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                            >
+                                <Users className="h-3.5 w-3.5" />
+                                Hadir Semua
+                            </button>
+                            <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => saveAttendanceMode('check_in')}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-50"
+                            >
+                                {saving ? 'Menyimpan...' : 'Simpan Absensi Pagi'}
+                            </button>
+                        </div>
                     </div>
                 </div>
             ) : tab === 'check_out' ? (
                 /* TAB 2: WORKSTATION PULANG */
                 !hasCheckInSaved ? (
-                    <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-8 text-center">
-                        <AlertCircle className="mx-auto mb-2 h-8 w-8 text-amber-600" />
+                    <div className="rounded-2xl border border-amber-200/80 bg-gradient-to-b from-amber-50/80 to-white p-10 text-center shadow-xs">
+                        <AlertCircle className="mx-auto mb-2.5 h-8 w-8 text-amber-600" />
                         <p className="text-sm font-bold text-amber-900">
                             Absensi Pagi (Jam Masuk) tanggal {selectedDate} belum disimpan
                         </p>
@@ -509,24 +590,27 @@ export function ProjectAttendanceTab({
                         <button
                             type="button"
                             onClick={() => setTab('check_in')}
-                            className="mt-4 rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white"
+                            className="mt-4 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 py-2 text-xs font-semibold text-white"
                         >
                             Buka Tab Jam Masuk
                         </button>
                     </div>
                 ) : (
-                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3">
-                            <div>
-                                <h3 className="text-xs font-bold text-slate-900">Workstation Absensi Sore (Jam Pulang)</h3>
-                                <p className="text-[11px] text-slate-500">
-                                    Catat jam pulang, jam lembur, atau potongan half-day/keterlambatan untuk pekerja yang hadir.
-                                </p>
+                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                                    <Clock className="h-4 w-4" />
+                                </span>
+                                <h2 className="text-sm font-bold text-slate-900">Workstation Pulang</h2>
+                                <span className="rounded-lg bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700">
+                                    {projectName}
+                                </span>
                             </div>
                             <button
                                 type="button"
                                 onClick={setAllClockOut}
-                                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                             >
                                 <Clock className="h-3.5 w-3.5" />
                                 Set Semua Pulang 17:00
@@ -623,14 +707,13 @@ export function ProjectAttendanceTab({
                                 </tbody>
                             </table>
                         </div>
-                        <div className="flex justify-end border-t border-slate-200 bg-slate-50 px-5 py-3.5">
+                        <div className="flex justify-end border-t border-slate-100 bg-slate-50/40 px-5 py-3.5">
                             <button
                                 type="button"
                                 disabled={saving}
                                 onClick={() => saveAttendanceMode('check_out')}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#12203B] px-5 text-xs font-semibold text-white shadow-sm hover:bg-[#1B3158] disabled:opacity-50"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-50"
                             >
-                                <Save className="h-3.5 w-3.5" />
                                 {saving ? 'Menyimpan...' : 'Simpan Absensi Pulang'}
                             </button>
                         </div>
@@ -639,26 +722,34 @@ export function ProjectAttendanceTab({
             ) : (
                 /* TAB 3: REKAP HARIAN */
                 <div className="space-y-4">
-                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
-                            <div>
-                                <h3 className="text-xs font-bold text-slate-900">
+                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                                <h3 className="text-sm font-bold text-slate-900">
                                     Rekap Harian — {selectedDate}
                                 </h3>
-                                <p className="text-[11px] text-slate-500">
-                                    {existingForDate.length} pekerja tercatat pada tanggal ini.
-                                </p>
+                                <span className="rounded-lg bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700">
+                                    {existingForDate.length} pekerja
+                                </span>
                             </div>
-                            <a
-                                href={route('construction.projects.attendance.export', {
-                                    project: projectId,
-                                    date: selectedDate,
-                                })}
-                                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                            >
-                                <Download className="h-3.5 w-3.5" />
-                                Export Rekap CSV
-                            </a>
+                            <div className="flex items-center gap-2">
+                                <input
+                                    type="date"
+                                    value={selectedDate}
+                                    onChange={(e) => setSelectedDate(e.target.value)}
+                                    className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700"
+                                />
+                                <a
+                                    href={route('construction.projects.attendance.export', {
+                                        project: projectId,
+                                        date: selectedDate,
+                                    })}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                    <Download className="h-3.5 w-3.5" />
+                                    Export CSV
+                                </a>
+                            </div>
                         </div>
                         <div className="overflow-x-auto">
                             <table className="w-full text-left text-xs">
@@ -676,7 +767,7 @@ export function ProjectAttendanceTab({
                                 <tbody className="divide-y divide-slate-100">
                                     {existingForDate.length === 0 ? (
                                         <tr>
-                                            <td colSpan={7} className="px-5 py-10 text-center text-slate-400">
+                                            <td colSpan={7} className="px-5 py-12 text-center text-slate-400">
                                                 Belum ada absensi tersimpan pada tanggal {selectedDate}.
                                             </td>
                                         </tr>
@@ -685,7 +776,7 @@ export function ProjectAttendanceTab({
                                             const meta =
                                                 ATTENDANCE_STATUS_META[att.status] ?? ATTENDANCE_STATUS_META.present;
                                             return (
-                                                <tr key={att.id}>
+                                                <tr key={att.id} className="hover:bg-slate-50/60">
                                                     <td className="px-5 py-3">
                                                         <p className="font-semibold text-slate-900">{att.worker_name}</p>
                                                         {att.notes && (
@@ -726,7 +817,7 @@ export function ProjectAttendanceTab({
                                             <td className="font-num px-3 py-3 text-right text-rose-700">
                                                 {recapTotals.deduction > 0 ? `-${formatRp(recapTotals.deduction)}` : 'Rp 0'}
                                             </td>
-                                            <td className="font-num px-5 py-3 text-right text-sm text-[#12203B]">
+                                            <td className="font-num px-5 py-3 text-right text-sm text-[#0F3278]">
                                                 {formatRp(recapTotals.totalWage)}
                                             </td>
                                         </tr>
@@ -737,12 +828,12 @@ export function ProjectAttendanceTab({
                     </div>
 
                     {/* History by Date */}
-                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
                         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-                            <h3 className="text-xs font-bold text-slate-900">Riwayat Tanggal Absensi</h3>
+                            <h3 className="text-sm font-bold text-slate-900">Riwayat Tanggal Absensi</h3>
                             <a
                                 href={route('construction.projects.attendance.export', { project: projectId })}
-                                className="text-[11px] font-semibold text-[#1B3158] hover:underline"
+                                className="text-[11px] font-semibold text-blue-600 hover:underline"
                             >
                                 Export Semua CSV
                             </a>
@@ -765,7 +856,7 @@ export function ProjectAttendanceTab({
                                         <tr
                                             key={h.date}
                                             onClick={() => setSelectedDate(h.date)}
-                                            className="cursor-pointer hover:bg-slate-50/70"
+                                            className="cursor-pointer transition hover:bg-slate-50/70"
                                         >
                                             <td className="px-5 py-2.5 font-semibold text-slate-900">{h.label}</td>
                                             <td className="font-num px-4 py-2.5 text-right font-semibold text-emerald-700">{h.h}</td>

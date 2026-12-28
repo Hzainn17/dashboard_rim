@@ -3,10 +3,16 @@ import { useMemo, useState } from 'react';
 import { router, useForm } from '@inertiajs/react';
 import {
     ArrowLeft,
+    Briefcase,
     CheckCircle2,
+    ChevronLeft,
+    ChevronRight,
     Edit3,
+    Eye,
+    FileCheck,
     Handshake,
     Plus,
+    Scale,
     Search,
     Trash2,
     TrendingUp,
@@ -24,22 +30,29 @@ import { SimpleAccountOption, SubcontractRow, SubcontractTermRow } from './types
 
 interface ProjectSubcontractorsTabProps {
     projectId: number;
+    projectName: string;
     todayIso: string;
     subcontracts: SubcontractRow[];
     suppliers: Array<{ id: number; code: string; name: string; category: string }>;
     accounts: SimpleAccountOption[];
+    onBackToHub: () => void;
 }
 
 export function ProjectSubcontractorsTab({
     projectId,
+    projectName,
     todayIso,
     subcontracts,
     suppliers,
     accounts,
+    onBackToHub,
 }: ProjectSubcontractorsTabProps) {
     const [listTab, setListTab] = useState<'active' | 'history'>('active');
     const [typeFilter, setTypeFilter] = useState('all');
+    const [statusFilter, setStatusFilter] = useState('all');
     const [searchQuery, setSearchQuery] = useState('');
+    const [perPage, setPerPage] = useState(10);
+    const [page, setPage] = useState(1);
     const [selectedId, setSelectedId] = useState<number | null>(null);
     const [detailTab, setDetailTab] = useState<'terms' | 'payments'>('terms');
 
@@ -122,17 +135,32 @@ export function ProjectSubcontractorsTab({
     const filteredList = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
         return subcontracts.filter((s) => {
-            if (listTab === 'active' && s.status !== 'active') return false;
-            if (listTab === 'history' && s.status === 'active') return false;
-            if (typeFilter !== 'all' && s.contract_type !== typeFilter) return false;
-            if (!q) return true;
+            if (listTab === 'active' && s.status !== 'active') {
+                return false;
+            }
+            if (listTab === 'history' && s.status === 'active') {
+                return false;
+            }
+            if (typeFilter !== 'all' && s.contract_type !== typeFilter) {
+                return false;
+            }
+            if (statusFilter !== 'all' && s.status !== statusFilter) {
+                return false;
+            }
+            if (!q) {
+                return true;
+            }
             return (
                 s.ref_no.toLowerCase().includes(q) ||
                 s.vendor_name.toLowerCase().includes(q) ||
                 s.scope_title.toLowerCase().includes(q)
             );
         });
-    }, [subcontracts, listTab, typeFilter, searchQuery]);
+    }, [subcontracts, listTab, typeFilter, statusFilter, searchQuery]);
+
+    const totalPages = Math.max(1, Math.ceil(filteredList.length / perPage));
+    const currentPage = Math.min(page, totalPages);
+    const pagedList = filteredList.slice((currentPage - 1) * perPage, currentPage * perPage);
 
     const applyPercentToTerms = (val: number) => {
         createForm.setData((prev) => ({
@@ -197,34 +225,64 @@ export function ProjectSubcontractorsTab({
         });
     };
 
+    const getStatusBadge = (status: string) => {
+        if (status === 'completed') {
+            return (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700">
+                    <span className="h-1.5 w-1.5 rounded-full bg-sky-500" />
+                    Selesai
+                </span>
+            );
+        }
+        if (status === 'cancelled') {
+            return (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
+                    <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                    Dibatalkan
+                </span>
+            );
+        }
+        return (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                Aktif
+            </span>
+        );
+    };
+
     return (
-        <div className="space-y-4">
+        <div className="space-y-5">
             {selected ? (
                 /* DETAIL VIEW (HOLSITE SPK DETAIL) */
                 <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-3.5 shadow-sm">
-                        <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-3">
                             <button
                                 type="button"
                                 onClick={() => setSelectedId(null)}
-                                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                aria-label="Kembali ke Daftar SPK"
+                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs hover:bg-slate-50"
                             >
-                                <ArrowLeft className="h-3.5 w-3.5" />
-                                Daftar SPK
+                                <ArrowLeft className="h-4 w-4" />
                             </button>
-                            <span className="rounded-md bg-[#12203B] px-2 py-0.5 font-mono text-[10.5px] font-bold text-amber-300">
-                                {selected.ref_no}
-                            </span>
-                            <span className="text-sm font-bold text-slate-900">{selected.vendor_name}</span>
-                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-600">
-                                {SUBCONTRACT_TYPE_LABELS[selected.contract_type] ?? selected.contract_type}
-                            </span>
+                            <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="rounded-md bg-[#12203B] px-2 py-0.5 font-mono text-[10.5px] font-bold text-amber-300">
+                                        {selected.ref_no}
+                                    </span>
+                                    <h1 className="text-xl font-bold text-slate-900">{selected.vendor_name}</h1>
+                                    <span className="rounded-md bg-violet-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-violet-700">
+                                        {SUBCONTRACT_TYPE_LABELS[selected.contract_type] ?? selected.contract_type}
+                                    </span>
+                                </div>
+                                <p className="mt-0.5 text-xs text-slate-500">{selected.scope_title}</p>
+                            </div>
                         </div>
                         <div className="flex items-center gap-2">
                             <button
                                 type="button"
                                 onClick={() => openEdit(selected)}
-                                className="inline-flex h-8 items-center gap-1 rounded-full border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
                             >
                                 <Edit3 className="h-3.5 w-3.5" />
                                 Ubah Kontrak
@@ -232,46 +290,45 @@ export function ProjectSubcontractorsTab({
                             <button
                                 type="button"
                                 onClick={() => openProgress(selected)}
-                                className="inline-flex h-8 items-center gap-1 rounded-full bg-[#12203B] px-3.5 text-xs font-semibold text-white hover:bg-[#1B3158]"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm hover:brightness-105"
                             >
-                                <TrendingUp className="h-3.5 w-3.5 text-amber-300" />
+                                <TrendingUp className="h-3.5 w-3.5" />
                                 Catat Progress
                             </button>
                         </div>
                     </div>
 
-                    {/* 4 Holsite Detail KPIs */}
-                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                            <p className="text-[11px] font-semibold text-slate-500">Progress Fisik</p>
-                            <p className="font-num mt-1 text-xl font-bold text-indigo-700">{selected.progress_percent}%</p>
-                            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    {/* 4 Detail KPIs */}
+                    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                        <div className="rounded-2xl border border-indigo-200/70 bg-gradient-to-b from-indigo-50/90 via-white to-white p-5 shadow-xs">
+                            <p className="text-xs font-semibold text-slate-600">Progress Fisik</p>
+                            <p className="font-num mt-2 text-2xl font-bold text-indigo-700">{selected.progress_percent}%</p>
+                            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-indigo-100">
                                 <div className="h-full rounded-full bg-indigo-600" style={{ width: `${selected.progress_percent}%` }} />
                             </div>
                         </div>
-                        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                            <p className="text-[11px] font-semibold text-slate-500">Nilai Kontrak</p>
-                            <p className="font-num mt-1 text-xl font-bold text-slate-900">{formatCompactRp(selected.contract_value)}</p>
+                        <div className="rounded-2xl border border-sky-200/70 bg-gradient-to-b from-sky-50/90 via-white to-white p-5 shadow-xs">
+                            <p className="text-xs font-semibold text-slate-600">Nilai Kontrak</p>
+                            <p className="font-num mt-2 text-2xl font-bold text-slate-900">{formatCompactRp(selected.contract_value)}</p>
                             <p className="mt-0.5 text-[11px] text-slate-400">
                                 {selected.terms.length} termin · Retensi {selected.retention_percent}%
                             </p>
                         </div>
-                        <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/60 p-4 shadow-xs">
-                            <p className="text-[11px] font-semibold text-emerald-800">Sudah Dibayar</p>
-                            <p className="font-num mt-1 text-xl font-bold text-emerald-900">{formatCompactRp(selected.paid_amount)}</p>
-                            <p className="mt-0.5 text-[11px] text-emerald-700">
+                        <div className="rounded-2xl border border-emerald-200/70 bg-gradient-to-b from-emerald-50/90 via-white to-white p-5 shadow-xs">
+                            <p className="text-xs font-semibold text-slate-600">Sudah Dibayar</p>
+                            <p className="font-num mt-2 text-2xl font-bold text-emerald-700">{formatCompactRp(selected.paid_amount)}</p>
+                            <p className="mt-0.5 text-[11px] text-emerald-600">
                                 {selected.terms.filter((t) => t.status === 'paid').length} dari {selected.terms.length} termin lunas
                             </p>
                         </div>
-                        <div className="rounded-2xl border border-rose-200/80 bg-rose-50/60 p-4 shadow-xs">
-                            <p className="text-[11px] font-semibold text-rose-700">Sisa Hutang SPK</p>
-                            <p className="font-num mt-1 text-xl font-bold text-rose-800">{formatCompactRp(selected.remaining_amount)}</p>
+                        <div className="rounded-2xl border border-amber-200/70 bg-gradient-to-b from-amber-50/90 via-white to-white p-5 shadow-xs">
+                            <p className="text-xs font-semibold text-slate-600">Sisa Hutang SPK</p>
+                            <p className="font-num mt-2 text-2xl font-bold text-rose-700">{formatCompactRp(selected.remaining_amount)}</p>
                         </div>
                     </div>
 
-                    {/* Contract Info & Progress Log */}
                     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm text-xs space-y-2.5">
+                        <div className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-white p-5 text-xs shadow-xs">
                             <h4 className="font-bold text-slate-900">Informasi Kontrak</h4>
                             <p className="font-semibold text-slate-800">{selected.scope_title}</p>
                             {selected.scope_notes && <p className="whitespace-pre-line text-slate-600">{selected.scope_notes}</p>}
@@ -287,13 +344,13 @@ export function ProjectSubcontractorsTab({
                             </div>
                         </div>
 
-                        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-                            <div className="flex items-center justify-between mb-3">
+                        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+                            <div className="mb-3 flex items-center justify-between">
                                 <h4 className="text-xs font-bold text-slate-900">Riwayat Progress Pekerjaan</h4>
                                 <button
                                     type="button"
                                     onClick={() => openProgress(selected)}
-                                    className="text-[11px] font-semibold text-[#1B3158] hover:underline"
+                                    className="text-[11px] font-semibold text-blue-600 hover:underline"
                                 >
                                     + Update Progress
                                 </button>
@@ -301,14 +358,14 @@ export function ProjectSubcontractorsTab({
                             {selected.progress_logs.length === 0 ? (
                                 <p className="py-4 text-center text-xs text-slate-400">Belum ada log progress.</p>
                             ) : (
-                                <div className="space-y-2 max-h-40 overflow-y-auto">
+                                <div className="max-h-40 space-y-2 overflow-y-auto">
                                     {selected.progress_logs.map((pl) => (
                                         <div key={pl.id} className="flex items-start justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs">
                                             <div>
                                                 <p className="font-semibold text-slate-800">{pl.progress_date_formatted}</p>
                                                 <p className="text-[11px] text-slate-500">{pl.notes || '-'}</p>
                                             </div>
-                                            <span className="rounded-full bg-indigo-100 px-2 py-0.5 font-num text-[11px] font-bold text-indigo-800">
+                                            <span className="font-num rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-bold text-indigo-800">
                                                 {pl.progress_percent}%
                                             </span>
                                         </div>
@@ -318,16 +375,15 @@ export function ProjectSubcontractorsTab({
                         </div>
                     </div>
 
-                    {/* 2 Bottom Tabs: Jadwal Termin & Riwayat Pembayaran */}
-                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3">
-                            <div className="flex items-center gap-1 rounded-full bg-slate-100 p-1">
+                            <div className="inline-flex items-center gap-1 rounded-full bg-slate-100 p-1">
                                 <button
                                     type="button"
                                     onClick={() => setDetailTab('terms')}
                                     className={cn(
                                         'rounded-full px-4 py-1.5 text-xs font-semibold transition',
-                                        detailTab === 'terms' ? 'bg-[#12203B] text-white' : 'text-slate-600',
+                                        detailTab === 'terms' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600',
                                     )}
                                 >
                                     Jadwal Termin ({selected.terms.length})
@@ -337,7 +393,7 @@ export function ProjectSubcontractorsTab({
                                     onClick={() => setDetailTab('payments')}
                                     className={cn(
                                         'rounded-full px-4 py-1.5 text-xs font-semibold transition',
-                                        detailTab === 'payments' ? 'bg-[#12203B] text-white' : 'text-slate-600',
+                                        detailTab === 'payments' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600',
                                     )}
                                 >
                                     Riwayat Pembayaran ({selected.payments.length})
@@ -347,7 +403,7 @@ export function ProjectSubcontractorsTab({
                                 <button
                                     type="button"
                                     onClick={() => openSyncTerms(selected)}
-                                    className="rounded-full border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                    className="rounded-xl border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                                 >
                                     Atur Termin
                                 </button>
@@ -403,7 +459,7 @@ export function ProjectSubcontractorsTab({
                                                             <button
                                                                 type="button"
                                                                 onClick={() => openPayTerm(t)}
-                                                                className="rounded-full bg-[#12203B] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#1B3158]"
+                                                                className="rounded-lg bg-[#1D4ED8] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#1E40AF]"
                                                             >
                                                                 Bayar
                                                             </button>
@@ -434,7 +490,7 @@ export function ProjectSubcontractorsTab({
                                     <tbody className="divide-y divide-slate-100">
                                         {selected.payments.length === 0 ? (
                                             <tr>
-                                                <td colSpan={7} className="px-5 py-8 text-center text-slate-400">
+                                                <td colSpan={7} className="px-5 py-10 text-center text-slate-400">
                                                     Belum ada riwayat pembayaran termin SPK ini.
                                                 </td>
                                             </tr>
@@ -451,7 +507,7 @@ export function ProjectSubcontractorsTab({
                                                             <button
                                                                 type="button"
                                                                 onClick={() => setPreviewProof(sp.proof_url)}
-                                                                className="text-[11px] font-semibold text-[#1B3158] hover:underline"
+                                                                className="text-[11px] font-semibold text-blue-600 hover:underline"
                                                             >
                                                                 Lihat
                                                             </button>
@@ -470,7 +526,7 @@ export function ProjectSubcontractorsTab({
                                                                     );
                                                                 }
                                                             }}
-                                                            className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                                                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                                                         >
                                                             <Trash2 className="h-3.5 w-3.5" />
                                                         </button>
@@ -487,129 +543,226 @@ export function ProjectSubcontractorsTab({
             ) : (
                 /* LIST VIEW */
                 <>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                            <p className="text-[11px] font-semibold text-slate-500">Nilai Kontrak Aktif</p>
-                            <p className="font-num mt-1 text-2xl font-bold text-slate-900">{formatCompactRp(totalActiveValue)}</p>
-                        </div>
-                        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                            <p className="text-[11px] font-semibold text-slate-500">Kontrak Aktif</p>
-                            <p className="font-num mt-1 text-2xl font-bold text-indigo-700">{activeContracts.length} SPK</p>
-                        </div>
-                        <div className="rounded-2xl border border-rose-200/80 bg-rose-50/70 p-4 shadow-xs">
-                            <p className="text-[11px] font-semibold text-rose-700">Hutang Termin Subkon</p>
-                            <p className="font-num mt-1 text-2xl font-bold text-rose-800">{formatCompactRp(totalDebtTerms)}</p>
+                    {/* Holsite Clean Top Header */}
+                    <div className="flex items-start gap-3">
+                        <button
+                            type="button"
+                            onClick={onBackToHub}
+                            aria-label="Kembali ke Menu Proyek"
+                            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+                        >
+                            <ArrowLeft className="h-4 w-4" />
+                        </button>
+                        <div>
+                            <h1 className="text-2xl font-bold tracking-tight text-slate-900">Subkon &amp; Borongan</h1>
+                            <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px]">
+                                Subkon, progress pekerjaan, dan pembayaran.
+                            </p>
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm">
-                        <div className="flex items-center gap-1 rounded-full bg-slate-100 p-1">
-                            <button
-                                type="button"
-                                onClick={() => setListTab('active')}
-                                className={cn(
-                                    'rounded-full px-4 py-1.5 text-xs font-semibold transition',
-                                    listTab === 'active' ? 'bg-[#12203B] text-white' : 'text-slate-600',
-                                )}
-                            >
-                                Kontrak Aktif ({activeContracts.length})
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setListTab('history')}
-                                className={cn(
-                                    'rounded-full px-4 py-1.5 text-xs font-semibold transition',
-                                    listTab === 'history' ? 'bg-[#12203B] text-white' : 'text-slate-600',
-                                )}
-                            >
-                                Riwayat Kontrak ({subcontracts.length - activeContracts.length})
-                            </button>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                            <div className="relative">
-                                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                                <input
-                                    type="text"
-                                    value={searchQuery}
-                                    onChange={(e) => setSearchQuery(e.target.value)}
-                                    placeholder="Cari vendor / SPK..."
-                                    className="h-9 w-44 rounded-full border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs"
-                                />
+                    {/* 3 Gradient-Tinted KPI Cards */}
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                        <div className="rounded-2xl border border-sky-200/70 bg-gradient-to-b from-sky-50/90 via-white to-white p-5 shadow-xs">
+                            <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-sky-100 text-sky-600">
+                                    <Handshake className="h-3.5 w-3.5" />
+                                </span>
+                                Nilai Kontrak Aktif
                             </div>
-                            <select
-                                value={typeFilter}
-                                onChange={(e) => setTypeFilter(e.target.value)}
-                                className="h-9 rounded-full border border-slate-200 bg-white px-3 text-xs"
-                            >
-                                <option value="all">Semua Jenis</option>
-                                {Object.entries(SUBCONTRACT_TYPE_LABELS).map(([k, l]) => (
-                                    <option key={k} value={k}>{l}</option>
-                                ))}
-                            </select>
-                            <button
-                                type="button"
-                                onClick={() => setCreateOpen(true)}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#12203B] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1B3158]"
-                            >
-                                <Plus className="h-3.5 w-3.5" />
-                                Tambah Kontrak
-                            </button>
+                            <p className="font-num mt-3 text-[24px] font-bold tracking-tight text-slate-900">
+                                {formatRp(totalActiveValue)}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-slate-400">Dari proyek ini</p>
+                        </div>
+
+                        <div className="rounded-2xl border border-emerald-200/70 bg-gradient-to-b from-emerald-50/90 via-white to-white p-5 shadow-xs">
+                            <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600">
+                                    <FileCheck className="h-3.5 w-3.5" />
+                                </span>
+                                Kontrak Aktif
+                            </div>
+                            <p className="font-num mt-3 text-[24px] font-bold tracking-tight text-slate-900">
+                                {activeContracts.length}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-slate-400">Jumlah kontrak berjalan</p>
+                        </div>
+
+                        <div className="rounded-2xl border border-amber-200/70 bg-gradient-to-b from-amber-50/90 via-white to-white p-5 shadow-xs">
+                            <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-amber-100 text-amber-600">
+                                    <Scale className="h-3.5 w-3.5" />
+                                </span>
+                                Hutang Termin
+                            </div>
+                            <p className="font-num mt-3 text-[24px] font-bold tracking-tight text-slate-900">
+                                {formatRp(totalDebtTerms)}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-slate-400">Belum dibayarkan ke mitra</p>
                         </div>
                     </div>
 
-                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+                    {/* Toolbar */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 bg-slate-100/80 p-1">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setListTab('active');
+                                    setPage(1);
+                                }}
+                                className={cn(
+                                    'rounded-full px-4 py-1.5 text-xs font-semibold transition',
+                                    listTab === 'active'
+                                        ? 'bg-white text-blue-600 shadow-xs'
+                                        : 'text-slate-600 hover:text-slate-900',
+                                )}
+                            >
+                                Kontrak Aktif
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setListTab('history');
+                                    setPage(1);
+                                }}
+                                className={cn(
+                                    'rounded-full px-4 py-1.5 text-xs font-semibold transition',
+                                    listTab === 'history'
+                                        ? 'bg-white text-blue-600 shadow-xs'
+                                        : 'text-slate-600 hover:text-slate-900',
+                                )}
+                            >
+                                Riwayat Kontrak
+                            </button>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={() => setCreateOpen(true)}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
+                        >
+                            <Plus className="h-3.5 w-3.5" />
+                            Tambah Kontrak
+                        </button>
+                    </div>
+
+                    {/* Main Card */}
+                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+                        <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                                    <Briefcase className="h-4 w-4" />
+                                </span>
+                                <h2 className="text-sm font-bold text-slate-900">
+                                    {listTab === 'active' ? 'Daftar Kontrak Aktif' : 'Riwayat Kontrak Subkon'}
+                                </h2>
+                                <span className="rounded-lg bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700">
+                                    {projectName}
+                                </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                                <select
+                                    value={typeFilter}
+                                    onChange={(e) => {
+                                        setTypeFilter(e.target.value);
+                                        setPage(1);
+                                    }}
+                                    aria-label="Filter jenis kontrak"
+                                    className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                >
+                                    <option value="all">Semua Jenis</option>
+                                    {Object.entries(SUBCONTRACT_TYPE_LABELS).map(([k, l]) => (
+                                        <option key={k} value={k}>
+                                            {l}
+                                        </option>
+                                    ))}
+                                </select>
+                                <select
+                                    value={statusFilter}
+                                    onChange={(e) => {
+                                        setStatusFilter(e.target.value);
+                                        setPage(1);
+                                    }}
+                                    aria-label="Filter status kontrak"
+                                    className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                >
+                                    <option value="all">Semua Status</option>
+                                    <option value="active">Aktif</option>
+                                    <option value="completed">Selesai</option>
+                                    <option value="cancelled">Dibatalkan</option>
+                                </select>
+                                <div className="relative">
+                                    <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                    <input
+                                        type="text"
+                                        value={searchQuery}
+                                        onChange={(e) => {
+                                            setSearchQuery(e.target.value);
+                                            setPage(1);
+                                        }}
+                                        placeholder="Cari nama vendor..."
+                                        className="h-9 w-48 rounded-xl border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
                         <div className="overflow-x-auto">
                             <table className="w-full text-left text-xs">
                                 <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
                                     <tr>
                                         <th className="px-5 py-3">ID Kontrak</th>
                                         <th className="px-4 py-3">Mitra / Vendor</th>
-                                        <th className="px-4 py-3">Jenis</th>
-                                        <th className="px-4 py-3 text-center">Progress</th>
+                                        <th className="px-4 py-3">Jenis Kontrak</th>
+                                        <th className="px-4 py-3">Status</th>
                                         <th className="px-4 py-3 text-right">Nilai Kontrak</th>
-                                        <th className="px-4 py-3 text-right">Sisa Hutang</th>
                                         <th className="px-5 py-3 text-right">Aksi</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
-                                    {filteredList.length === 0 ? (
+                                    {pagedList.length === 0 ? (
                                         <tr>
-                                            <td colSpan={7} className="px-5 py-12 text-center">
-                                                <Handshake className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-                                                <p className="text-xs font-semibold text-slate-700">Belum ada kontrak subkon / borongan</p>
+                                            <td colSpan={6} className="px-5 py-16 text-center">
+                                                <Handshake className="mx-auto mb-2.5 h-9 w-9 text-slate-300" />
+                                                <p className="text-sm font-bold text-slate-700">Belum Ada Kontrak</p>
+                                                <p className="mt-1 text-xs text-slate-400">
+                                                    Belum ada kontrak subkon / borongan yang tercatat.
+                                                </p>
                                             </td>
                                         </tr>
                                     ) : (
-                                        filteredList.map((s) => (
-                                            <tr key={s.id} className="hover:bg-slate-50/70">
-                                                <td className="px-5 py-3.5 font-mono text-[11px] font-bold text-[#12203B]">{s.ref_no}</td>
+                                        pagedList.map((s) => (
+                                            <tr key={s.id} className="transition hover:bg-slate-50/60">
+                                                <td className="px-5 py-3.5">
+                                                    <span className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                                                        {s.ref_no}
+                                                    </span>
+                                                </td>
                                                 <td className="px-4 py-3.5">
                                                     <p className="font-semibold text-slate-900">{s.vendor_name}</p>
                                                     <p className="text-[11px] text-slate-400">{s.scope_title}</p>
                                                 </td>
                                                 <td className="px-4 py-3.5">
-                                                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-700">
+                                                    <span className="inline-flex rounded-md border border-violet-200/70 bg-violet-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-violet-700">
                                                         {SUBCONTRACT_TYPE_LABELS[s.contract_type] ?? s.contract_type}
                                                     </span>
                                                 </td>
-                                                <td className="px-4 py-3.5 text-center font-num font-bold text-indigo-700">
-                                                    {s.progress_percent}%
-                                                </td>
+                                                <td className="px-4 py-3.5">{getStatusBadge(s.status)}</td>
                                                 <td className="font-num px-4 py-3.5 text-right font-bold text-slate-900">
                                                     {formatRp(s.contract_value)}
                                                 </td>
-                                                <td className="font-num px-4 py-3.5 text-right font-semibold text-rose-700">
-                                                    {formatRp(s.remaining_amount)}
-                                                </td>
                                                 <td className="px-5 py-3.5 text-right">
-                                                    <div className="inline-flex items-center gap-1.5">
+                                                    <div className="inline-flex items-center gap-1">
                                                         <button
                                                             type="button"
                                                             onClick={() => setSelectedId(s.id)}
-                                                            className="rounded-full bg-[#12203B]/5 px-3 py-1 text-[11px] font-semibold text-[#12203B] hover:bg-[#12203B] hover:text-white"
+                                                            title="Lihat Detail SPK"
+                                                            className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
                                                         >
-                                                            Detail
+                                                            <Eye className="h-3.5 w-3.5" />
                                                         </button>
                                                         {s.payments.length === 0 && (
                                                             <button
@@ -619,7 +772,8 @@ export function ProjectSubcontractorsTab({
                                                                         router.delete(route('construction.projects.subcontracts.destroy', [projectId, s.id]), { preserveScroll: true });
                                                                     }
                                                                 }}
-                                                                className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                                                                title="Hapus SPK"
+                                                                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
                                                             >
                                                                 <Trash2 className="h-3.5 w-3.5" />
                                                             </button>
@@ -632,6 +786,49 @@ export function ProjectSubcontractorsTab({
                                 </tbody>
                             </table>
                         </div>
+
+                        {/* Pagination Footer */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+                            <div className="flex items-center gap-2.5">
+                                <select
+                                    value={perPage}
+                                    onChange={(e) => {
+                                        setPerPage(Number(e.target.value));
+                                        setPage(1);
+                                    }}
+                                    aria-label="Baris per halaman"
+                                    className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700"
+                                >
+                                    <option value={10}>10</option>
+                                    <option value={25}>25</option>
+                                    <option value={50}>50</option>
+                                </select>
+                                <span>
+                                    Menampilkan {pagedList.length} dari {filteredList.length} data
+                                </span>
+                            </div>
+                            <div className="inline-flex items-center gap-1">
+                                <button
+                                    type="button"
+                                    disabled={currentPage <= 1}
+                                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40"
+                                >
+                                    <ChevronLeft className="h-3.5 w-3.5" />
+                                </button>
+                                <span className="flex h-7 min-w-7 items-center justify-center rounded-lg bg-[#1D4ED8] px-2 text-xs font-bold text-white">
+                                    {currentPage}
+                                </span>
+                                <button
+                                    type="button"
+                                    disabled={currentPage >= totalPages}
+                                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40"
+                                >
+                                    <ChevronRight className="h-3.5 w-3.5" />
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </>
             )}
@@ -642,7 +839,7 @@ export function ProjectSubcontractorsTab({
                     <div onClick={(e) => e.stopPropagation()} className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
                         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
                             <h3 className="text-sm font-bold text-slate-900">Tambah Kontrak Subkon / Borongan (SPK)</h3>
-                            <button type="button" onClick={() => setCreateOpen(false)} className="text-slate-400"><X className="h-4 w-4" /></button>
+                            <button type="button" onClick={() => setCreateOpen(false)} className="text-slate-400 hover:text-slate-600"><X className="h-4 w-4" /></button>
                         </div>
                         <form
                             onSubmit={(e) => {
@@ -807,8 +1004,8 @@ export function ProjectSubcontractorsTab({
                                 </div>
                             </div>
                             <div className="flex justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-3.5">
-                                <button type="button" onClick={() => setCreateOpen(false)} className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600">Batal</button>
-                                <button type="submit" disabled={createForm.processing} className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white">Simpan SPK</button>
+                                <button type="button" onClick={() => setCreateOpen(false)} className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600">Batal</button>
+                                <button type="submit" disabled={createForm.processing} className="rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 py-2 text-xs font-semibold text-white">Simpan SPK</button>
                             </div>
                         </form>
                     </div>
@@ -859,8 +1056,8 @@ export function ProjectSubcontractorsTab({
                                 </select>
                             </div>
                             <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-                                <button type="button" onClick={() => setEditOpen(false)} className="rounded-full border px-4 py-2 text-xs">Batal</button>
-                                <button type="submit" className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white">Simpan</button>
+                                <button type="button" onClick={() => setEditOpen(false)} className="rounded-xl border px-4 py-2 text-xs">Batal</button>
+                                <button type="submit" className="rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 py-2 text-xs font-semibold text-white">Simpan</button>
                             </div>
                         </form>
                     </div>
@@ -898,8 +1095,8 @@ export function ProjectSubcontractorsTab({
                                 <input type="text" value={progressForm.data.notes} onChange={(e) => progressForm.setData('notes', e.target.value)} placeholder="Contoh: Rangka kuda-kuda selesai terpasang" className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs" />
                             </div>
                             <div className="flex justify-end gap-2 pt-2">
-                                <button type="button" onClick={() => setProgressOpen(false)} className="rounded-full border px-4 py-2 text-xs">Batal</button>
-                                <button type="submit" className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white">Simpan</button>
+                                <button type="button" onClick={() => setProgressOpen(false)} className="rounded-xl border px-4 py-2 text-xs">Batal</button>
+                                <button type="submit" className="rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 py-2 text-xs font-semibold text-white">Simpan</button>
                             </div>
                         </form>
                     </div>
@@ -940,13 +1137,13 @@ export function ProjectSubcontractorsTab({
                             <button
                                 type="button"
                                 onClick={() => termsForm.setData('terms', [...termsForm.data.terms, { name: 'Termin Baru', percentage: 0, amount: 0, required_progress_percent: 100, target_date: '', notes: '' }])}
-                                className="text-xs font-semibold text-[#1B3158] hover:underline"
+                                className="text-xs font-semibold text-blue-600 hover:underline"
                             >
                                 + Tambah Termin
                             </button>
                             <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-                                <button type="button" onClick={() => setTermsOpen(false)} className="rounded-full border px-4 py-2 text-xs">Batal</button>
-                                <button type="submit" className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white">Simpan Termin</button>
+                                <button type="button" onClick={() => setTermsOpen(false)} className="rounded-xl border px-4 py-2 text-xs">Batal</button>
+                                <button type="submit" className="rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 py-2 text-xs font-semibold text-white">Simpan Termin</button>
                             </div>
                         </form>
                     </div>
@@ -993,8 +1190,8 @@ export function ProjectSubcontractorsTab({
                                 <input type="file" accept="image/*,.pdf" onChange={(e) => payForm.setData('proof', e.target.files?.[0] ?? null)} className="mt-1 w-full text-xs" />
                             </div>
                             <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-                                <button type="button" onClick={() => setPayTermTarget(null)} className="rounded-full border px-4 py-2 text-xs">Batal</button>
-                                <button type="submit" disabled={payForm.processing} className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white">Simpan Pembayaran</button>
+                                <button type="button" onClick={() => setPayTermTarget(null)} className="rounded-xl border px-4 py-2 text-xs">Batal</button>
+                                <button type="submit" disabled={payForm.processing} className="rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 py-2 text-xs font-semibold text-white">Simpan Pembayaran</button>
                             </div>
                         </form>
                     </div>

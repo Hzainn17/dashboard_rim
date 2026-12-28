@@ -2,15 +2,18 @@ import * as React from 'react';
 import { useMemo, useState } from 'react';
 import { router, useForm } from '@inertiajs/react';
 import {
+    ArrowLeft,
     CheckCircle2,
+    Clock,
     Plus,
     Search,
     Trash2,
+    TrendingUp,
+    Wallet,
     Wrench,
     X,
 } from 'lucide-react';
 import {
-    formatCompactRp,
     formatRp,
     PAYMENT_STATUS_META,
     RENTAL_UNIT_LABELS,
@@ -24,22 +27,26 @@ import {
 
 interface ProjectEquipmentTabProps {
     projectId: number;
+    projectName: string;
     todayIso: string;
     canViewFinancials: boolean;
     equipmentRentals: EquipmentRentalRow[];
     masterEquipments: MasterEquipmentRow[];
     suppliers: Array<{ id: number; code: string; name: string; category: string }>;
     accounts: SimpleAccountOption[];
+    onBackToHub: () => void;
 }
 
 export function ProjectEquipmentTab({
     projectId,
+    projectName,
     todayIso,
     canViewFinancials,
     equipmentRentals,
     masterEquipments,
     suppliers,
     accounts,
+    onBackToHub,
 }: ProjectEquipmentTabProps) {
     const [listTab, setListTab] = useState<'active' | 'history'>('active');
     const [vendorFilter, setVendorFilter] = useState('all');
@@ -82,10 +89,18 @@ export function ProjectEquipmentTab({
     const filteredList = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
         return equipmentRentals.filter((r) => {
-            if (listTab === 'active' && r.status !== 'active') return false;
-            if (listTab === 'history' && r.status === 'active') return false;
-            if (vendorFilter !== 'all' && r.vendor_name !== vendorFilter) return false;
-            if (!q) return true;
+            if (listTab === 'active' && r.status !== 'active') {
+                return false;
+            }
+            if (listTab === 'history' && r.status === 'active') {
+                return false;
+            }
+            if (vendorFilter !== 'all' && r.vendor_name !== vendorFilter) {
+                return false;
+            }
+            if (!q) {
+                return true;
+            }
             return (
                 r.equipment_name.toLowerCase().includes(q) ||
                 r.vendor_name.toLowerCase().includes(q) ||
@@ -101,80 +116,159 @@ export function ProjectEquipmentTab({
     );
 
     return (
-        <div className="space-y-4">
-            {/* 3 Holsite KPI Cards */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                    <p className="text-[11px] font-semibold text-slate-500">Total Alat Disewa</p>
-                    <p className="font-num mt-1 text-2xl font-bold text-slate-900">{totalActiveUnits} Unit</p>
-                </div>
-                <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                    <p className="text-[11px] font-semibold text-slate-500">Estimasi Biaya Sewa Aktif</p>
-                    <p className="font-num mt-1 text-2xl font-bold text-cyan-800">{formatCompactRp(totalActiveCost)}</p>
-                </div>
-                <div className="rounded-2xl border border-amber-200/80 bg-amber-50/70 p-4 shadow-xs">
-                    <p className="text-[11px] font-semibold text-amber-800">Jadwal Pengembalian</p>
-                    <p className="font-num mt-1 text-2xl font-bold text-amber-900">{activeRentals.length} Kontrak</p>
+        <div className="space-y-5">
+            {/* Holsite Clean Top Header */}
+            <div className="flex items-start gap-3">
+                <button
+                    type="button"
+                    onClick={onBackToHub}
+                    aria-label="Kembali ke Menu Proyek"
+                    className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+                >
+                    <ArrowLeft className="h-4 w-4" />
+                </button>
+                <div>
+                    <h1 className="text-2xl font-bold tracking-tight text-slate-900">Sewa Alat</h1>
+                    <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px]">
+                        Pemakaian alat, biaya sewa, operasional, dan pembayaran.
+                    </p>
                 </div>
             </div>
 
-            {/* 2 Tabs + Filters */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm">
-                <div className="flex items-center gap-1 rounded-full bg-slate-100 p-1">
+            {/* 3 Gradient-Tinted KPI Cards */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="rounded-2xl border border-sky-200/70 bg-gradient-to-b from-sky-50/90 via-white to-white p-5 shadow-xs">
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-sky-100 text-sky-600">
+                                <Wrench className="h-3.5 w-3.5" />
+                            </span>
+                            Total Alat Disewa
+                        </div>
+                        <span className="rounded-full border border-sky-200/80 bg-white/85 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                            Unit
+                        </span>
+                    </div>
+                    <p className="font-num mt-3 text-[26px] font-bold tracking-tight text-slate-900">
+                        {totalActiveUnits}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">Jumlah unit yang sedang disewa</p>
+                </div>
+
+                <div className="rounded-2xl border border-emerald-200/70 bg-gradient-to-b from-emerald-50/90 via-white to-white p-5 shadow-xs">
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600">
+                                <Wallet className="h-3.5 w-3.5" />
+                            </span>
+                            Estimasi Biaya Sewa
+                        </div>
+                        <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-200/80 bg-white/85 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                            <TrendingUp className="h-2.5 w-2.5" />
+                            Aktif
+                        </span>
+                    </div>
+                    <p className="font-num mt-3 text-[26px] font-bold tracking-tight text-slate-900">
+                        {formatRp(totalActiveCost)}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">Akumulasi nilai sewa berjalan</p>
+                </div>
+
+                <div className="rounded-2xl border border-amber-200/70 bg-gradient-to-b from-amber-50/90 via-white to-white p-5 shadow-xs">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-amber-100 text-amber-600">
+                            <Clock className="h-3.5 w-3.5" />
+                        </span>
+                        Jadwal Pengembalian
+                    </div>
+                    <p className="font-num mt-3 text-[26px] font-bold tracking-tight text-slate-900">
+                        {activeRentals.length} Alat
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">Alat yang sedang disewa</p>
+                </div>
+            </div>
+
+            {/* 2 Clean Tabs + CTA */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 bg-slate-100/80 p-1">
                     <button
                         type="button"
                         onClick={() => setListTab('active')}
                         className={cn(
                             'rounded-full px-4 py-1.5 text-xs font-semibold transition',
-                            listTab === 'active' ? 'bg-[#12203B] text-white' : 'text-slate-600',
+                            listTab === 'active'
+                                ? 'bg-white text-blue-600 shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900',
                         )}
                     >
-                        Sewa Aktif ({activeRentals.length})
+                        Sewa Aktif
                     </button>
                     <button
                         type="button"
                         onClick={() => setListTab('history')}
                         className={cn(
                             'rounded-full px-4 py-1.5 text-xs font-semibold transition',
-                            listTab === 'history' ? 'bg-[#12203B] text-white' : 'text-slate-600',
+                            listTab === 'history'
+                                ? 'bg-white text-blue-600 shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900',
                         )}
                     >
-                        Riwayat Sewa ({equipmentRentals.length - activeRentals.length})
+                        Riwayat Sewa
                     </button>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative">
-                        <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                        <input
-                            type="text"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Cari alat, vendor..."
-                            className="h-9 w-44 rounded-full border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs"
-                        />
-                    </div>
-                    <select
-                        value={vendorFilter}
-                        onChange={(e) => setVendorFilter(e.target.value)}
-                        className="h-9 rounded-full border border-slate-200 bg-white px-3 text-xs"
-                    >
-                        <option value="all">Semua Vendor</option>
-                        {vendors.map((v) => <option key={v} value={v}>{v}</option>)}
-                    </select>
-                    <button
-                        type="button"
-                        onClick={() => setCreateOpen(true)}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#12203B] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1B3158]"
-                    >
-                        <Plus className="h-3.5 w-3.5" />
-                        Tambah Sewa
-                    </button>
-                </div>
+                <button
+                    type="button"
+                    onClick={() => setCreateOpen(true)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
+                >
+                    <Plus className="h-3.5 w-3.5" />
+                    Tambah Sewa
+                </button>
             </div>
 
-            {/* Table */}
-            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+            {/* Main Card */}
+            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+                <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                            <Wrench className="h-4 w-4" />
+                        </span>
+                        <h2 className="text-sm font-bold text-slate-900">
+                            {listTab === 'active' ? 'Daftar Sewa Aktif' : 'Riwayat Sewa Alat'}
+                        </h2>
+                        <span className="rounded-lg bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700">
+                            {projectName}
+                        </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        <select
+                            value={vendorFilter}
+                            onChange={(e) => setVendorFilter(e.target.value)}
+                            aria-label="Filter vendor rental"
+                            className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                        >
+                            <option value="all">Semua Vendor</option>
+                            {vendors.map((v) => (
+                                <option key={v} value={v}>
+                                    {v}
+                                </option>
+                            ))}
+                        </select>
+                        <div className="relative">
+                            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            <input
+                                type="text"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                placeholder="Cari alat, vendor..."
+                                className="h-9 w-48 rounded-xl border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                            />
+                        </div>
+                    </div>
+                </div>
+
                 <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                         <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
@@ -192,17 +286,26 @@ export function ProjectEquipmentTab({
                         <tbody className="divide-y divide-slate-100">
                             {filteredList.length === 0 ? (
                                 <tr>
-                                    <td colSpan={canViewFinancials ? 8 : 7} className="px-5 py-12 text-center">
-                                        <Wrench className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-                                        <p className="text-xs font-semibold text-slate-700">Belum ada transaksi sewa alat</p>
+                                    <td colSpan={canViewFinancials ? 8 : 7} className="px-5 py-20 text-center">
+                                        <Wrench className="mx-auto h-9 w-9 text-slate-300" />
+                                        <p className="mt-3 text-sm font-bold text-slate-700">
+                                            {listTab === 'active' ? 'Belum Ada Sewa Alat Aktif' : 'Belum Ada Riwayat Sewa'}
+                                        </p>
+                                        <p className="mt-1 text-xs text-slate-400">
+                                            Catat persewaan alat dari vendor untuk proyek ini.
+                                        </p>
                                     </td>
                                 </tr>
                             ) : (
                                 filteredList.map((r) => {
                                     const pm = PAYMENT_STATUS_META[r.payment_status] ?? PAYMENT_STATUS_META.unpaid;
                                     return (
-                                        <tr key={r.id} className="hover:bg-slate-50/70">
-                                            <td className="px-5 py-3.5 font-mono text-[11px] font-bold text-[#12203B]">{r.ref_no}</td>
+                                        <tr key={r.id} className="transition hover:bg-slate-50/60">
+                                            <td className="px-5 py-3.5">
+                                                <span className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                                                    {r.ref_no}
+                                                </span>
+                                            </td>
                                             <td className="px-4 py-3.5">
                                                 <p className="font-semibold text-slate-900">{r.equipment_name}</p>
                                                 <p className="text-[11px] text-slate-400">
@@ -228,17 +331,18 @@ export function ProjectEquipmentTab({
                                             <td className="px-4 py-3.5">
                                                 <span
                                                     className={cn(
-                                                        'rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
+                                                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
                                                         r.status === 'active'
-                                                            ? 'bg-cyan-50 text-cyan-800 ring-1 ring-cyan-200'
-                                                            : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
+                                                            ? 'bg-sky-50 text-sky-700'
+                                                            : 'bg-emerald-50 text-emerald-700',
                                                     )}
                                                 >
+                                                    <span className={cn('h-1.5 w-1.5 rounded-full', r.status === 'active' ? 'bg-sky-500' : 'bg-emerald-500')} />
                                                     {r.status === 'active' ? 'Disewa' : 'Kembali'}
                                                 </span>
                                             </td>
                                             <td className="px-5 py-3.5 text-right">
-                                                <div className="inline-flex items-center gap-1">
+                                                <div className="inline-flex items-center gap-1.5">
                                                     {r.status === 'active' && (
                                                         <button
                                                             type="button"
@@ -246,7 +350,7 @@ export function ProjectEquipmentTab({
                                                                 setReturnTarget(r);
                                                                 returnForm.setData({ returned_at: todayIso, notes: '' });
                                                             }}
-                                                            className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-1 text-[10.5px] font-semibold text-white hover:bg-emerald-700"
+                                                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[10.5px] font-semibold text-white hover:bg-emerald-700"
                                                         >
                                                             <CheckCircle2 className="h-3 w-3" />
                                                             Kembali
@@ -259,7 +363,7 @@ export function ProjectEquipmentTab({
                                                                 router.delete(route('construction.projects.equipment.destroy', [projectId, r.id]), { preserveScroll: true });
                                                             }
                                                         }}
-                                                        className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                                                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
                                                     >
                                                         <Trash2 className="h-3.5 w-3.5" />
                                                     </button>
@@ -280,7 +384,7 @@ export function ProjectEquipmentTab({
                     <div onClick={(e) => e.stopPropagation()} className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
                         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
                             <h3 className="text-sm font-bold text-slate-900">Catat Sewa Alat Baru</h3>
-                            <button type="button" onClick={() => setCreateOpen(false)} className="text-slate-400"><X className="h-4 w-4" /></button>
+                            <button type="button" onClick={() => setCreateOpen(false)} className="text-slate-400 hover:text-slate-600"><X className="h-4 w-4" /></button>
                         </div>
                         <form
                             onSubmit={(e) => {
@@ -404,8 +508,8 @@ export function ProjectEquipmentTab({
                             </div>
 
                             <div className="flex justify-end gap-2 pt-2">
-                                <button type="button" onClick={() => setCreateOpen(false)} className="rounded-full border px-4 py-2 text-xs">Batal</button>
-                                <button type="submit" disabled={createForm.processing} className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white">Simpan Sewa</button>
+                                <button type="button" onClick={() => setCreateOpen(false)} className="rounded-xl border px-4 py-2 text-xs">Batal</button>
+                                <button type="submit" disabled={createForm.processing} className="rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 py-2 text-xs font-semibold text-white">Simpan Sewa</button>
                             </div>
                         </form>
                     </div>
@@ -439,8 +543,8 @@ export function ProjectEquipmentTab({
                                 <input type="text" value={returnForm.data.notes} onChange={(e) => returnForm.setData('notes', e.target.value)} placeholder="Kondisi baik / lengkap" className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs" />
                             </div>
                             <div className="flex justify-end gap-2 pt-2">
-                                <button type="button" onClick={() => setReturnTarget(null)} className="rounded-full border px-4 py-2 text-xs">Batal</button>
-                                <button type="submit" className="rounded-full bg-emerald-600 px-5 py-2 text-xs font-semibold text-white">Tandai Kembali</button>
+                                <button type="button" onClick={() => setReturnTarget(null)} className="rounded-xl border px-4 py-2 text-xs">Batal</button>
+                                <button type="submit" className="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-semibold text-white">Tandai Kembali</button>
                             </div>
                         </form>
                     </div>

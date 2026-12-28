@@ -667,6 +667,7 @@ class ConstructionProjectController extends Controller
                 'client_name' => $project->client_name,
                 'client_phone' => $project->client_phone,
                 'location' => $project->cleanLocation(),
+                'cover_image_url' => $project->cover_image_url,
                 'project_type' => $project->project_type ?? 'pembangunan',
                 'construction_type' => $project->construction_type ?: 'Bangunan',
                 'status' => $project->status,

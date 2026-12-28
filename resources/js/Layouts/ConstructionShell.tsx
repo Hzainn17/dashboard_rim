@@ -57,6 +57,8 @@ interface ConstructionShellProps {
     onSearchChange?: (value: string) => void;
     searchPlaceholder?: string;
     headerActions?: React.ReactNode;
+    minimalHeader?: boolean;
+    backHref?: string;
     children: React.ReactNode;
 }
 
@@ -67,6 +69,8 @@ export function ConstructionShell({
     onSearchChange,
     searchPlaceholder = 'Cari proyek, material, atau transaksi...',
     headerActions,
+    minimalHeader = false,
+    backHref,
     children,
 }: ConstructionShellProps) {
     const { auth, studio, constructionNotifications, flash } = usePage<
@@ -457,7 +461,18 @@ export function ConstructionShell({
                             <Menu className="h-4 w-4" />
                         </button>
 
-                        {activeProject ? (
+                        {minimalHeader ? (
+                            backHref ? (
+                                <Link
+                                    href={backHref}
+                                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 shadow-sm hover:bg-slate-50 hover:text-slate-900"
+                                    title="Kembali ke Daftar Proyek"
+                                    aria-label="Kembali ke Daftar Proyek"
+                                >
+                                    <ArrowLeft className="h-4 w-4" />
+                                </Link>
+                            ) : null
+                        ) : activeProject ? (
                             <div className="flex min-w-0 items-center gap-2.5">
                                 <Link
                                     href={route('construction.projects.index')}

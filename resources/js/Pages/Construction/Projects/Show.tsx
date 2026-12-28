@@ -1,19 +1,14 @@
 import * as React from 'react';
 import { useEffect, useState } from 'react';
-import { Head, router, useForm } from '@inertiajs/react';
+import { Head, useForm } from '@inertiajs/react';
 import {
-    ArrowDownLeft,
-    ArrowLeft,
-    ArrowLeftRight,
     ArrowRight,
-    ArrowUpRight,
     Banknote,
     Boxes,
-    CheckCircle2,
+    Building2,
+    Calendar,
     ClipboardCheck,
     CreditCard,
-    Download,
-    ExternalLink,
     FileBarChart2,
     FileText,
     Handshake,
@@ -27,7 +22,6 @@ import {
     ShoppingCart,
     Sparkles,
     Trash2,
-    Upload,
     Wallet,
     Wifi,
     Wrench,
@@ -40,14 +34,28 @@ import {
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { ProjectAttendanceTab } from '@/Components/construction/ProjectAttendanceTab';
 import { ProjectDailyReportsTab } from '@/Components/construction/ProjectDailyReportsTab';
+import {
+    ProjectDebtRow,
+    ProjectDebtsTab,
+} from '@/Components/construction/ProjectDebtsTab';
 import { ProjectEquipmentTab } from '@/Components/construction/ProjectEquipmentTab';
 import {
     ProjectCashflowMonth,
     ProjectFinanceTab,
     ProjectFinanceTransactionRow,
 } from '@/Components/construction/ProjectFinanceTab';
+import { ProjectInventoryTab } from '@/Components/construction/ProjectInventoryTab';
 import { ProjectOverviewTab } from '@/Components/construction/ProjectOverviewTab';
+import {
+    ProjectClientPaymentRow,
+    ProjectPaymentsTab,
+    ProjectPaymentTermRow,
+} from '@/Components/construction/ProjectPaymentsTab';
 import { ProjectPayrollTab } from '@/Components/construction/ProjectPayrollTab';
+import {
+    ProjectPurchaseRow,
+    ProjectPurchasesTab,
+} from '@/Components/construction/ProjectPurchasesTab';
 import { ProjectReportsTab } from '@/Components/construction/ProjectReportsTab';
 import { ProjectSubcontractorsTab } from '@/Components/construction/ProjectSubcontractorsTab';
 import { ProjectTeamTab } from '@/Components/construction/ProjectTeamTab';
@@ -64,11 +72,8 @@ import {
     WorkerAttendanceRow,
 } from '@/Components/construction/types';
 import {
-    DEBT_CATEGORY_LABELS,
-    EXPENSE_CATEGORY_META,
     formatCompactRp,
     formatRp,
-    PAYMENT_STATUS_META,
     PROJECT_STATUS_META,
 } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -97,6 +102,7 @@ interface ProjectDetail {
     client_name: string;
     client_phone: string | null;
     location: string | null;
+    cover_image_url?: string | null;
     project_type: string;
     construction_type: string;
     status: string;
@@ -136,85 +142,10 @@ interface ProjectMetrics {
     health: string;
 }
 
-interface TermRow {
-    id: number;
-    name: string;
-    percentage: number;
-    amount: number;
-    paid_amount: number;
-    remaining_amount: number;
-    status: string;
-    target_date: string | null;
-    target_date_formatted: string | null;
-    notes: string | null;
-    sort_order: number;
-}
-
-interface ClientPaymentRow {
-    id: number;
-    ref_no: string;
-    term_id: number;
-    term_name: string;
-    account_name: string;
-    payment_date: string;
-    payment_date_formatted: string;
-    amount: number;
-    reference_number: string | null;
-    notes: string | null;
-    proof_url: string | null;
-}
-
-interface TransactionRow {
-    id: number;
-    ref_no: string;
-    transaction_date_formatted: string;
-    type: 'income' | 'expense' | 'transfer' | 'allocation';
-    category_label: string;
-    amount: number;
-    description: string;
-    account_name: string | null;
-    target_account_name: string | null;
-    source_type: string | null;
-}
-
-interface PurchaseRow {
-    id: number;
-    ref_no: string;
-    supplier_name: string;
-    account_name: string | null;
-    purchase_date?: string;
-    purchase_date_formatted: string;
-    invoice_number: string | null;
-    payment_type: 'cash' | 'credit';
-    payment_status: string;
-    total_amount: number;
-    receipt_url: string | null;
-    items: Array<{
-        id: number;
-        material_name: string;
-        quantity: number;
-        unit: string;
-        unit_price: number;
-        total_price: number;
-    }>;
-}
-
-interface DebtRow {
-    id: number;
-    ref_no: string;
-    direction: 'payable' | 'receivable';
-    category: string;
-    source_type: string | null;
-    counterparty_name: string;
-    due_date_formatted: string | null;
-    days_until_due?: number | null;
-    is_overdue: boolean;
-    total_amount: number;
-    paid_amount: number;
-    remaining_amount: number;
-    status: string;
-    notes: string | null;
-}
+type TermRow = ProjectPaymentTermRow;
+type ClientPaymentRow = ProjectClientPaymentRow;
+type PurchaseRow = ProjectPurchaseRow;
+type DebtRow = ProjectDebtRow;
 
 interface Props extends PageProps {
     canViewFinancials: boolean;
@@ -338,8 +269,8 @@ export default function ConstructionProjectShow({
     const [clientPayModal, setClientPayModal] = useState(false);
     const [txModal, setTxModal] = useState(false);
     const [cardModal, setCardModal] = useState(false);
-    const [purchaseModal, setPurchaseModal] = useState(false);
     const [payDebtTarget, setPayDebtTarget] = useState<DebtRow | null>(null);
+    const [hubPillarFilter, setHubPillarFilter] = useState<string>('all');
 
     const cardForm = useForm({
         name: '',
@@ -426,34 +357,7 @@ export default function ConstructionProjectShow({
         description: '',
     });
 
-    // 5. Project Purchase Form
-    const purchaseForm = useForm({
-        project_id: String(project.id),
-        supplier_id: '',
-        supplier_name: '',
-        account_id: accounts[0]?.id ? String(accounts[0].id) : '',
-        purchase_date: todayIso,
-        invoice_number: '',
-        payment_type: 'cash' as 'cash' | 'credit',
-        due_date: '',
-        discount_type: 'fixed' as 'fixed' | 'percent',
-        discount_value: 0,
-        notes: '',
-        receipt: null as File | null,
-        items: [
-            {
-                material_id: '',
-                material_name: '',
-                category: 'Struktur',
-                quantity: 1,
-                unit: 'Sak',
-                unit_price: 0,
-                discount_amount: 0,
-            },
-        ],
-    });
-
-    // 6. Pay Debt Form
+    // 5. Pay Debt Form
     const debtPayForm = useForm({
         account_id: accounts[0]?.id ? String(accounts[0].id) : '',
         payment_date: todayIso,
@@ -507,77 +411,6 @@ export default function ConstructionProjectShow({
     };
 
     const activeDebtsCount = debts.filter((d) => d.remaining_amount > 0).length;
-
-    const moduleHeaderMeta: Record<
-        Exclude<HubTab, 'hub'>,
-        { title: string; subtitle: string; pillar: string }
-    > = {
-        overview: {
-            title: 'Overview Proyek',
-            subtitle: 'Ringkasan dana proyek, estimasi margin, 7 kategori biaya, dan aktivitas terbaru.',
-            pillar: 'INSIGHT',
-        },
-        finance: {
-            title: 'Keuangan & Kas Proyek',
-            subtitle: 'Mutasi rekening bank, kas lapangan (petty cash), dan alokasi virtual khusus proyek ini.',
-            pillar: 'CAPITAL',
-        },
-        payments: {
-            title: 'Pembayaran Klien & Termin',
-            subtitle: 'Jadwal termin kontrak, penerimaan cicilan (partial/lunas), retensi, & cetak Kwitansi PDF.',
-            pillar: 'CAPITAL',
-        },
-        purchases: {
-            title: 'Pembelian Material',
-            subtitle: 'Catat belanja material proyek (Lunas/Kredit) dan pantau riwayat nota pembelian.',
-            pillar: 'MATERIAL',
-        },
-        inventory: {
-            title: 'Material Proyek',
-            subtitle: 'Rekap otomatis seluruh volume material masuk & harga rata-rata tertimbang dari nota belanja.',
-            pillar: 'MATERIAL',
-        },
-        debts: {
-            title: 'Hutang & Piutang Proyek',
-            subtitle: 'Pantau hutang supplier/subkon/alat proyek, jatuh tempo, dan catat pembayaran cicilan.',
-            pillar: 'CAPITAL',
-        },
-        team: {
-            title: 'Tim Proyek (Tukang)',
-            subtitle: 'Kelola kru Mandor, Tukang, & Kenek beserta tarif harian dan lembur khusus proyek.',
-            pillar: 'HUMAN',
-        },
-        attendance: {
-            title: 'Absensi Pekerja',
-            subtitle: 'Workstation harian Jam Masuk → Jam Pulang, half-day, izin, dan lembur pekerja.',
-            pillar: 'HUMAN',
-        },
-        payroll: {
-            title: 'Upah Pekerja & Kasbon',
-            subtitle: 'Rekap upah mingguan otomatis dari absensi, pencairan kasbon & potongan FIFO.',
-            pillar: 'HUMAN',
-        },
-        'daily-reports': {
-            title: 'Laporan Harian Proyek (LHP)',
-            subtitle: 'Cuaca, ringkasan pekerjaan, foto Sebelum/Sesudah & auto-tarik absensi/belanja.',
-            pillar: 'INSIGHT',
-        },
-        subcontractors: {
-            title: 'Subkon & Borongan (SPK)',
-            subtitle: 'Kontrak kerja subkontraktor, log progress, syarat termin % & riwayat pembayaran.',
-            pillar: 'HUMAN',
-        },
-        equipment: {
-            title: 'Sewa Alat & Equipment',
-            subtitle: 'Rental mesin/alat berat per jam/hari/minggu/bulan & jadwal pengembalian.',
-            pillar: 'EQUIPMENT',
-        },
-        reports: {
-            title: 'Laporan & Export Proyek',
-            subtitle: 'Laba Rugi komparatif, PPh 4(2) Final, Hutang Outstanding & ekspor PDF/CSV.',
-            pillar: 'INSIGHT',
-        },
-    };
 
     const hubPillars: Array<{
         pillar: string;
@@ -757,288 +590,380 @@ export default function ConstructionProjectShow({
         },
     ];
 
-    const availableModules: Array<{ id: Exclude<HubTab, 'hub'>; label: string }> = [
-        { id: 'overview', label: 'Overview Proyek' },
-        { id: 'daily-reports', label: 'Laporan Harian (LHP)' },
-        ...(canViewFinancials
-            ? [
-                  { id: 'finance' as const, label: 'Keuangan Proyek' },
-                  { id: 'payments' as const, label: 'Pembayaran Klien' },
-                  { id: 'debts' as const, label: 'Hutang & Piutang' },
-              ]
-            : []),
-        { id: 'purchases', label: 'Pembelian Material' },
-        { id: 'inventory', label: 'Material Proyek' },
-        { id: 'team', label: 'Tim Proyek (Tukang)' },
-        { id: 'attendance', label: 'Absensi Pekerja' },
-        ...(canViewFinancials
-            ? [
-                  { id: 'payroll' as const, label: 'Upah & Kasbon' },
-                  { id: 'subcontractors' as const, label: 'Subkon & SPK' },
-              ]
-            : []),
-        { id: 'equipment', label: 'Sewa Alat' },
-        ...(canViewFinancials ? [{ id: 'reports' as const, label: 'Laporan & Export' }] : []),
-    ];
+    const PILLAR_STYLE_MAP: Record<string, { badge: string; label: string }> = {
+        INSIGHT: { badge: 'bg-sky-50 text-sky-700', label: 'Insight' },
+        CAPITAL: { badge: 'bg-emerald-50 text-emerald-700', label: 'Keuangan' },
+        MATERIAL: { badge: 'bg-amber-50 text-amber-700', label: 'Material' },
+        HUMAN: { badge: 'bg-orange-50 text-orange-700', label: 'SDM & Subkon' },
+        EQUIPMENT: { badge: 'bg-cyan-50 text-cyan-700', label: 'Peralatan' },
+    };
 
-    const purchaseTotal = purchaseForm.data.items.reduce(
-        (s, it) => s + Math.max(0, Math.round(Number(it.quantity || 0) * Number(it.unit_price || 0))),
-        0,
+    const ICON_SOLID_MAP: Record<string, { box: string; hover: string; footer: string }> = {
+        overview: { box: 'bg-[#0284C7] text-white', hover: 'hover:border-sky-300 hover:shadow-[0_8px_24px_-8px_rgba(2,132,199,0.28)]', footer: 'group-hover:text-sky-700' },
+        'daily-reports': { box: 'bg-[#06B6D4] text-white', hover: 'hover:border-cyan-300 hover:shadow-[0_8px_24px_-8px_rgba(6,182,212,0.28)]', footer: 'group-hover:text-cyan-700' },
+        reports: { box: 'bg-[#8B5CF6] text-white', hover: 'hover:border-violet-300 hover:shadow-[0_8px_24px_-8px_rgba(139,92,246,0.28)]', footer: 'group-hover:text-violet-700' },
+        finance: { box: 'bg-[#10B981] text-white', hover: 'hover:border-emerald-300 hover:shadow-[0_8px_24px_-8px_rgba(16,185,129,0.28)]', footer: 'group-hover:text-emerald-700' },
+        payments: { box: 'bg-[#14B8A6] text-white', hover: 'hover:border-teal-300 hover:shadow-[0_8px_24px_-8px_rgba(20,184,166,0.28)]', footer: 'group-hover:text-teal-700' },
+        debts: { box: 'bg-[#F43F5E] text-white', hover: 'hover:border-rose-300 hover:shadow-[0_8px_24px_-8px_rgba(244,63,94,0.28)]', footer: 'group-hover:text-rose-600' },
+        purchases: { box: 'bg-[#F59E0B] text-white', hover: 'hover:border-amber-300 hover:shadow-[0_8px_24px_-8px_rgba(245,158,11,0.28)]', footer: 'group-hover:text-amber-700' },
+        inventory: { box: 'bg-[#6366F1] text-white', hover: 'hover:border-indigo-300 hover:shadow-[0_8px_24px_-8px_rgba(99,102,241,0.28)]', footer: 'group-hover:text-indigo-700' },
+        team: { box: 'bg-[#EA580C] text-white', hover: 'hover:border-orange-300 hover:shadow-[0_8px_24px_-8px_rgba(234,88,12,0.28)]', footer: 'group-hover:text-orange-700' },
+        attendance: { box: 'bg-[#0EA5E9] text-white', hover: 'hover:border-sky-300 hover:shadow-[0_8px_24px_-8px_rgba(14,165,233,0.28)]', footer: 'group-hover:text-sky-700' },
+        payroll: { box: 'bg-[#059669] text-white', hover: 'hover:border-emerald-300 hover:shadow-[0_8px_24px_-8px_rgba(5,150,105,0.28)]', footer: 'group-hover:text-emerald-700' },
+        subcontractors: { box: 'bg-[#CA8A04] text-white', hover: 'hover:border-yellow-400 hover:shadow-[0_8px_24px_-8px_rgba(202,138,4,0.26)]', footer: 'group-hover:text-yellow-700' },
+        equipment: { box: 'bg-[#0891B2] text-white', hover: 'hover:border-cyan-300 hover:shadow-[0_8px_24px_-8px_rgba(8,145,178,0.28)]', footer: 'group-hover:text-cyan-700' },
+    };
+
+    const allVisibleHubCards = hubPillars.flatMap((group) =>
+        group.cards
+            .filter((c) => !c.hidden)
+            .map((c) => ({ ...c, pillar: group.pillar })),
     );
+
+    const filteredHubCards =
+        hubPillarFilter === 'all'
+            ? allVisibleHubCards
+            : allVisibleHubCards.filter((c) => c.pillar === hubPillarFilter);
+
+    const pillarFilterOptions = [
+        { key: 'all', label: 'Semua', count: allVisibleHubCards.length },
+        ...hubPillars
+            .map((g) => ({
+                key: g.pillar,
+                label: PILLAR_STYLE_MAP[g.pillar]?.label ?? g.pillarTitle,
+                count: g.cards.filter((c) => !c.hidden).length,
+            }))
+            .filter((g) => g.count > 0),
+    ];
 
     return (
         <ConstructionShell
             activeNav="projects"
-            activeProject={{ id: project.id, code: project.project_code, name: project.name }}
-            headerActions={
-                canViewFinancials ? (
-                    <button
-                        type="button"
-                        onClick={() => setSettingsModal(true)}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
-                    >
-                        <Settings2 className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Atur Kontrak</span>
-                    </button>
-                ) : null
-            }
+            minimalHeader
+            backHref={route('construction.projects.index')}
         >
             <Head title={`${project.project_code} ${project.name} — RIM Konstruksi`} />
 
             <div className="space-y-5">
                 {tab === 'hub' ? (
-                    /* VIEW 1: HOLSITE-STYLE PROJECT BENTO HUB (5 PILLARS, 13 MODULE CARDS) */
+                    /* VIEW 1: BALANCED 4-COLUMN HOLSITE PROJECT BENTO HUB */
                     <>
-                        {/* Compact Project Identity Header */}
-                        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-                            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                                <div>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <span className="rounded-md bg-[#12203B] px-2 py-0.5 font-mono text-[10.5px] font-bold text-amber-300">
-                                            {project.project_code}
-                                        </span>
-                                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-600">
-                                            {project.construction_type}
-                                        </span>
-                                        <span
-                                            className={cn(
-                                                'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
-                                                statusMeta.badgeClass,
+                        {/* Deep-Navy Executive Architectural Project Hero Banner */}
+                        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B172A] via-[#122647] to-[#1B3E75] p-6 text-white shadow-lg">
+                            {/* Ambient radial glow accents */}
+                            <div className="pointer-events-none absolute -top-24 -right-16 h-64 w-64 rounded-full bg-sky-400/20 blur-3xl" />
+                            <div className="pointer-events-none absolute -bottom-24 -left-16 h-56 w-56 rounded-full bg-amber-400/15 blur-3xl" />
+
+                            <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+                                <div className="flex min-w-0 items-start gap-4">
+                                    {project.cover_image_url ? (
+                                        <img
+                                            src={project.cover_image_url}
+                                            alt={project.name}
+                                            className="h-16 w-16 shrink-0 rounded-2xl object-cover shadow-md ring-2 ring-white/15 sm:h-20 sm:w-20"
+                                        />
+                                    ) : (
+                                        <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-amber-300 ring-1 ring-white/15 backdrop-blur-sm sm:h-20 sm:w-20">
+                                            <Building2 className="h-8 w-8 sm:h-9 sm:w-9" />
+                                        </div>
+                                    )}
+
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="rounded-md bg-amber-400/20 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-300 ring-1 ring-amber-300/30">
+                                                {project.project_code}
+                                            </span>
+                                            <span className="rounded-md bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-slate-100 ring-1 ring-white/15">
+                                                {project.construction_type}
+                                            </span>
+                                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200 ring-1 ring-emerald-300/30">
+                                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_8px_rgba(110,231,183,0.9)]" />
+                                                {statusMeta.label}
+                                            </span>
+                                            {canViewFinancials && metrics && (
+                                                <span
+                                                    className={cn(
+                                                        'rounded-full px-2.5 py-0.5 text-[11px] font-bold ring-1',
+                                                        metrics.health === 'Defisit'
+                                                            ? 'bg-rose-400/20 text-rose-200 ring-rose-300/30'
+                                                            : metrics.health === 'Waspada'
+                                                              ? 'bg-amber-400/20 text-amber-200 ring-amber-300/30'
+                                                              : 'bg-sky-400/20 text-sky-200 ring-sky-300/30',
+                                                    )}
+                                                >
+                                                    Keuangan: {metrics.health}
+                                                </span>
                                             )}
+                                        </div>
+
+                                        <h1 className="mt-2 truncate text-xl font-bold tracking-tight text-white sm:text-2xl">
+                                            {project.name}
+                                        </h1>
+
+                                        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300">
+                                            <span>
+                                                Klien: <strong className="font-semibold text-white">{project.client_name}</strong>
+                                            </span>
+                                            {project.location && (
+                                                <span className="inline-flex items-center gap-1">
+                                                    <MapPin className="h-3.5 w-3.5 text-sky-300" />
+                                                    {project.location}
+                                                </span>
+                                            )}
+                                            <span>
+                                                PJ: <strong className="font-medium text-white">{project.owner_name}</strong>
+                                            </span>
+                                            {project.due_date && (
+                                                <span className="inline-flex items-center gap-1">
+                                                    <Calendar className="h-3.5 w-3.5 text-amber-300" />
+                                                    Target {project.due_date}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => openModule('overview')}
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white/15 px-4 text-xs font-semibold text-white ring-1 ring-white/20 backdrop-blur-sm transition hover:bg-white/25"
+                                    >
+                                        <LayoutDashboard className="h-3.5 w-3.5" />
+                                        Overview Proyek
+                                    </button>
+                                    {canViewFinancials && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setSettingsModal(true)}
+                                            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-400 px-4 text-xs font-bold text-[#0B172A] shadow-sm transition hover:bg-amber-300"
                                         >
-                                            <span className={cn('h-1.5 w-1.5 rounded-full', statusMeta.dotClass)} />
-                                            {statusMeta.label}
-                                        </span>
-                                        {canViewFinancials && metrics && (
+                                            <Settings2 className="h-3.5 w-3.5" />
+                                            Atur Kontrak
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Bottom 4-Column Frosted Glass KPI Strip */}
+                            {canViewFinancials && metrics ? (
+                                <div className="relative mt-5 grid grid-cols-2 gap-3 border-t border-white/10 pt-5 lg:grid-cols-4">
+                                    <div className="rounded-2xl bg-white/[0.07] p-3.5 ring-1 ring-white/10 backdrop-blur-sm">
+                                        <p className="text-[10.5px] font-semibold tracking-wider text-slate-300 uppercase">
+                                            Nilai Kontrak
+                                        </p>
+                                        <p className="font-num mt-1 text-base font-bold text-white sm:text-lg">
+                                            {formatRp(metrics.contract_value)}
+                                        </p>
+                                        <p className="mt-0.5 text-[11px] text-slate-400">
+                                            Retensi {metrics.retention_percent}% ({formatCompactRp(metrics.retention_amount)})
+                                        </p>
+                                    </div>
+
+                                    <div className="rounded-2xl bg-white/[0.07] p-3.5 ring-1 ring-white/10 backdrop-blur-sm">
+                                        <p className="text-[10.5px] font-semibold tracking-wider text-slate-300 uppercase">
+                                            Realisasi Biaya
+                                        </p>
+                                        <p className="font-num mt-1 text-base font-bold text-rose-200 sm:text-lg">
+                                            {formatRp(metrics.total_expenses)}
+                                        </p>
+                                        <p className="mt-0.5 text-[11px] text-slate-400">
+                                            {metrics.contract_value > 0
+                                                ? `${Math.round((metrics.total_expenses / metrics.contract_value) * 100)}% dari nilai kontrak`
+                                                : '0% dari nilai kontrak'}
+                                        </p>
+                                    </div>
+
+                                    <div className="rounded-2xl bg-white/[0.07] p-3.5 ring-1 ring-white/10 backdrop-blur-sm">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <p className="text-[10.5px] font-semibold tracking-wider text-slate-300 uppercase">
+                                                Estimasi Margin
+                                            </p>
                                             <span
                                                 className={cn(
-                                                    'rounded-full px-2.5 py-0.5 text-[10.5px] font-bold',
-                                                    metrics.health === 'Defisit'
-                                                        ? 'bg-rose-100 text-rose-700'
-                                                        : metrics.health === 'Waspada'
-                                                          ? 'bg-amber-100 text-amber-800'
-                                                          : 'bg-emerald-100 text-emerald-700',
+                                                    'rounded-full px-2 py-0.5 text-[10px] font-bold',
+                                                    metrics.est_margin < 0
+                                                        ? 'bg-rose-400/25 text-rose-200'
+                                                        : 'bg-amber-400/25 text-amber-200',
                                                 )}
                                             >
-                                                Keuangan: {metrics.health}
+                                                {metrics.est_margin_percent}%
                                             </span>
-                                        )}
+                                        </div>
+                                        <p
+                                            className={cn(
+                                                'font-num mt-1 text-base font-bold sm:text-lg',
+                                                metrics.est_margin < 0 ? 'text-rose-300' : 'text-amber-300',
+                                            )}
+                                        >
+                                            {formatRp(metrics.est_margin)}
+                                        </p>
+                                        <p className="mt-0.5 text-[11px] text-slate-400">
+                                            Proyeksi laba kotor berjalan
+                                        </p>
                                     </div>
-                                    <h1 className="mt-2 text-xl font-bold tracking-tight text-slate-900">
-                                        {project.name}
-                                    </h1>
-                                    <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
-                                        <span>
-                                            Klien: <strong className="text-slate-700">{project.client_name}</strong>
-                                        </span>
-                                        {project.location && (
-                                            <span className="inline-flex items-center gap-1">
-                                                <MapPin className="h-3.5 w-3.5 text-slate-400" />
-                                                {project.location}
+
+                                    <div className="rounded-2xl bg-white/[0.07] p-3.5 ring-1 ring-white/10 backdrop-blur-sm">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <p className="text-[10.5px] font-semibold tracking-wider text-slate-300 uppercase">
+                                                Progres Fisik
+                                            </p>
+                                            <span className="font-num text-xs font-bold text-sky-300">
+                                                {project.progress_percent}%
                                             </span>
-                                        )}
-                                        <span>PJ: {project.owner_name}</span>
-                                        <span>
-                                            Progres Fisik:{' '}
-                                            <strong className="font-num text-slate-800">{project.progress_percent}%</strong>
-                                        </span>
+                                        </div>
+                                        <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/15">
+                                            <div
+                                                className="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300"
+                                                style={{
+                                                    width: `${Math.min(100, Math.max(0, project.progress_percent))}%`,
+                                                }}
+                                            />
+                                        </div>
+                                        <p className="mt-2 text-[11px] text-slate-400">
+                                            {projectWorkers.filter((w) => w.is_active).length} kru aktif · {dailyReports.length} LHP
+                                        </p>
                                     </div>
                                 </div>
-
-                                {canViewFinancials && metrics && (
-                                    <div className="flex flex-wrap items-center gap-3">
-                                        <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2.5">
-                                            <p className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                                                Nilai Kontrak
-                                            </p>
-                                            <p className="font-num mt-0.5 text-sm font-bold text-slate-900">
-                                                {formatCompactRp(metrics.contract_value)}
-                                            </p>
+                            ) : (
+                                <div className="relative mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-4">
+                                    <div className="flex flex-1 items-center gap-3">
+                                        <span className="text-xs font-semibold text-slate-300">Progres Fisik</span>
+                                        <div className="h-2 max-w-xs flex-1 overflow-hidden rounded-full bg-white/15">
+                                            <div
+                                                className="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400"
+                                                style={{ width: `${Math.min(100, Math.max(0, project.progress_percent))}%` }}
+                                            />
                                         </div>
-                                        <div className="rounded-xl border border-slate-200 bg-[#0F1D36] px-4 py-2.5 text-white">
-                                            <p className="text-[10px] font-semibold tracking-wider text-slate-300 uppercase">
-                                                Est. Margin
-                                            </p>
-                                            <p
-                                                className={cn(
-                                                    'font-num mt-0.5 text-sm font-bold',
-                                                    metrics.est_margin < 0 ? 'text-rose-300' : 'text-amber-300',
-                                                )}
-                                            >
-                                                {formatCompactRp(metrics.est_margin)} ({metrics.est_margin_percent}%)
-                                            </p>
-                                        </div>
+                                        <strong className="font-num text-xs text-sky-300">{project.progress_percent}%</strong>
                                     </div>
-                                )}
+                                    <span className="text-xs text-slate-300">
+                                        {projectWorkers.filter((w) => w.is_active).length} kru aktif · {dailyReports.length} Laporan Harian
+                                    </span>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Pillar Filter Pill Bar */}
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h2 className="text-sm font-bold text-slate-800">Modul Operasional Proyek</h2>
+                                <p className="text-[11.5px] text-slate-500">Pilih modul untuk mengelola keuangan, material, SDM, dan pelaporan proyek.</p>
+                            </div>
+                            <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-slate-200/80 bg-slate-100/80 p-1">
+                                {pillarFilterOptions.map((opt) => (
+                                    <button
+                                        key={opt.key}
+                                        type="button"
+                                        onClick={() => setHubPillarFilter(opt.key)}
+                                        className={cn(
+                                            'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition',
+                                            hubPillarFilter === opt.key
+                                                ? 'bg-white text-blue-600 shadow-xs'
+                                                : 'text-slate-600 hover:text-slate-900',
+                                        )}
+                                    >
+                                        {opt.label}
+                                        <span
+                                            className={cn(
+                                                'rounded-full px-1.5 py-0.2 text-[10px]',
+                                                hubPillarFilter === opt.key
+                                                    ? 'bg-blue-50 text-blue-600'
+                                                    : 'bg-slate-200/70 text-slate-500',
+                                            )}
+                                        >
+                                            {opt.count}
+                                        </span>
+                                    </button>
+                                ))}
                             </div>
                         </div>
 
-                        {/* 5-Pillar Bento Hub Cards */}
-                        <div className="space-y-6">
-                            {hubPillars
-                                .map((group) => ({
-                                    ...group,
-                                    cards: group.cards.filter((c) => !c.hidden),
-                                }))
-                                .filter((group) => group.cards.length > 0)
-                                .map((group) => (
-                                    <section key={group.pillar} className="space-y-3">
-                                        <div className="flex items-center gap-2">
-                                            <span className="rounded-md bg-[#12203B]/10 px-2 py-0.5 text-[10px] font-bold tracking-[0.12em] text-[#12203B] uppercase">
-                                                {group.pillar}
+                        {/* Balanced 4-Column Holsite Bento Grid */}
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                            {filteredHubCards.map((card) => {
+                                const Icon = card.icon;
+                                const isUpcoming = Boolean(card.upcoming);
+                                const theme = ICON_SOLID_MAP[card.id] ?? {
+                                    box: 'bg-[#12203B] text-white',
+                                    hover: 'hover:border-slate-300 hover:shadow-md',
+                                    footer: 'group-hover:text-slate-900',
+                                };
+                                const pillarMeta = PILLAR_STYLE_MAP[card.pillar] ?? {
+                                    badge: 'bg-slate-100 text-slate-600',
+                                    label: card.pillar,
+                                };
+
+                                return (
+                                    <button
+                                        key={card.id}
+                                        type="button"
+                                        disabled={isUpcoming}
+                                        onClick={() => {
+                                            if (!isUpcoming) {
+                                                openModule(card.id as Exclude<HubTab, 'hub'>);
+                                            }
+                                        }}
+                                        className={cn(
+                                            'group flex min-h-[176px] flex-col justify-between rounded-2xl border p-5 text-left transition-all duration-200',
+                                            isUpcoming
+                                                ? 'cursor-not-allowed border-dashed border-slate-200 bg-slate-50/70 opacity-75'
+                                                : cn(
+                                                      'border-slate-200/80 bg-white shadow-xs hover:-translate-y-0.5',
+                                                      theme.hover,
+                                                  ),
+                                        )}
+                                    >
+                                        <div>
+                                            <div className="flex items-start justify-between gap-2">
+                                                <span
+                                                    className={cn(
+                                                        'flex h-10 w-10 items-center justify-center rounded-xl shadow-xs transition-transform duration-200 group-hover:scale-105',
+                                                        theme.box,
+                                                    )}
+                                                >
+                                                    <Icon className="h-5 w-5" />
+                                                </span>
+                                                <span
+                                                    className={cn(
+                                                        'rounded-md px-2 py-0.5 text-[9.5px] font-bold tracking-wider uppercase',
+                                                        isUpcoming
+                                                            ? 'bg-slate-200/80 text-slate-600'
+                                                            : pillarMeta.badge,
+                                                    )}
+                                                >
+                                                    {isUpcoming ? card.upcoming : card.pillar}
+                                                </span>
+                                            </div>
+                                            <h3 className="mt-3.5 text-[14.5px] font-bold text-slate-900">
+                                                {card.title}
+                                            </h3>
+                                            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500">
+                                                {card.description}
+                                            </p>
+                                        </div>
+
+                                        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                                            <span className="font-num truncate pr-2 text-[11.5px] font-semibold text-slate-700">
+                                                {card.stat}
                                             </span>
-                                            <h2 className="text-xs font-bold text-slate-600">{group.pillarTitle}</h2>
+                                            {!isUpcoming && (
+                                                <span
+                                                    className={cn(
+                                                        'inline-flex shrink-0 items-center gap-0.5 text-[11.5px] font-semibold text-slate-500 transition-transform group-hover:translate-x-0.5',
+                                                        theme.footer,
+                                                    )}
+                                                >
+                                                    Buka <ArrowRight className="h-3.5 w-3.5" />
+                                                </span>
+                                            )}
                                         </div>
-
-                                        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-                                            {group.cards.map((card) => {
-                                                const Icon = card.icon;
-                                                const isUpcoming = Boolean(card.upcoming);
-                                                return (
-                                                    <button
-                                                        key={card.id}
-                                                        type="button"
-                                                        disabled={isUpcoming}
-                                                        onClick={() => {
-                                                            if (!isUpcoming) {
-                                                                openModule(card.id as Exclude<HubTab, 'hub'>);
-                                                            }
-                                                        }}
-                                                        className={cn(
-                                                            'group flex flex-col justify-between rounded-2xl border p-5 text-left transition-all',
-                                                            isUpcoming
-                                                                ? 'cursor-not-allowed border-dashed border-slate-200 bg-slate-50/70 opacity-75'
-                                                                : 'border-slate-200/80 bg-white shadow-sm hover:-translate-y-0.5 hover:border-[#1B3158]/40 hover:shadow-md',
-                                                        )}
-                                                    >
-                                                        <div>
-                                                            <div className="flex items-start justify-between gap-2">
-                                                                <span
-                                                                    className={cn(
-                                                                        'flex h-10 w-10 items-center justify-center rounded-2xl',
-                                                                        card.iconBg,
-                                                                        card.iconText,
-                                                                    )}
-                                                                >
-                                                                    <Icon className="h-5 w-5" />
-                                                                </span>
-                                                                {isUpcoming && (
-                                                                    <span className="rounded-full bg-slate-200/80 px-2.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                                                                        {card.upcoming}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                            <h3 className="mt-3.5 text-sm font-bold text-slate-900 group-hover:text-[#1B3158]">
-                                                                {card.title}
-                                                            </h3>
-                                                            <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                                                                {card.description}
-                                                            </p>
-                                                        </div>
-
-                                                        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                                                            <span className="font-num text-[11.5px] font-semibold text-slate-700">
-                                                                {card.stat}
-                                                            </span>
-                                                            {!isUpcoming && (
-                                                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1B3158] transition group-hover:translate-x-0.5">
-                                                                    Buka <ArrowRight className="h-3.5 w-3.5" />
-                                                                </span>
-                                                            )}
-                                                        </div>
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    </section>
-                                ))}
+                                    </button>
+                                );
+                            })}
                         </div>
                     </>
-                ) : tab === 'overview' || tab === 'daily-reports' || tab === 'finance' ? null : (
-                    /* VIEW 2: DEDICATED MODULE SUB-PAGE WITH CLEAN BACK-TO-HUB HEADER */
-                    <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-                        <div className="flex items-center gap-3">
-                            <button
-                                type="button"
-                                onClick={() => openModule('hub')}
-                                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
-                            >
-                                <ArrowLeft className="h-3.5 w-3.5" />
-                                Menu Proyek
-                            </button>
-                            <div className="min-w-0">
-                                <div className="flex items-center gap-2">
-                                    <span className="rounded bg-[#12203B]/10 px-1.5 py-0.5 text-[9.5px] font-bold tracking-wider text-[#12203B] uppercase">
-                                        {moduleHeaderMeta[tab].pillar}
-                                    </span>
-                                    <h1 className="truncate text-base font-bold text-slate-900">
-                                        {moduleHeaderMeta[tab].title}
-                                    </h1>
-                                </div>
-                                <p className="mt-0.5 truncate text-xs text-slate-500">
-                                    {moduleHeaderMeta[tab].subtitle}
-                                </p>
-                            </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                            <select
-                                value={tab}
-                                onChange={(e) => openModule(e.target.value as Exclude<HubTab, 'hub'>)}
-                                aria-label="Pindah modul proyek"
-                                className="h-9 rounded-full border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 outline-none focus:border-[#1B3158] focus:bg-white"
-                            >
-                                {availableModules.map((m) => (
-                                    <option key={m.id} value={m.id}>
-                                        Modul: {m.label}
-                                    </option>
-                                ))}
-                            </select>
-
-                            {tab === 'purchases' && (
-                                <button
-                                    type="button"
-                                    onClick={() => setPurchaseModal(true)}
-                                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#C97A1A] px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-[#B26A14]"
-                                >
-                                    <ShoppingCart className="h-3.5 w-3.5" />
-                                    Input Belanja
-                                </button>
-                            )}
-                            {tab === 'payments' && canViewFinancials && (
-                                <button
-                                    type="button"
-                                    onClick={() => openClientPayForTerm()}
-                                    disabled={terms.length === 0}
-                                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-40"
-                                >
-                                    <Wallet className="h-3.5 w-3.5" />
-                                    Terima Termin
-                                </button>
-                            )}
-                        </div>
-                    </div>
-                )}
+                ) : null}
 
                 {/* TAB 1: OVERVIEW */}
                 {tab === 'overview' && (
@@ -1077,479 +1002,82 @@ export default function ConstructionProjectShow({
 
                 {/* TAB 3: PEMBAYARAN KLIEN (TERMIN + PARTIAL + KWITANSI PDF) */}
                 {tab === 'payments' && canViewFinancials && metrics && (
-                    <div className="space-y-5">
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                                <p className="text-[11px] font-semibold text-slate-500">Sisa Piutang Klien</p>
-                                <p className="font-num mt-1 text-lg font-bold text-amber-800">
-                                    {formatRp(metrics.client_receivable)}
-                                </p>
-                            </div>
-                            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                                <p className="text-[11px] font-semibold text-slate-500">Dana Diterima (Bruto)</p>
-                                <p className="font-num mt-1 text-lg font-bold text-emerald-700">
-                                    {formatRp(metrics.client_paid)}
-                                </p>
-                            </div>
-                            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                                <p className="text-[11px] font-semibold text-slate-500">Belum Terjadwal di Termin</p>
-                                <p className="font-num mt-1 text-lg font-bold text-slate-900">
-                                    {formatRp(metrics.unscheduled_contract_diff)}
-                                </p>
-                            </div>
-                            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                                <p className="text-[11px] font-semibold text-slate-500">
-                                    Retensi ({metrics.retention_percent}%)
-                                </p>
-                                <p className="font-num mt-1 text-lg font-bold text-slate-900">
-                                    {formatRp(metrics.retention_amount)}
-                                </p>
-                            </div>
-                        </div>
-
-                        {/* Termin Table */}
-                        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
-                                <h2 className="text-sm font-bold text-slate-900">Jadwal Termin Pembayaran Klien</h2>
-                                <div className="flex items-center gap-2">
-                                    <button
-                                        type="button"
-                                        onClick={() => setTermsModal(true)}
-                                        className="rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                                    >
-                                        Kelola Termin
-                                    </button>
-                                    <button
-                                        type="button"
-                                        disabled={terms.length === 0}
-                                        onClick={() => openClientPayForTerm()}
-                                        className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
-                                    >
-                                        <Plus className="h-3.5 w-3.5" /> Input Pembayaran
-                                    </button>
-                                </div>
-                            </div>
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-left text-xs">
-                                    <thead className="border-b border-slate-100 bg-slate-50 text-[10.5px] font-bold text-slate-500 uppercase">
-                                        <tr>
-                                            <th className="px-5 py-3">Nama Termin</th>
-                                            <th className="px-4 py-3 text-right">Nominal Penagihan</th>
-                                            <th className="px-4 py-3 text-right">Sudah Diterima</th>
-                                            <th className="px-4 py-3">Status</th>
-                                            <th className="px-4 py-3">Target Tanggal</th>
-                                            <th className="px-5 py-3 text-right">Aksi</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-100">
-                                        {terms.length === 0 ? (
-                                            <tr>
-                                                <td colSpan={6} className="px-5 py-8 text-center text-slate-400">
-                                                    Belum ada jadwal termin. Klik <strong>Kelola Termin</strong> untuk membuat jadwal DP &amp; Termin.
-                                                </td>
-                                            </tr>
-                                        ) : (
-                                            terms.map((t) => {
-                                                const sm = PAYMENT_STATUS_META[t.status] ?? PAYMENT_STATUS_META.unpaid;
-                                                return (
-                                                    <tr key={t.id}>
-                                                        <td className="px-5 py-3 font-semibold text-slate-900">
-                                                            {t.name}
-                                                            {t.percentage > 0 && (
-                                                                <span className="ml-1.5 text-[10.5px] font-normal text-slate-400">
-                                                                    ({t.percentage}%)
-                                                                </span>
-                                                            )}
-                                                        </td>
-                                                        <td className="font-num px-4 py-3 text-right font-bold text-slate-900">
-                                                            {formatRp(t.amount)}
-                                                            {t.remaining_amount > 0 && t.paid_amount > 0 && (
-                                                                <p className="text-[10px] font-normal text-amber-700">
-                                                                    Sisa {formatRp(t.remaining_amount)}
-                                                                </p>
-                                                            )}
-                                                        </td>
-                                                        <td className="font-num px-4 py-3 text-right text-emerald-700">
-                                                            {formatRp(t.paid_amount)}
-                                                        </td>
-                                                        <td className="px-4 py-3">
-                                                            <span
-                                                                className={cn(
-                                                                    'inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-semibold',
-                                                                    sm.badgeClass,
-                                                                )}
-                                                            >
-                                                                {sm.label}
-                                                            </span>
-                                                        </td>
-                                                        <td className="font-num px-4 py-3 text-[11px] text-slate-600">
-                                                            {t.target_date_formatted || '—'}
-                                                        </td>
-                                                        <td className="px-5 py-3 text-right">
-                                                            {t.remaining_amount > 0 ? (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => openClientPayForTerm(t)}
-                                                                    className="rounded-full bg-emerald-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
-                                                                >
-                                                                    Catat Bayar
-                                                                </button>
-                                                            ) : (
-                                                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                                                                    <CheckCircle2 className="h-3.5 w-3.5" /> Lunas
-                                                                </span>
-                                                            )}
-                                                        </td>
-                                                    </tr>
-                                                );
-                                            })
-                                        )}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-
-                        {/* Jurnal Penerimaan & Kwitansi PDF */}
-                        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                            <div className="border-b border-slate-100 px-5 py-3.5">
-                                <h2 className="text-sm font-bold text-slate-900">
-                                    Riwayat Penerimaan Klien &amp; Kwitansi PDF ({clientPayments.length})
-                                </h2>
-                            </div>
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-left text-xs">
-                                    <thead className="border-b border-slate-100 bg-slate-50 text-[10.5px] font-bold text-slate-500 uppercase">
-                                        <tr>
-                                            <th className="px-5 py-3">Tanggal</th>
-                                            <th className="px-4 py-3">No. Kwitansi</th>
-                                            <th className="px-4 py-3">Termin</th>
-                                            <th className="px-4 py-3">Rekening Tujuan</th>
-                                            <th className="px-4 py-3 text-right">Nominal</th>
-                                            <th className="px-5 py-3 text-right">Aksi</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-100">
-                                        {clientPayments.length === 0 ? (
-                                            <tr>
-                                                <td colSpan={6} className="px-5 py-8 text-center text-slate-400">
-                                                    Belum ada penerimaan dana dari klien.
-                                                </td>
-                                            </tr>
-                                        ) : (
-                                            clientPayments.map((cp) => (
-                                                <tr key={cp.id}>
-                                                    <td className="px-5 py-3 text-slate-600">{cp.payment_date_formatted}</td>
-                                                    <td className="px-4 py-3 font-mono font-bold text-[#12203B]">{cp.ref_no}</td>
-                                                    <td className="px-4 py-3 font-semibold text-slate-900">{cp.term_name}</td>
-                                                    <td className="px-4 py-3 text-slate-600">{cp.account_name}</td>
-                                                    <td className="font-num px-4 py-3 text-right font-bold text-emerald-700">
-                                                        {formatRp(cp.amount)}
-                                                    </td>
-                                                    <td className="px-5 py-3 text-right">
-                                                        <div className="inline-flex items-center gap-2">
-                                                            <a
-                                                                href={route('construction.projects.payments.receipt', [
-                                                                    project.id,
-                                                                    cp.id,
-                                                                ])}
-                                                                className="inline-flex items-center gap-1 rounded-full bg-[#12203B] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#1B3158]"
-                                                            >
-                                                                <Download className="h-3 w-3" /> Kwitansi PDF
-                                                            </a>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    if (
-                                                                        confirm(
-                                                                            `Hapus penerimaan ${cp.ref_no}? Mutasi bank juga akan dibatalkan.`,
-                                                                        )
-                                                                    ) {
-                                                                        router.delete(
-                                                                            route('construction.projects.payments.destroy', [
-                                                                                project.id,
-                                                                                cp.id,
-                                                                            ]),
-                                                                            { preserveScroll: true },
-                                                                        );
-                                                                    }
-                                                                }}
-                                                                className="text-slate-400 hover:text-rose-600"
-                                                            >
-                                                                <Trash2 className="h-3.5 w-3.5" />
-                                                            </button>
-                                                        </div>
-                                                    </td>
-                                                </tr>
-                                            ))
-                                        )}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                    </div>
+                    <ProjectPaymentsTab
+                        projectId={project.id}
+                        projectName={project.name}
+                        metrics={{
+                            contract_value: metrics.contract_value,
+                            client_receivable: metrics.client_receivable,
+                            client_paid: metrics.client_paid,
+                            unscheduled_contract_diff: metrics.unscheduled_contract_diff,
+                            retention_percent: metrics.retention_percent,
+                            retention_amount: metrics.retention_amount,
+                        }}
+                        terms={terms}
+                        clientPayments={clientPayments}
+                        onBackToHub={() => openModule('hub')}
+                        onOpenManageTerms={() => setTermsModal(true)}
+                        onOpenRecordPayment={(t) => openClientPayForTerm(t)}
+                    />
                 )}
 
                 {/* TAB 4: PEMBELIAN MATERIAL PROYEK */}
                 {tab === 'purchases' && (
-                    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-                            <h2 className="text-sm font-bold text-slate-900">
-                                Riwayat Pembelian Material Proyek ({purchases.length})
-                            </h2>
-                            <button
-                                type="button"
-                                onClick={() => setPurchaseModal(true)}
-                                className="inline-flex items-center gap-1 rounded-full bg-[#C97A1A] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#B26A14]"
-                            >
-                                <Plus className="h-3.5 w-3.5" /> Input Pembelian
-                            </button>
-                        </div>
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-left text-xs">
-                                <thead className="border-b border-slate-100 bg-slate-50 text-[10.5px] font-bold text-slate-500 uppercase">
-                                    <tr>
-                                        <th className="px-4 py-3">Tanggal</th>
-                                        <th className="px-4 py-3">Ref</th>
-                                        <th className="px-4 py-3">Supplier &amp; Item</th>
-                                        <th className="px-4 py-3">Status</th>
-                                        <th className="px-4 py-3 text-right">Total</th>
-                                        <th className="px-4 py-3 text-right">Aksi</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100">
-                                    {purchases.length === 0 ? (
-                                        <tr>
-                                            <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
-                                                Belum ada pembelian material untuk proyek ini.
-                                            </td>
-                                        </tr>
-                                    ) : (
-                                        purchases.map((p) => {
-                                            const pm = PAYMENT_STATUS_META[p.payment_status] ?? PAYMENT_STATUS_META.unpaid;
-                                            return (
-                                                <tr key={p.id}>
-                                                    <td className="px-4 py-3 text-slate-600">{p.purchase_date_formatted}</td>
-                                                    <td className="px-4 py-3 font-mono font-bold text-[#12203B]">{p.ref_no}</td>
-                                                    <td className="px-4 py-3">
-                                                        <p className="font-semibold text-slate-900">{p.supplier_name}</p>
-                                                        <p className="text-[10.5px] text-slate-500">
-                                                            {p.items.map((i) => `${i.material_name} (${i.quantity} ${i.unit})`).join(', ')}
-                                                        </p>
-                                                    </td>
-                                                    <td className="px-4 py-3">
-                                                        <span className={cn('rounded-full px-2.5 py-0.5 text-[10px] font-semibold', pm.badgeClass)}>
-                                                            {p.payment_type === 'cash' ? 'Lunas (Kas)' : pm.label}
-                                                        </span>
-                                                    </td>
-                                                    <td className="font-num px-4 py-3 text-right font-bold text-slate-900">
-                                                        {formatRp(p.total_amount)}
-                                                    </td>
-                                                    <td className="px-4 py-3 text-right">
-                                                        <div className="inline-flex items-center gap-2">
-                                                            {p.receipt_url && (
-                                                                <a href={p.receipt_url} target="_blank" rel="noreferrer" className="text-[#1B3158]">
-                                                                    <ExternalLink className="h-3.5 w-3.5" />
-                                                                </a>
-                                                            )}
-                                                            {canViewFinancials && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        if (confirm(`Hapus pembelian ${p.ref_no}?`)) {
-                                                                            router.delete(route('construction.purchases.destroy', p.id), { preserveScroll: true });
-                                                                        }
-                                                                    }}
-                                                                    className="text-slate-400 hover:text-rose-600"
-                                                                >
-                                                                    <Trash2 className="h-3.5 w-3.5" />
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })
-                                    )}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
+                    <ProjectPurchasesTab
+                        projectId={project.id}
+                        projectName={project.name}
+                        todayIso={todayIso}
+                        canViewFinancials={canViewFinancials}
+                        purchases={purchases}
+                        suppliers={suppliers}
+                        materials={materials}
+                        accounts={accounts}
+                        onBackToHub={() => openModule('hub')}
+                    />
                 )}
 
                 {/* TAB 5: MATERIAL PROYEK (AUTO-AGGREGATED) */}
                 {tab === 'inventory' && (
-                    <div className="space-y-4">
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                                <p className="text-[11px] font-semibold text-slate-500">Total Belanja Material</p>
-                                <p className="font-num mt-1 text-lg font-bold text-slate-900">
-                                    {formatRp(materialInventory.total_spend)}
-                                </p>
-                            </div>
-                            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                                <p className="text-[11px] font-semibold text-slate-500">Jenis Material</p>
-                                <p className="mt-1 text-lg font-bold text-slate-900">
-                                    {materialInventory.item_types_count} Item{' '}
-                                    <span className="text-xs font-normal text-slate-400">
-                                        ({materialInventory.categories_count} kategori)
-                                    </span>
-                                </p>
-                            </div>
-                            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                                <p className="text-[11px] font-semibold text-slate-500">Total Volume Masuk</p>
-                                <p className="font-num mt-1 text-lg font-bold text-slate-900">
-                                    {materialInventory.total_volume} unit
-                                </p>
-                            </div>
-                            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                                <p className="text-[11px] font-semibold text-slate-500">Sisa Hutang Material</p>
-                                <p className="font-num mt-1 text-lg font-bold text-rose-600">
-                                    {formatRp(materialInventory.unpaid_material_debt)}
-                                </p>
-                            </div>
-                        </div>
-
-                        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                            <table className="w-full text-left text-xs">
-                                <thead className="border-b border-slate-100 bg-slate-50 text-[10.5px] font-bold text-slate-500 uppercase">
-                                    <tr>
-                                        <th className="px-5 py-3">Material / Item</th>
-                                        <th className="px-4 py-3">Kategori</th>
-                                        <th className="px-4 py-3 text-right">Total Volume</th>
-                                        <th className="px-4 py-3 text-right">Harga Rata-Rata</th>
-                                        <th className="px-5 py-3 text-right">Total Nilai</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100">
-                                    {materialInventory.items.length === 0 ? (
-                                        <tr>
-                                            <td colSpan={5} className="px-5 py-10 text-center text-slate-400">
-                                                Material otomatis teragregasi di sini setiap kali Anda mencatat Pembelian Material.
-                                            </td>
-                                        </tr>
-                                    ) : (
-                                        materialInventory.items.map((it) => (
-                                            <tr key={it.key}>
-                                                <td className="px-5 py-3">
-                                                    <span className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
-                                                        {it.code}
-                                                    </span>
-                                                    <span className="font-semibold text-slate-900">{it.name}</span>
-                                                </td>
-                                                <td className="px-4 py-3 text-slate-600">{it.category}</td>
-                                                <td className="font-num px-4 py-3 text-right font-semibold text-slate-800">
-                                                    {it.total_quantity} {it.unit}
-                                                </td>
-                                                <td className="font-num px-4 py-3 text-right text-slate-600">
-                                                    {formatRp(it.avg_unit_price)}
-                                                </td>
-                                                <td className="font-num px-5 py-3 text-right font-bold text-slate-900">
-                                                    {formatRp(it.total_value)}
-                                                </td>
-                                            </tr>
-                                        ))
-                                    )}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
+                    <ProjectInventoryTab
+                        projectCode={project.project_code}
+                        projectName={project.name}
+                        materialInventory={materialInventory}
+                        onBackToHub={() => openModule('hub')}
+                    />
                 )}
 
                 {/* TAB 6: HUTANG & PIUTANG PROYEK */}
                 {tab === 'debts' && canViewFinancials && (
-                    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                        <div className="border-b border-slate-100 px-5 py-3.5">
-                            <h2 className="text-sm font-bold text-slate-900">
-                                Hutang &amp; Piutang Proyek ({debts.length})
-                            </h2>
-                        </div>
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-left text-xs">
-                                <thead className="border-b border-slate-100 bg-slate-50 text-[10.5px] font-bold text-slate-500 uppercase">
-                                    <tr>
-                                        <th className="px-4 py-3">Ref</th>
-                                        <th className="px-4 py-3">Kategori</th>
-                                        <th className="px-4 py-3">Pemberi Hutang</th>
-                                        <th className="px-4 py-3">Jatuh Tempo</th>
-                                        <th className="px-4 py-3">Status</th>
-                                        <th className="px-4 py-3 text-right">Sisa</th>
-                                        <th className="px-4 py-3 text-right">Aksi</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100">
-                                    {debts.length === 0 ? (
-                                        <tr>
-                                            <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
-                                                Belum ada catatan hutang/piutang pada proyek ini.
-                                            </td>
-                                        </tr>
-                                    ) : (
-                                        debts.map((d) => {
-                                            const sm = PAYMENT_STATUS_META[d.status] ?? PAYMENT_STATUS_META.unpaid;
-                                            return (
-                                                <tr key={d.id}>
-                                                    <td className="px-4 py-3 font-mono font-bold text-[#12203B]">{d.ref_no}</td>
-                                                    <td className="px-4 py-3 text-slate-600">
-                                                        {DEBT_CATEGORY_LABELS[d.category] ?? d.category}
-                                                    </td>
-                                                    <td className="px-4 py-3 font-semibold text-slate-900">
-                                                        {d.counterparty_name}
-                                                    </td>
-                                                    <td
-                                                        className={cn(
-                                                            'font-num px-4 py-3 text-[11px]',
-                                                            d.is_overdue ? 'font-bold text-rose-600' : 'text-slate-600',
-                                                        )}
-                                                    >
-                                                        {d.due_date_formatted || '—'}
-                                                    </td>
-                                                    <td className="px-4 py-3">
-                                                        <span className={cn('rounded-full px-2.5 py-0.5 text-[10px] font-semibold', sm.badgeClass)}>
-                                                            {sm.label}
-                                                        </span>
-                                                    </td>
-                                                    <td className="font-num px-4 py-3 text-right font-bold text-slate-900">
-                                                        {formatRp(d.remaining_amount)}
-                                                    </td>
-                                                    <td className="px-4 py-3 text-right">
-                                                        {d.remaining_amount > 0 ? (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setPayDebtTarget(d);
-                                                                    debtPayForm.setData({
-                                                                        account_id: accounts[0]?.id ? String(accounts[0].id) : '',
-                                                                        payment_date: todayIso,
-                                                                        amount: d.remaining_amount,
-                                                                        notes: '',
-                                                                    });
-                                                                }}
-                                                                className="rounded-full bg-emerald-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
-                                                            >
-                                                                Bayar
-                                                            </button>
-                                                        ) : (
-                                                            <span className="text-[11px] font-semibold text-emerald-700">Lunas</span>
-                                                        )}
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })
-                                    )}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
+                    <ProjectDebtsTab
+                        projectId={project.id}
+                        projectName={project.name}
+                        todayIso={todayIso}
+                        clientReceivable={metrics?.client_receivable ?? 0}
+                        debts={debts}
+                        suppliers={suppliers}
+                        onBackToHub={() => openModule('hub')}
+                        onOpenPayDebt={(d) => {
+                            setPayDebtTarget(d);
+                            debtPayForm.setData({
+                                account_id: accounts[0]?.id ? String(accounts[0].id) : '',
+                                payment_date: todayIso,
+                                amount: d.remaining_amount,
+                                notes: '',
+                            });
+                        }}
+                    />
                 )}
 
                 {/* TAB: TIM PROYEK (TUKANG) */}
                 {tab === 'team' && (
                     <ProjectTeamTab
                         projectId={project.id}
+                        projectName={project.name}
                         todayIso={todayIso}
                         canViewFinancials={canViewFinancials}
                         projectWorkers={projectWorkers}
                         masterWorkers={masterWorkers}
+                        onBackToHub={() => openModule('hub')}
                     />
                 )}
 
@@ -1557,9 +1085,11 @@ export default function ConstructionProjectShow({
                 {tab === 'attendance' && (
                     <ProjectAttendanceTab
                         projectId={project.id}
+                        projectName={project.name}
                         todayIso={todayIso}
                         projectWorkers={projectWorkers}
                         workerAttendances={workerAttendances}
+                        onBackToHub={() => openModule('hub')}
                         onOpenTeamTab={() => openModule('team')}
                     />
                 )}
@@ -1568,12 +1098,14 @@ export default function ConstructionProjectShow({
                 {tab === 'payroll' && canViewFinancials && (
                     <ProjectPayrollTab
                         projectId={project.id}
+                        projectName={project.name}
                         todayIso={todayIso}
                         projectWorkers={projectWorkers}
                         workerAttendances={workerAttendances}
                         workerAdvances={workerAdvances}
                         wagePayrolls={wagePayrolls}
                         accounts={accounts}
+                        onBackToHub={() => openModule('hub')}
                     />
                 )}
 
@@ -1600,10 +1132,12 @@ export default function ConstructionProjectShow({
                 {tab === 'subcontractors' && canViewFinancials && (
                     <ProjectSubcontractorsTab
                         projectId={project.id}
+                        projectName={project.name}
                         todayIso={todayIso}
                         subcontracts={subcontracts}
                         suppliers={suppliers}
                         accounts={accounts}
+                        onBackToHub={() => openModule('hub')}
                     />
                 )}
 
@@ -1611,12 +1145,14 @@ export default function ConstructionProjectShow({
                 {tab === 'equipment' && (
                     <ProjectEquipmentTab
                         projectId={project.id}
+                        projectName={project.name}
                         todayIso={todayIso}
                         canViewFinancials={canViewFinancials}
                         equipmentRentals={equipmentRentals}
                         masterEquipments={masterEquipments}
                         suppliers={suppliers}
                         accounts={accounts}
+                        onBackToHub={() => openModule('hub')}
                     />
                 )}
 
@@ -1626,7 +1162,9 @@ export default function ConstructionProjectShow({
                         projectId={project.id}
                         projectCode={project.project_code}
                         projectName={project.name}
+                        contractValue={metrics?.contract_value ?? project.estimated_budget ?? 0}
                         report={projectReport}
+                        onBackToHub={() => openModule('hub')}
                     />
                 )}
             </div>
@@ -2121,245 +1659,6 @@ export default function ConstructionProjectShow({
                                 </button>
                                 <button type="submit" disabled={txForm.processing} className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white">
                                     Simpan Mutasi
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
-
-            {/* MODAL: INPUT PEMBELIAN PROYEK */}
-            {purchaseModal && (
-                <div
-                    onClick={() => setPurchaseModal(false)}
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
-                >
-                    <div
-                        onClick={(e) => e.stopPropagation()}
-                        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-                    >
-                        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                            <h2 className="text-sm font-bold text-slate-900">
-                                Input Pembelian Material — {project.project_code}
-                            </h2>
-                            <button type="button" onClick={() => setPurchaseModal(false)} className="text-slate-400">
-                                <X className="h-4 w-4" />
-                            </button>
-                        </div>
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                purchaseForm.post(route('construction.purchases.store'), {
-                                    forceFormData: true,
-                                    preserveScroll: true,
-                                    onSuccess: () => {
-                                        setPurchaseModal(false);
-                                        purchaseForm.reset('invoice_number', 'notes', 'receipt');
-                                    },
-                                });
-                            }}
-                            className="flex-1 space-y-3.5 overflow-y-auto p-5"
-                        >
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Jenis Pembayaran *</label>
-                                    <select
-                                        value={purchaseForm.data.payment_type}
-                                        onChange={(e) =>
-                                            purchaseForm.setData('payment_type', e.target.value as 'cash' | 'credit')
-                                        }
-                                        className="mt-1 h-9 w-full rounded-xl border bg-white px-2.5 text-xs font-semibold"
-                                    >
-                                        <option value="cash">Lunas (Potong Kas)</option>
-                                        <option value="credit">Kredit (Masuk Hutang)</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Tanggal *</label>
-                                    <input
-                                        type="date"
-                                        required
-                                        value={purchaseForm.data.purchase_date}
-                                        onChange={(e) => purchaseForm.setData('purchase_date', e.target.value)}
-                                        className="mt-1 h-9 w-full rounded-xl border px-2.5 text-xs"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Supplier *</label>
-                                    <input
-                                        type="text"
-                                        required
-                                        list="project-suppliers-list"
-                                        value={purchaseForm.data.supplier_name}
-                                        onChange={(e) => purchaseForm.setData('supplier_name', e.target.value)}
-                                        placeholder="Pilih / ketik nama toko..."
-                                        className="mt-1 h-9 w-full rounded-xl border px-2.5 text-xs"
-                                    />
-                                    <datalist id="project-suppliers-list">
-                                        {suppliers.map((s) => (
-                                            <option key={s.id} value={s.name} />
-                                        ))}
-                                    </datalist>
-                                </div>
-                                {purchaseForm.data.payment_type === 'cash' ? (
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Sumber Kas/Bank *</label>
-                                        <select
-                                            required
-                                            value={purchaseForm.data.account_id}
-                                            onChange={(e) => purchaseForm.setData('account_id', e.target.value)}
-                                            className="mt-1 h-9 w-full rounded-xl border bg-white px-2.5 text-xs"
-                                        >
-                                            {accounts.map((a) => (
-                                                <option key={a.id} value={a.id}>
-                                                    {a.code} · {a.name}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                ) : (
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Jatuh Tempo</label>
-                                        <input
-                                            type="date"
-                                            value={purchaseForm.data.due_date}
-                                            onChange={(e) => purchaseForm.setData('due_date', e.target.value)}
-                                            className="mt-1 h-9 w-full rounded-xl border px-2.5 text-xs"
-                                        />
-                                    </div>
-                                )}
-                            </div>
-
-                            <div className="space-y-2 rounded-xl border bg-slate-50/60 p-3">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-xs font-bold text-slate-800">Item Material</span>
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            purchaseForm.setData('items', [
-                                                ...purchaseForm.data.items,
-                                                {
-                                                    material_id: '',
-                                                    material_name: '',
-                                                    category: 'Struktur',
-                                                    quantity: 1,
-                                                    unit: 'Pcs',
-                                                    unit_price: 0,
-                                                    discount_amount: 0,
-                                                },
-                                            ])
-                                        }
-                                        className="rounded-full bg-[#12203B] px-2.5 py-1 text-[10.5px] font-semibold text-white"
-                                    >
-                                        + Item
-                                    </button>
-                                </div>
-                                {purchaseForm.data.items.map((it, idx) => (
-                                    <div key={idx} className="grid grid-cols-12 items-center gap-1.5 rounded-lg border bg-white p-2">
-                                        <input
-                                            type="text"
-                                            required
-                                            list="project-materials-list"
-                                            value={it.material_name}
-                                            onChange={(e) => {
-                                                const val = e.target.value;
-                                                const matched = materials.find((m) => m.name === val);
-                                                purchaseForm.setData(
-                                                    'items',
-                                                    purchaseForm.data.items.map((x, i) =>
-                                                        i === idx
-                                                            ? {
-                                                                  ...x,
-                                                                  material_id: matched ? String(matched.id) : '',
-                                                                  material_name: val,
-                                                                  category: matched ? matched.category : x.category,
-                                                                  unit: matched ? matched.unit : x.unit,
-                                                                  unit_price: matched ? matched.default_price : x.unit_price,
-                                                              }
-                                                            : x,
-                                                    ),
-                                                );
-                                            }}
-                                            placeholder="Material *"
-                                            className="col-span-5 h-8 rounded border px-2 text-xs"
-                                        />
-                                        <input
-                                            type="number"
-                                            step="0.01"
-                                            min={0.01}
-                                            required
-                                            value={it.quantity}
-                                            onChange={(e) =>
-                                                purchaseForm.setData(
-                                                    'items',
-                                                    purchaseForm.data.items.map((x, i) =>
-                                                        i === idx ? { ...x, quantity: Number(e.target.value || 0) } : x,
-                                                    ),
-                                                )
-                                            }
-                                            className="font-num col-span-2 h-8 rounded border px-1.5 text-right text-xs"
-                                        />
-                                        <input
-                                            type="text"
-                                            required
-                                            value={it.unit}
-                                            onChange={(e) =>
-                                                purchaseForm.setData(
-                                                    'items',
-                                                    purchaseForm.data.items.map((x, i) =>
-                                                        i === idx ? { ...x, unit: e.target.value } : x,
-                                                    ),
-                                                )
-                                            }
-                                            className="col-span-2 h-8 rounded border px-1.5 text-xs"
-                                        />
-                                        <input
-                                            type="number"
-                                            min={0}
-                                            required
-                                            value={it.unit_price}
-                                            onChange={(e) =>
-                                                purchaseForm.setData(
-                                                    'items',
-                                                    purchaseForm.data.items.map((x, i) =>
-                                                        i === idx ? { ...x, unit_price: Number(e.target.value || 0) } : x,
-                                                    ),
-                                                )
-                                            }
-                                            className="font-num col-span-3 h-8 rounded border px-1.5 text-right text-xs font-bold"
-                                        />
-                                    </div>
-                                ))}
-                                <datalist id="project-materials-list">
-                                    {materials.map((m) => (
-                                        <option key={m.id} value={m.name} />
-                                    ))}
-                                </datalist>
-                            </div>
-
-                            <div className="flex items-center justify-between">
-                                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-dashed px-3 py-2 text-xs text-slate-600 hover:bg-slate-50">
-                                    <Upload className="h-3.5 w-3.5" />
-                                    <span>{purchaseForm.data.receipt ? purchaseForm.data.receipt.name : 'Upload Nota (Opsional)'}</span>
-                                    <input
-                                        type="file"
-                                        accept="image/*,.pdf"
-                                        className="hidden"
-                                        onChange={(e) => purchaseForm.setData('receipt', e.target.files?.[0] ?? null)}
-                                    />
-                                </label>
-                                <div className="text-right">
-                                    <p className="text-[10px] text-slate-400 uppercase">Total</p>
-                                    <p className="font-num text-base font-bold text-[#12203B]">{formatRp(purchaseTotal)}</p>
-                                </div>
-                            </div>
-
-                            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-                                <button type="button" onClick={() => setPurchaseModal(false)} className="rounded-full border px-4 py-2 text-xs">
-                                    Batal
-                                </button>
-                                <button type="submit" disabled={purchaseForm.processing} className="rounded-full bg-[#C97A1A] px-5 py-2 text-xs font-semibold text-white">
-                                    Simpan Pembelian
                                 </button>
                             </div>
                         </form>

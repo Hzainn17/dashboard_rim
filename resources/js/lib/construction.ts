@@ -5,6 +5,9 @@ export const formatCompactRp = (val: number | null | undefined): string => {
     const n = Number(val ?? 0);
     const abs = Math.abs(n);
     const sign = n < 0 ? '-' : '';
+    if (abs >= 1_000_000_000_000) {
+        return `${sign}Rp ${(abs / 1_000_000_000_000).toFixed(2).replace(/\.00$/, '')} T`;
+    }
     if (abs >= 1_000_000_000) {
         return `${sign}Rp ${(abs / 1_000_000_000).toFixed(2).replace(/\.00$/, '')} M`;
     }
