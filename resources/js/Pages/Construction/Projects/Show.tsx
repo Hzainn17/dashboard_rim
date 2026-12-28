@@ -138,6 +138,9 @@ interface ProjectMetrics {
     free_cash: number;
     this_month_inflow: number;
     this_month_outflow: number;
+    petty_cash_balance: number;
+    petty_cash_topup_month: number;
+    petty_cash_outflow_month: number;
     expense_by_category: Record<string, number>;
     health: string;
 }
@@ -364,6 +367,39 @@ export default function ConstructionProjectShow({
         amount: 0,
         notes: '',
     });
+
+    const openPettyTopUpModal = () => {
+        const bankAcc = accounts.find((a) => a.account_type !== 'petty_cash') ?? accounts[0];
+        const pettyAcc = accounts.find((a) => a.account_type === 'petty_cash') ?? accounts[1] ?? accounts[0];
+        txForm.setData({
+            type: 'transfer',
+            account_id: bankAcc?.id ? String(bankAcc.id) : '',
+            target_account_id: pettyAcc?.id ? String(pettyAcc.id) : '',
+            project_id: String(project.id),
+            target_project_id: String(project.id),
+            transaction_date: todayIso,
+            category: 'operasional',
+            amount: 0,
+            description: 'Top-up Kas Lapangan Proyek',
+        });
+        setTxModal(true);
+    };
+
+    const openPettyExpenseModal = () => {
+        const pettyAcc = accounts.find((a) => a.account_type === 'petty_cash') ?? accounts[0];
+        txForm.setData({
+            type: 'expense',
+            account_id: pettyAcc?.id ? String(pettyAcc.id) : '',
+            target_account_id: pettyAcc?.id ? String(pettyAcc.id) : '',
+            project_id: String(project.id),
+            target_project_id: String(project.id),
+            transaction_date: todayIso,
+            category: 'operasional',
+            amount: 0,
+            description: '',
+        });
+        setTxModal(true);
+    };
 
     const openClientPayForTerm = (term?: TermRow) => {
         const chosen = term ?? terms.find((t) => t.remaining_amount > 0) ?? terms[0];
@@ -997,6 +1033,8 @@ export default function ConstructionProjectShow({
                         onBackToHub={() => openModule('hub')}
                         onOpenTxModal={() => setTxModal(true)}
                         onOpenAddCardModal={() => setCardModal(true)}
+                        onOpenTopUpModal={openPettyTopUpModal}
+                        onOpenPettyExpenseModal={openPettyExpenseModal}
                     />
                 )}
 

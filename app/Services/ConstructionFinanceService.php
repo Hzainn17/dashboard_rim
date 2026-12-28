@@ -597,6 +597,16 @@ class ConstructionFinanceService
         $scheduledTermsTotal = (int) $terms->sum('amount');
         $clientPaid = (int) $project->constructionClientPayments()->sum('amount');
 
+        $pettyCashAccounts = ConstructionAccount::query()
+            ->where('account_type', 'petty_cash')
+            ->get(['id', 'project_id', 'opening_balance']);
+        $pettyCashIds = $pettyCashAccounts->pluck('id')->map(fn ($id): int => (int) $id)->all();
+        $pettyCashBalance = (int) $pettyCashAccounts
+            ->where('project_id', $project->id)
+            ->sum('opening_balance');
+        $pettyCashTopupMonth = 0;
+        $pettyCashOutflowMonth = 0;
+
         $transactions = ConstructionTransaction::query()
             ->where(function ($q) use ($project): void {
                 $q->where('project_id', $project->id)
@@ -621,24 +631,59 @@ class ConstructionFinanceService
         $thisMonthInflow = 0;
 
         foreach ($transactions as $tx) {
+            $amt = (int) $tx->amount;
+            $accId = (int) $tx->account_id;
+            $isFromPetty = in_array($accId, $pettyCashIds, true);
             $isThisMonth = $tx->transaction_date && $tx->transaction_date->gte($thisMonthStart);
+
             if ($tx->project_id === $project->id && $tx->type === 'expense') {
-                $totalExpenses += (int) $tx->amount;
+                $totalExpenses += $amt;
                 $cat = array_key_exists($tx->category, $categoryTotals) ? $tx->category : 'lainnya';
-                $categoryTotals[$cat] += (int) $tx->amount;
+                $categoryTotals[$cat] += $amt;
                 if ($isThisMonth) {
-                    $thisMonthOutflow += (int) $tx->amount;
+                    $thisMonthOutflow += $amt;
+                }
+                if ($isFromPetty) {
+                    $pettyCashBalance -= $amt;
+                    if ($isThisMonth) {
+                        $pettyCashOutflowMonth += $amt;
+                    }
                 }
             } elseif ($tx->project_id === $project->id && $tx->type === 'income') {
                 if ($tx->category === 'pembayaran_klien') {
                     if ($tx->source_type !== 'client_payment') {
-                        $clientPaid += (int) $tx->amount;
+                        $clientPaid += $amt;
                     }
                 } else {
-                    $otherIncome += (int) $tx->amount;
+                    $otherIncome += $amt;
                 }
                 if ($isThisMonth) {
-                    $thisMonthInflow += (int) $tx->amount;
+                    $thisMonthInflow += $amt;
+                }
+                if ($isFromPetty) {
+                    $pettyCashBalance += $amt;
+                    if ($isThisMonth) {
+                        $pettyCashTopupMonth += $amt;
+                    }
+                }
+            } elseif ($tx->type === 'transfer' || $tx->type === 'allocation') {
+                $destAccId = $tx->target_account_id ? (int) $tx->target_account_id : $accId;
+                $destProjectId = $tx->target_project_id !== null
+                    ? (int) $tx->target_project_id
+                    : ($tx->type === 'transfer' ? $tx->project_id : null);
+                $isToPetty = in_array($destAccId, $pettyCashIds, true);
+
+                $outOfProjectPetty = $tx->project_id === $project->id && $isFromPetty;
+                $intoProjectPetty = $destProjectId === $project->id && $isToPetty;
+
+                if ($outOfProjectPetty) {
+                    $pettyCashBalance -= $amt;
+                }
+                if ($intoProjectPetty) {
+                    $pettyCashBalance += $amt;
+                    if ($isThisMonth && ! $outOfProjectPetty) {
+                        $pettyCashTopupMonth += $amt;
+                    }
                 }
             }
         }
@@ -710,6 +755,9 @@ class ConstructionFinanceService
             'free_cash' => max(0, $virtualBalance - $unpaidPayables),
             'this_month_inflow' => $thisMonthInflow,
             'this_month_outflow' => $thisMonthOutflow,
+            'petty_cash_balance' => $pettyCashBalance,
+            'petty_cash_topup_month' => $pettyCashTopupMonth,
+            'petty_cash_outflow_month' => $pettyCashOutflowMonth,
             'expense_by_category' => $categoryTotals,
             'health' => $health,
         ];
@@ -796,9 +844,9 @@ class ConstructionFinanceService
     }
 
     /**
-     * Build 12-month cashflow timeline (inflow, outflow, net) for Company or a single Project.
+     * Build 12-month cashflow timeline (inflow, outflow, receivable, payable, net) for Company or a single Project.
      *
-     * @return list<array{month_key: string, label: string, inflow: int, outflow: int, net: int, status: string}>
+     * @return list<array{month_key: string, label: string, short_label: string, inflow: int, outflow: int, receivable: int, payable: int, net: int, status: string}>
      */
     public function computeCashflow12Months(?int $projectId = null): array
     {
@@ -815,12 +863,12 @@ class ConstructionFinanceService
 
         $transactions = $query->get();
 
-        /** @var array<string, array{inflow: int, outflow: int}> $buckets */
+        /** @var array<string, array{inflow: int, outflow: int, receivable: int, payable: int}> $buckets */
         $buckets = [];
         $cursor = $startMonth->copy();
         for ($i = 0; $i < 12; $i++) {
             $key = $cursor->format('Y-m');
-            $buckets[$key] = ['inflow' => 0, 'outflow' => 0];
+            $buckets[$key] = ['inflow' => 0, 'outflow' => 0, 'receivable' => 0, 'payable' => 0];
             $cursor->addMonth();
         }
 
@@ -833,6 +881,42 @@ class ConstructionFinanceService
                 $buckets[$key]['inflow'] += (int) $tx->amount;
             } elseif ($tx->type === 'expense') {
                 $buckets[$key]['outflow'] += (int) $tx->amount;
+            }
+        }
+
+        $termsQuery = ConstructionClientTerm::query()
+            ->with('payments')
+            ->whereNotNull('target_date');
+        if ($projectId !== null) {
+            $termsQuery->where('project_id', $projectId);
+        }
+        foreach ($termsQuery->get() as $term) {
+            $rem = $term->remainingAmount();
+            if ($rem <= 0 || ! $term->target_date) {
+                continue;
+            }
+            $key = $term->target_date->format('Y-m');
+            if (isset($buckets[$key])) {
+                $buckets[$key]['receivable'] += $rem;
+            }
+        }
+
+        $debtsQuery = ConstructionDebt::query()->where('direction', 'payable');
+        if ($projectId !== null) {
+            $debtsQuery->where('project_id', $projectId);
+        }
+        foreach ($debtsQuery->get() as $debt) {
+            $rem = $debt->remainingAmount();
+            if ($rem <= 0) {
+                continue;
+            }
+            $refDate = $debt->due_date ?: $debt->transaction_date;
+            if (! $refDate) {
+                continue;
+            }
+            $key = $refDate->format('Y-m');
+            if (isset($buckets[$key])) {
+                $buckets[$key]['payable'] += $rem;
             }
         }
 
@@ -854,6 +938,8 @@ class ConstructionFinanceService
                 'short_label' => $shortMonth,
                 'inflow' => $vals['inflow'],
                 'outflow' => $vals['outflow'],
+                'receivable' => $vals['receivable'],
+                'payable' => $vals['payable'],
                 'net' => $net,
                 'status' => $net >= 0 ? 'Surplus' : 'Defisit',
             ];

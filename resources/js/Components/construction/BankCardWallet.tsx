@@ -137,7 +137,12 @@ interface BankCardWalletProps {
     accounts: BankCardAccount[];
     selectedAccountId: number | null;
     onSelectAccount: (accountId: number | null) => void;
-    onAddCard: () => void;
+    onAddCard?: () => void;
+    title?: string;
+    showHeader?: boolean;
+    showAddCard?: boolean;
+    showHint?: boolean;
+    emptyMessage?: string;
 }
 
 export function BankCardWallet({
@@ -145,6 +150,11 @@ export function BankCardWallet({
     selectedAccountId,
     onSelectAccount,
     onAddCard,
+    title = 'Kartu & Rekening',
+    showHeader = true,
+    showAddCard = true,
+    showHint = true,
+    emptyMessage = 'Belum ada kartu rekening atau kas terdaftar.',
 }: BankCardWalletProps) {
     const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
     const [revealedIds, setRevealedIds] = useState<Record<number, boolean>>({});
@@ -164,24 +174,26 @@ export function BankCardWallet({
 
     return (
         <div className="w-full space-y-3">
-            <div className="flex items-center justify-between px-1">
-                <p className="text-[11px] font-bold tracking-[0.08em] text-slate-500 uppercase">
-                    Kartu &amp; Rekening ({accounts.length})
-                </p>
-                {selectedAccountId !== null && (
-                    <button
-                        type="button"
-                        onClick={() => onSelectAccount(null)}
-                        className="text-[11px] font-semibold text-sky-700 hover:underline"
-                    >
-                        Reset Filter
-                    </button>
-                )}
-            </div>
+            {showHeader && (
+                <div className="flex items-center justify-between px-1">
+                    <p className="text-[11px] font-bold tracking-[0.08em] text-slate-500 uppercase">
+                        {title} ({accounts.length})
+                    </p>
+                    {selectedAccountId !== null && (
+                        <button
+                            type="button"
+                            onClick={() => onSelectAccount(null)}
+                            className="text-[11px] font-semibold text-sky-700 hover:underline"
+                        >
+                            Reset Filter
+                        </button>
+                    )}
+                </div>
+            )}
 
             {accounts.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-6 text-center text-xs text-slate-500">
-                    Belum ada kartu rekening atau kas terdaftar.
+                    {emptyMessage}
                 </div>
             ) : (
                 <div
@@ -317,18 +329,22 @@ export function BankCardWallet({
                 </div>
             )}
 
-            <button
-                type="button"
-                onClick={onAddCard}
-                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white/80 text-xs font-semibold text-slate-600 transition hover:border-[#12203B] hover:bg-white hover:text-[#12203B]"
-            >
-                <Plus className="h-3.5 w-3.5" />
-                Tambah Kartu
-            </button>
+            {showAddCard && onAddCard && (
+                <button
+                    type="button"
+                    onClick={onAddCard}
+                    className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white/80 text-xs font-semibold text-slate-600 transition hover:border-[#12203B] hover:bg-white hover:text-[#12203B]"
+                >
+                    <Plus className="h-3.5 w-3.5" />
+                    Tambah Kartu
+                </button>
+            )}
 
-            <p className="px-1 text-center text-[10.5px] leading-snug text-slate-400">
-                Arahkan kursor untuk mengintip kartu. Klik kartu untuk memfilter mutasi.
-            </p>
+            {showHint && (
+                <p className="px-1 text-center text-[10.5px] leading-snug text-slate-400">
+                    Arahkan kursor untuk mengintip kartu. Klik kartu untuk memfilter mutasi.
+                </p>
+            )}
         </div>
     );
 }
