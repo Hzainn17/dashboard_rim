@@ -862,8 +862,11 @@ class HolsiteCsvImportService
     private function findOrCreateAccount(string $name, array &$summary): ConstructionAccount
     {
         $clean = trim($name);
+        $lower = mb_strtolower($clean);
         $existing = ConstructionAccount::query()
-            ->whereRaw('LOWER(name) = ?', [mb_strtolower($clean)])
+            ->whereRaw('LOWER(name) = ?', [$lower])
+            ->orWhereRaw('LOWER(bank_name) = ?', [$lower])
+            ->orderBy('id')
             ->first();
 
         if ($existing) {

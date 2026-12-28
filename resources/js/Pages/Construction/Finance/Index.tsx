@@ -9,8 +9,10 @@ import {
     BarChart3,
     ChevronLeft,
     ChevronRight,
+    GitMerge,
     Landmark,
     Layers,
+    Pencil,
     Plus,
     Search,
     Trash2,
@@ -21,6 +23,7 @@ import { AccountCardModal } from '@/Components/construction/AccountCardModal';
 import {
     BankCardAccount,
     BankCardWallet,
+    getBankCardTheme,
 } from '@/Components/construction/BankCardWallet';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { formatCompactRp, formatRp } from '@/lib/construction';
@@ -127,6 +130,12 @@ export default function ConstructionFinanceIndex({
     const [cardModalOpen, setCardModalOpen] = useState(false);
     const [editingCard, setEditingCard] = useState<BankCardAccount | null>(null);
     const [cardDefaultType, setCardDefaultType] = useState<'bank' | 'petty_cash'>('bank');
+    const [mergeSource, setMergeSource] = useState<BankCardAccount | null>(null);
+
+    const mergeForm = useForm({
+        target_account_id: '',
+        include_opening_balance: false,
+    });
 
     const txForm = useForm({
         type: 'expense' as 'income' | 'expense' | 'transfer' | 'allocation',
@@ -150,10 +159,177 @@ export default function ConstructionFinanceIndex({
         [accounts, selectedAccountId],
     );
 
+    const bankAccounts = useMemo(
+        () => accounts.filter((a) => a.account_type !== 'petty_cash'),
+        [accounts],
+    );
+
     const pettyCashAccounts = useMemo(
         () => accounts.filter((a) => a.account_type === 'petty_cash'),
         [accounts],
     );
+
+    const openMergeModal = (acc: BankCardAccount) => {
+        const firstOther = accounts.find((a) => a.id !== acc.id);
+        setMergeSource(acc);
+        mergeForm.setData({
+            target_account_id: firstOther ? String(firstOther.id) : '',
+            include_opening_balance: false,
+        });
+    };
+
+    const submitMerge = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!mergeSource || !mergeForm.data.target_account_id) {
+            return;
+        }
+        mergeForm.post(route('construction.accounts.merge', mergeSource.id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                setMergeSource(null);
+                mergeForm.reset();
+            },
+        });
+    };
+
+    const renderBalanceCard = (acc: BankCardAccount, idx: number) => {
+        const theme = getBankCardTheme(
+            acc.bank_name,
+            acc.name,
+            acc.account_type,
+            idx,
+            acc.card_color,
+        );
+        const cardTitle = acc.bank_name || theme.label;
+
+        return (
+            <div
+                key={acc.id}
+                className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs transition hover:border-slate-300 hover:shadow-md"
+            >
+                {/* Top Gradient Card Banner (Holsite 1:1) */}
+                <div
+                    className={cn(
+                        'relative h-[148px] overflow-hidden rounded-2xl bg-gradient-to-br p-4 text-white shadow-sm',
+                        theme.gradient,
+                    )}
+                >
+                    <div className="pointer-events-none absolute -top-10 -right-10 h-36 w-36 rounded-full border border-white/15" />
+                    <div className="pointer-events-none absolute -bottom-16 -right-4 h-44 w-44 rounded-full border border-white/10" />
+                    <div
+                        className={cn(
+                            'pointer-events-none absolute -right-6 -bottom-8 h-28 w-28 rounded-full blur-2xl',
+                            theme.orb,
+                        )}
+                    />
+
+                    <div className="relative z-10 flex h-full flex-col justify-between">
+                        <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                                <p className="truncate text-[11px] font-extrabold tracking-[0.08em] text-white uppercase">
+                                    {cardTitle}
+                                </p>
+                                <p className="font-mono text-[10px] font-medium text-white/75">
+                                    {acc.code}
+                                </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    title="Edit Rekening"
+                                    aria-label="Edit Rekening"
+                                    onClick={() => {
+                                        setEditingCard(acc);
+                                        setCardModalOpen(true);
+                                    }}
+                                    className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-xs transition hover:bg-white/30"
+                                >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                {accounts.length > 1 && (
+                                    <button
+                                        type="button"
+                                        title="Gabungkan ke Rekening Lain"
+                                        aria-label="Gabungkan Rekening"
+                                        onClick={() => openMergeModal(acc)}
+                                        className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-xs transition hover:bg-white/30"
+                                    >
+                                        <GitMerge className="h-3.5 w-3.5" />
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        <div>
+                            <p className="text-[10px] text-white/75">Saldo saat ini</p>
+                            <p className="font-num mt-0.5 truncate text-[21px] font-bold tracking-tight text-white">
+                                {formatRp(acc.balance)}
+                            </p>
+                        </div>
+
+                        <div className="flex items-end justify-between gap-2">
+                            <p className="truncate text-[11.5px] font-semibold text-white/95">
+                                {acc.name}
+                            </p>
+                            {acc.account_number && (
+                                <p className="font-mono shrink-0 text-[10px] text-white/70">
+                                    {acc.account_number}
+                                </p>
+                            )}
+                        </div>
+                    </div>
+                </div>
+
+                {/* Bottom Ring-Fencing Breakdown */}
+                <div className="flex-1 pt-3.5">
+                    {acc.allocations.length === 0 ? (
+                        <div className="flex min-h-[82px] flex-col items-center justify-center text-center">
+                            <Wallet className="h-5 w-5 text-slate-300" />
+                            <p className="mt-1.5 text-xs font-semibold text-slate-600">
+                                Belum ada saldo
+                            </p>
+                            <p className="text-[10.5px] text-slate-400">
+                                Rekening ini masih kosong.
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="space-y-1.5">
+                            {acc.allocations.map((al) => (
+                                <div
+                                    key={al.key}
+                                    className="flex items-center justify-between gap-2 rounded-xl bg-slate-50/90 px-3 py-2 text-xs"
+                                >
+                                    <div className="flex min-w-0 items-center gap-2">
+                                        <span
+                                            className={cn(
+                                                'shrink-0 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-bold',
+                                                al.project_id === null
+                                                    ? 'bg-slate-200/80 text-slate-700'
+                                                    : 'bg-sky-50 text-sky-700 ring-1 ring-sky-200/70',
+                                            )}
+                                        >
+                                            {al.code}
+                                        </span>
+                                        <span className="truncate font-medium text-slate-600">
+                                            {al.label}
+                                        </span>
+                                    </div>
+                                    <span
+                                        className={cn(
+                                            'font-num shrink-0 font-bold',
+                                            al.balance < 0 ? 'text-rose-600' : 'text-slate-900',
+                                        )}
+                                    >
+                                        {formatRp(al.balance)}
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            </div>
+        );
+    };
 
     const filteredTransactions = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
@@ -477,13 +653,13 @@ export default function ConstructionFinanceIndex({
                     </p>
                 </div>
 
-                {/* 4 Holsite-Style KPI Cards */}
+                {/* 4 Holsite Gradient-Tinted KPI Cards */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    <div className="rounded-2xl border border-sky-200/80 bg-white p-4 shadow-xs">
+                    <div className="rounded-2xl border border-amber-200/80 bg-gradient-to-tr from-white via-white to-amber-50/80 p-4 shadow-xs">
                         <div className="flex items-center justify-between">
-                            <p className="text-xs font-semibold text-slate-500">Saldo Kantor</p>
-                            <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
-                                Tersedia
+                            <p className="text-xs font-semibold text-slate-600">Saldo Kantor</p>
+                            <span className="rounded-md bg-white/85 px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
+                                Perusahaan
                             </span>
                         </div>
                         <p className="font-num mt-2 text-xl font-bold text-slate-900">
@@ -494,10 +670,10 @@ export default function ConstructionFinanceIndex({
                         </p>
                     </div>
 
-                    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+                    <div className="rounded-2xl border border-sky-200/80 bg-gradient-to-tr from-white via-white to-sky-50/80 p-4 shadow-xs">
                         <div className="flex items-center justify-between">
-                            <p className="text-xs font-semibold text-slate-500">Saldo Rekening Bank</p>
-                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            <p className="text-xs font-semibold text-slate-600">Saldo Rekening Bank</p>
+                            <span className="rounded-md bg-white/85 px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
                                 Real-time
                             </span>
                         </div>
@@ -514,10 +690,10 @@ export default function ConstructionFinanceIndex({
                         </div>
                     </div>
 
-                    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+                    <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-tr from-white via-white to-emerald-50/80 p-4 shadow-xs">
                         <div className="flex items-center justify-between">
-                            <p className="text-xs font-semibold text-slate-500">Piutang Tertunda</p>
-                            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">
+                            <p className="text-xs font-semibold text-slate-600">Piutang Tertunda</p>
+                            <span className="rounded-md bg-white/85 px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
                                 Belum Cair
                             </span>
                         </div>
@@ -530,14 +706,14 @@ export default function ConstructionFinanceIndex({
                                     Termin klien &amp; piutang usaha
                                 </p>
                             </div>
-                            <MiniSparkline values={outflowSpark} stroke="#F59E0B" />
+                            <MiniSparkline values={outflowSpark} stroke="#10B981" />
                         </div>
                     </div>
 
-                    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+                    <div className="rounded-2xl border border-rose-200/80 bg-gradient-to-tr from-white via-white to-rose-50/80 p-4 shadow-xs">
                         <div className="flex items-center justify-between">
-                            <p className="text-xs font-semibold text-slate-500">Posisi Kas Bersih</p>
-                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            <p className="text-xs font-semibold text-slate-600">Posisi Kas Bersih</p>
+                            <span className="rounded-md bg-white/85 px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
                                 Proyeksi
                             </span>
                         </div>
@@ -761,84 +937,50 @@ export default function ConstructionFinanceIndex({
                     </div>
                 )}
 
-                {/* TAB 4: RINCIAN SALDO (VIRTUAL RING-FENCING) */}
+                {/* TAB 4: RINCIAN SALDO (HOLSITE 1:1 CARD GRID + RING-FENCING) */}
                 {tab === 'balances' && (
-                    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                        {accounts.map((acc) => (
-                            <div
-                                key={acc.id}
-                                className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm"
-                            >
-                                <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
-                                    <div>
-                                        <div className="flex items-center gap-2">
-                                            <span className="rounded bg-[#12203B] px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
-                                                {acc.code}
-                                            </span>
-                                            <span className="text-[11px] font-semibold text-slate-500">
-                                                {acc.account_type === 'petty_cash'
-                                                    ? 'Kas Lapangan'
-                                                    : acc.bank_name || 'Bank'}
-                                            </span>
-                                        </div>
-                                        <h3 className="mt-1.5 text-sm font-bold text-slate-900">{acc.name}</h3>
-                                        {acc.account_number && (
-                                            <p className="font-mono text-[11px] text-slate-400">
-                                                No. Rek: {acc.account_number}
-                                            </p>
-                                        )}
-                                    </div>
-                                    <div className="text-right">
-                                        <p className="text-[10px] font-semibold text-slate-400 uppercase">
-                                            Saldo Fisik
-                                        </p>
-                                        <p className="font-num text-lg font-bold text-slate-900">
-                                            {formatRp(acc.balance)}
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <div className="mt-3.5 space-y-2">
-                                    <p className="text-[10.5px] font-bold tracking-wider text-slate-400 uppercase">
-                                        Pecahan Virtual (Ring-Fencing)
+                    <div className="space-y-6">
+                        <section className="space-y-3">
+                            <div className="flex items-center gap-2.5">
+                                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-[#0B66B8]">
+                                    <Landmark className="h-4 w-4" />
+                                </span>
+                                <div>
+                                    <h2 className="text-sm font-bold text-slate-900">Rekening Bank</h2>
+                                    <p className="text-[11px] text-slate-400">
+                                        {bankAccounts.length} rekening
                                     </p>
-                                    {acc.allocations.length === 0 ? (
-                                        <p className="text-xs text-slate-400">
-                                            Saldo Rp 0 (belum ada alokasi aktif).
-                                        </p>
-                                    ) : (
-                                        acc.allocations.map((al) => (
-                                            <div
-                                                key={al.key}
-                                                className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs"
-                                            >
-                                                <div className="flex items-center gap-2">
-                                                    <span
-                                                        className={cn(
-                                                            'rounded px-1.5 py-0.5 font-mono text-[10px] font-bold',
-                                                            al.project_id === null
-                                                                ? 'bg-slate-200 text-slate-700'
-                                                                : 'bg-amber-100 text-amber-900',
-                                                        )}
-                                                    >
-                                                        {al.code}
-                                                    </span>
-                                                    <span className="font-medium text-slate-700">{al.label}</span>
-                                                </div>
-                                                <span
-                                                    className={cn(
-                                                        'font-num font-bold',
-                                                        al.balance < 0 ? 'text-rose-600' : 'text-slate-900',
-                                                    )}
-                                                >
-                                                    {formatRp(al.balance)}
-                                                </span>
-                                            </div>
-                                        ))
-                                    )}
                                 </div>
                             </div>
-                        ))}
+                            {bankAccounts.length === 0 ? (
+                                <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-400">
+                                    Belum ada rekening bank terdaftar.
+                                </div>
+                            ) : (
+                                <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                                    {bankAccounts.map((acc, idx) => renderBalanceCard(acc, idx))}
+                                </div>
+                            )}
+                        </section>
+
+                        {pettyCashAccounts.length > 0 && (
+                            <section className="space-y-3">
+                                <div className="flex items-center gap-2.5">
+                                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                                        <Wallet className="h-4 w-4" />
+                                    </span>
+                                    <div>
+                                        <h2 className="text-sm font-bold text-slate-900">Kas Lapangan / Kecil</h2>
+                                        <p className="text-[11px] text-slate-400">
+                                            {pettyCashAccounts.length} akun
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                                    {pettyCashAccounts.map((acc, idx) => renderBalanceCard(acc, idx))}
+                                </div>
+                            </section>
+                        )}
                     </div>
                 )}
             </div>
@@ -1028,6 +1170,101 @@ export default function ConstructionFinanceIndex({
                                 >
                                     <Wallet className="h-3.5 w-3.5" />
                                     {txForm.processing ? 'Menyimpan...' : 'Simpan Mutasi'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Modal Gabungkan Rekening Duplikat */}
+            {mergeSource && (
+                <div
+                    onClick={() => setMergeSource(null)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[2px]"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                    >
+                        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+                            <div className="flex items-center gap-2">
+                                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-[#0B66B8]">
+                                    <GitMerge className="h-4 w-4" />
+                                </span>
+                                <div>
+                                    <h2 className="text-sm font-bold text-slate-900">Gabungkan Rekening</h2>
+                                    <p className="text-[11px] text-slate-400">
+                                        Satukan mutasi rekening duplikat tanpa hapus riwayat.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setMergeSource(null)}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={submitMerge} className="space-y-4 p-5">
+                            <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
+                                Rekening asal <strong>{mergeSource.code} · {mergeSource.name}</strong> (saldo{' '}
+                                <strong className="font-num">{formatRp(mergeSource.balance)}</strong>) akan
+                                dihapus setelah seluruh mutasinya dipindahkan ke rekening tujuan.
+                            </div>
+
+                            <div>
+                                <label className="text-xs font-semibold text-slate-700">
+                                    Rekening Tujuan *
+                                </label>
+                                <select
+                                    required
+                                    value={mergeForm.data.target_account_id}
+                                    onChange={(e) => mergeForm.setData('target_account_id', e.target.value)}
+                                    className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 outline-none focus:border-[#0B66B8]"
+                                >
+                                    {accounts
+                                        .filter((a) => a.id !== mergeSource.id)
+                                        .map((a) => (
+                                            <option key={a.id} value={String(a.id)}>
+                                                {a.code} · {a.name} ({a.bank_name || (a.account_type === 'petty_cash' ? 'Kas' : 'Bank')}) — {formatRp(a.balance)}
+                                            </option>
+                                        ))}
+                                </select>
+                            </div>
+
+                            <label className="flex items-start gap-2.5 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+                                <input
+                                    type="checkbox"
+                                    checked={mergeForm.data.include_opening_balance}
+                                    onChange={(e) =>
+                                        mergeForm.setData('include_opening_balance', e.target.checked)
+                                    }
+                                    className="mt-0.5 rounded border-slate-300 text-[#0B66B8]"
+                                />
+                                <span>
+                                    Tambahkan juga Saldo Awal ({formatRp(mergeSource.opening_balance ?? 0)}) ke
+                                    rekening tujuan. <em>Biarkan tidak dicentang jika saldo awal duplikat.</em>
+                                </span>
+                            </label>
+
+                            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setMergeSource(null)}
+                                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={mergeForm.processing || !mergeForm.data.target_account_id}
+                                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B66B8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#09569C] disabled:opacity-50"
+                                >
+                                    <GitMerge className="h-3.5 w-3.5" />
+                                    {mergeForm.processing ? 'Menggabungkan...' : 'Gabungkan Sekarang'}
                                 </button>
                             </div>
                         </form>

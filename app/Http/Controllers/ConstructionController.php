@@ -1189,6 +1189,51 @@ class ConstructionController extends Controller
         return redirect()->back()->with('success', "Rekening {$account->code} berhasil diperbarui.");
     }
 
+    public function mergeAccount(Request $request, ConstructionAccount $account): RedirectResponse
+    {
+        $this->authorizeWorkspace($request, true);
+
+        $validated = $request->validate([
+            'target_account_id' => ['required', 'integer', 'exists:construction_accounts,id'],
+            'include_opening_balance' => ['nullable', 'boolean'],
+        ]);
+
+        $targetId = (int) $validated['target_account_id'];
+        if ($targetId === $account->id) {
+            return redirect()->back()->with('error', 'Rekening tujuan tidak boleh sama dengan rekening asal.');
+        }
+
+        $target = ConstructionAccount::query()->findOrFail($targetId);
+        $sourceCode = $account->code;
+        $sourceName = $account->name;
+        $includeOpening = (bool) ($validated['include_opening_balance'] ?? false);
+
+        DB::transaction(function () use ($account, $target, $includeOpening): void {
+            DB::table('construction_transactions')->where('account_id', $account->id)->update(['account_id' => $target->id]);
+            DB::table('construction_transactions')->where('target_account_id', $account->id)->update(['target_account_id' => $target->id]);
+            DB::table('construction_client_payments')->where('account_id', $account->id)->update(['account_id' => $target->id]);
+            DB::table('construction_purchases')->where('account_id', $account->id)->update(['account_id' => $target->id]);
+            DB::table('construction_debt_payments')->where('account_id', $account->id)->update(['account_id' => $target->id]);
+            DB::table('construction_worker_advances')->where('account_id', $account->id)->update(['account_id' => $target->id]);
+            DB::table('construction_wage_payrolls')->where('account_id', $account->id)->update(['account_id' => $target->id]);
+            DB::table('construction_subcontract_payments')->where('account_id', $account->id)->update(['account_id' => $target->id]);
+            DB::table('construction_equipment_rentals')->where('account_id', $account->id)->update(['account_id' => $target->id]);
+
+            if ($includeOpening && (int) $account->opening_balance !== 0) {
+                $target->update([
+                    'opening_balance' => (int) $target->opening_balance + (int) $account->opening_balance,
+                ]);
+            }
+
+            $account->delete();
+        });
+
+        return redirect()->back()->with(
+            'success',
+            "Semua mutasi dari {$sourceCode} ({$sourceName}) berhasil digabungkan ke {$target->code} ({$target->name})."
+        );
+    }
+
     public function destroyAccount(Request $request, ConstructionAccount $account): RedirectResponse
     {
         $this->authorizeWorkspace($request, true);

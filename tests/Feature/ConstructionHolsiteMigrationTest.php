@@ -8,6 +8,7 @@ use App\Models\ConstructionDebt;
 use App\Models\ConstructionMaterial;
 use App\Models\ConstructionPurchase;
 use App\Models\ConstructionSubcontract;
+use App\Models\ConstructionTransaction;
 use App\Models\ConstructionWagePayroll;
 use App\Models\ConstructionWorker;
 use App\Models\ConstructionWorkerAttendance;
@@ -15,6 +16,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Services\ConstructionFinanceService;
 use App\Services\ConstructionPhase3Service;
+use App\Services\HolsiteCsvImportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -257,5 +259,108 @@ class ConstructionHolsiteMigrationTest extends TestCase
         $this->assertNotNull($computed);
         $this->assertSame('bank', $computed['instrument_type']);
         $this->assertSame('indigo', $computed['card_color']);
+    }
+
+    public function test_merge_account_moves_all_records_and_prevents_csv_duplicate_by_bank_name(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $project = Project::factory()->create([
+            'name' => 'Tommy House Merge Test',
+            'project_type' => 'pembangunan',
+            'status' => 'ongoing',
+            'estimated_budget' => 1016800000,
+            'owner_id' => $admin->id,
+        ]);
+
+        $primary = ConstructionAccount::query()->create([
+            'code' => 'BNK-0001',
+            'name' => 'Annisa Intan Kencana',
+            'account_type' => 'bank',
+            'bank_name' => 'Bank BCA',
+            'opening_balance' => 15000000,
+            'is_active' => true,
+        ]);
+
+        $dupBank = ConstructionAccount::query()->create([
+            'code' => 'BNK-0002',
+            'name' => 'Bank BCA',
+            'account_type' => 'bank',
+            'bank_name' => 'Bank BCA',
+            'opening_balance' => 15000000,
+            'is_active' => true,
+        ]);
+
+        $dupKas = ConstructionAccount::query()->create([
+            'code' => 'KAS-0001',
+            'name' => 'Annisa Intan Kencana',
+            'account_type' => 'petty_cash',
+            'opening_balance' => 0,
+            'is_active' => true,
+        ]);
+
+        ConstructionTransaction::query()->create([
+            'ref_no' => 'KWT-1226-9001',
+            'account_id' => $dupBank->id,
+            'project_id' => $project->id,
+            'transaction_date' => '2026-12-10',
+            'type' => 'income',
+            'category' => 'pembayaran_klien',
+            'amount' => 205040000,
+            'description' => 'Pembayaran Klien Test',
+        ]);
+
+        ConstructionTransaction::query()->create([
+            'ref_no' => 'PRC-1226-9001',
+            'account_id' => $dupKas->id,
+            'project_id' => $project->id,
+            'transaction_date' => '2026-12-11',
+            'type' => 'expense',
+            'category' => 'pembelian_material',
+            'amount' => 88347296,
+            'description' => 'Belanja Material Test',
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('construction.accounts.merge', $dupBank), [
+                'target_account_id' => $primary->id,
+                'include_opening_balance' => false,
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($admin)
+            ->post(route('construction.accounts.merge', $dupKas), [
+                'target_account_id' => $primary->id,
+                'include_opening_balance' => false,
+            ])
+            ->assertRedirect();
+
+        $this->assertDatabaseMissing('construction_accounts', ['id' => $dupBank->id]);
+        $this->assertDatabaseMissing('construction_accounts', ['id' => $dupKas->id]);
+        $this->assertSame(2, ConstructionTransaction::query()->where('account_id', $primary->id)->count());
+
+        $balances = app(ConstructionFinanceService::class)->computeAccountBalances();
+        $primaryRow = collect($balances['accounts'])->firstWhere('id', $primary->id);
+        $this->assertSame(131692704, $primaryRow['balance']);
+        $this->assertSame(15000000, $balances['company_virtual_balance']);
+
+        // Importing CSV with Metode = "Bank BCA" must reuse BNK-0001 instead of creating BNK-0002
+        $tmpCsv = tempnam(sys_get_temp_dir(), 'holsite_pay_');
+        file_put_contents($tmpCsv, implode("\n", [
+            'Tanggal,Klien,Kategori,Milestone,Jumlah,Metode,Referensi',
+            '2026-12-15,Tommy,Termin,Termin 2,10000000,Bank BCA,',
+        ]));
+
+        try {
+            $summary = app(HolsiteCsvImportService::class)->importForProject(
+                $project,
+                ['pembayaran' => $tmpCsv],
+                [],
+                $admin->id,
+            );
+            $this->assertSame(0, $summary['accounts_created']);
+            $this->assertSame(1, ConstructionAccount::query()->count());
+        } finally {
+            @unlink($tmpCsv);
+        }
     }
 }

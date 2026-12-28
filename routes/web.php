@@ -136,6 +136,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/master-data/seed-defaults', [ConstructionController::class, 'seedDefaults'])->name('master-data.seed');
         Route::post('/master-data/accounts', [ConstructionController::class, 'storeAccount'])->name('accounts.store');
         Route::put('/master-data/accounts/{account}', [ConstructionController::class, 'updateAccount'])->name('accounts.update');
+        Route::post('/master-data/accounts/{account}/merge', [ConstructionController::class, 'mergeAccount'])->name('accounts.merge');
         Route::delete('/master-data/accounts/{account}', [ConstructionController::class, 'destroyAccount'])->name('accounts.destroy');
         Route::post('/master-data/suppliers', [ConstructionController::class, 'storeSupplier'])->name('suppliers.store');
         Route::put('/master-data/suppliers/{supplier}', [ConstructionController::class, 'updateSupplier'])->name('suppliers.update');
