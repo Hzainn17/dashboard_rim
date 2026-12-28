@@ -130,15 +130,15 @@ export default function ConstructionOfficeIndex() {
         {
             title: 'Migrasi Data',
             description:
-                'Catat kondisi usaha saat pindah ke RIM Konstruksi: saldo rekening, proyek berjalan, Perusahaan / Kantor.',
-            badge: 'SEGERA',
-            badgeClass: 'bg-amber-50 text-amber-700',
+                'Impor otomatis data proyek berjalan dari file CSV ekspor Holsite (Pembayaran, Pembelian, Absensi, Payroll, Subkon, Material).',
+            badge: 'MIGRASI',
+            badgeClass: 'bg-orange-50 text-orange-700',
             icon: ArrowLeftRight,
-            iconBoxClass: 'bg-orange-200/80 text-orange-600',
-            hoverClass: '',
-            footerHoverClass: '',
-            disabled: true,
-            footerText: 'Segera Hadir',
+            iconBoxClass: 'bg-[#EA580C] text-white',
+            hoverClass: 'hover:border-orange-300 hover:shadow-[0_8px_24px_-8px_rgba(234,88,12,0.28)]',
+            footerHoverClass: 'group-hover:text-orange-700',
+            href: route('construction.office.migration'),
+            footerText: 'Buka Modul',
         },
     ];
 

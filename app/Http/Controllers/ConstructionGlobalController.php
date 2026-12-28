@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\Attendance;
 use App\Models\ConstructionClientPayment;
 use App\Models\ConstructionDailyReport;
@@ -21,7 +22,9 @@ use App\Models\Employee;
 use App\Models\Project;
 use App\Models\User;
 use App\Services\ConstructionFinanceService;
+use App\Services\HolsiteCsvImportService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -31,7 +34,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ConstructionGlobalController extends Controller
 {
-    public function __construct(public ConstructionFinanceService $finance) {}
+    public function __construct(
+        public ConstructionFinanceService $finance,
+        public HolsiteCsvImportService $holsiteImporter,
+    ) {}
 
     /**
      * Authorize access to global RIM Konstruksi modules (Super Admin & Admin only).
@@ -114,6 +120,111 @@ class ConstructionGlobalController extends Controller
         $this->authorizeWorkspace($request);
 
         return Inertia::render('Construction/Office/Index');
+    }
+
+    /**
+     * Display the Holsite CSV Data Migration wizard (/konstruksi/kantor/migrasi-data).
+     */
+    public function officeMigration(Request $request): Response
+    {
+        $this->authorizeWorkspace($request);
+        $projects = $this->accessibleFieldProjects();
+        $balances = $this->finance->computeAccountBalances();
+
+        return Inertia::render('Construction/Office/Migration', [
+            'projects' => $projects->map(fn (Project $p): array => [
+                'id' => $p->id,
+                'code' => $p->resolvedProjectCode(),
+                'name' => $p->name,
+                'client_name' => $p->client_name,
+                'status' => $p->status,
+                'estimated_budget' => (int) ($p->estimated_budget ?? 0),
+                'retention_percent' => (float) ($p->retention_percent ?? 0),
+                'terms' => $p->constructionClientTerms->map(fn ($t): array => [
+                    'name' => $t->name,
+                    'percentage' => (float) $t->percentage,
+                    'amount' => (int) $t->amount,
+                    'target_date' => $t->target_date?->format('Y-m-d') ?? '',
+                ])->values()->all(),
+            ])->values()->all(),
+            'accounts' => collect($balances['accounts'] ?? [])->map(fn (array $a): array => [
+                'id' => $a['id'],
+                'code' => $a['code'],
+                'name' => $a['name'],
+                'account_type' => $a['account_type'],
+                'balance' => (int) $a['balance'],
+            ])->values()->all(),
+            'migrationSummary' => $request->session()->get('migration_summary'),
+        ]);
+    }
+
+    /**
+     * Process Holsite CSV uploads & optional contract updates for a target project.
+     */
+    public function storeOfficeMigration(Request $request): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request);
+
+        $validated = $request->validate([
+            'project_id' => ['required', 'exists:projects,id'],
+            'default_account_id' => ['nullable', 'exists:construction_accounts,id'],
+            'estimated_budget' => ['nullable', 'integer', 'min:0'],
+            'retention_percent' => ['nullable', 'numeric', 'min:0', 'max:50'],
+            'terms' => ['nullable', 'array'],
+            'terms.*.name' => ['required_with:terms', 'string', 'max:120'],
+            'terms.*.percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'terms.*.amount' => ['required_with:terms', 'integer', 'min:0'],
+            'terms.*.target_date' => ['nullable', 'date'],
+            'pembayaran_csv' => ['nullable', 'file', 'mimes:csv,txt', 'max:10240'],
+            'pembelian_csv' => ['nullable', 'file', 'mimes:csv,txt', 'max:10240'],
+            'absensi_csv' => ['nullable', 'file', 'mimes:csv,txt', 'max:10240'],
+            'payroll_csv' => ['nullable', 'file', 'mimes:csv,txt', 'max:10240'],
+            'subkontraktor_csv' => ['nullable', 'file', 'mimes:csv,txt', 'max:10240'],
+            'material_csv' => ['nullable', 'file', 'mimes:csv,txt', 'max:10240'],
+        ]);
+
+        $project = Project::query()->findOrFail((int) $validated['project_id']);
+        abort_unless($project->hasFieldSite(), 404);
+
+        $files = array_filter([
+            'pembayaran' => $request->file('pembayaran_csv')?->getRealPath() ?: null,
+            'pembelian' => $request->file('pembelian_csv')?->getRealPath() ?: null,
+            'absensi' => $request->file('absensi_csv')?->getRealPath() ?: null,
+            'payroll' => $request->file('payroll_csv')?->getRealPath() ?: null,
+            'subkontraktor' => $request->file('subkontraktor_csv')?->getRealPath() ?: null,
+            'material' => $request->file('material_csv')?->getRealPath() ?: null,
+        ]);
+
+        $hasContractUpdate = (! empty($validated['estimated_budget']) && (int) $validated['estimated_budget'] > 0)
+            || ! empty($validated['terms']);
+
+        if ($files === [] && ! $hasContractUpdate) {
+            return redirect()->back()->with('error', 'Unggah minimal 1 file CSV Holsite atau ubah pengaturan kontrak terlebih dahulu.');
+        }
+
+        $summary = $this->holsiteImporter->importForProject(
+            $project,
+            $files,
+            [
+                'default_account_id' => $validated['default_account_id'] ?? null,
+                'estimated_budget' => $validated['estimated_budget'] ?? null,
+                'retention_percent' => $validated['retention_percent'] ?? null,
+                'terms' => $validated['terms'] ?? [],
+            ],
+            $user->id,
+        );
+
+        ActivityLog::record(
+            action: 'construction_holsite_migration',
+            description: "{$user->name} menjalankan migrasi CSV Holsite ke proyek {$project->name} ({$project->resolvedProjectCode()})",
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()
+            ->route('construction.office.migration')
+            ->with('success', "Migrasi data Holsite ke proyek {$project->name} selesai.")
+            ->with('migration_summary', $summary);
     }
 
     /**
