@@ -235,12 +235,60 @@ class ConstructionController extends Controller
         $projectVirtualBalances = $canViewFinancials ? $this->finance->computeAccountBalances()['project_virtual_balances'] : [];
 
         $totalContractValue = 0;
+        $projectIds = $fieldProjects->pluck('id')->all();
+        $txByProject = ($canViewFinancials && $projectIds !== [])
+            ? ConstructionTransaction::query()
+                ->whereIn('project_id', $projectIds)
+                ->orderByDesc('transaction_date')
+                ->orderByDesc('id')
+                ->get(['id', 'project_id', 'ref_no', 'transaction_date', 'type', 'category', 'amount', 'description'])
+                ->groupBy('project_id')
+            : collect();
 
-        $projectsData = $fieldProjects->map(function (Project $p) use ($canViewFinancials, $projectVirtualBalances, &$totalContractValue): array {
+        $idMonthsShort = [
+            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
+            5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
+            9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        ];
+
+        $projectsData = $fieldProjects->map(function (Project $p) use ($canViewFinancials, $projectVirtualBalances, &$totalContractValue, $txByProject, $idMonthsShort): array {
             $metrics = $canViewFinancials ? $this->finance->computeProjectMetrics($p, $projectVirtualBalances) : null;
             if ($canViewFinancials) {
                 $totalContractValue += (int) ($p->estimated_budget ?? 0);
             }
+
+            $materialExpense = (int) ($metrics['expense_by_category']['pembelian_material'] ?? 0);
+            $totalExpense = (int) ($metrics['total_expenses'] ?? 0);
+            $operationalExpense = max(0, $totalExpense - $materialExpense);
+
+            $recentTimeline = $canViewFinancials
+                ? ($txByProject->get($p->id, collect()))
+                    ->take(5)
+                    ->map(function (ConstructionTransaction $tx) use ($idMonthsShort): array {
+                        $tag = match ($tx->category) {
+                            'pembayaran_klien' => 'PAYMENT',
+                            'pembelian_material' => 'PURCHASE',
+                            'gaji_upah', 'kasbon' => 'PAYROLL',
+                            'subkon' => 'SUBKON',
+                            'sewa_alat' => 'EQUIPMENT',
+                            default => 'MUTASI',
+                        };
+                        $shortDate = $tx->transaction_date
+                            ? $tx->transaction_date->format('d').' '.($idMonthsShort[(int) $tx->transaction_date->month] ?? $tx->transaction_date->format('M'))
+                            : '-';
+                        $catLabel = ConstructionTransaction::CATEGORIES[$tx->category] ?? ucfirst($tx->category);
+
+                        return [
+                            'tag' => $tag,
+                            'title' => $catLabel,
+                            'subtitle' => $tx->description,
+                            'amount' => (int) $tx->amount,
+                            'short_date' => $shortDate,
+                        ];
+                    })
+                    ->values()
+                    ->all()
+                : [];
 
             return [
                 'id' => $p->id,
@@ -249,20 +297,28 @@ class ConstructionController extends Controller
                 'client_name' => $p->client_name,
                 'client_phone' => $p->client_phone,
                 'location' => $p->cleanLocation(),
+                'maps_url' => $p->maps_url,
                 'google_maps_url' => $p->googleMapsUrl(),
                 'cover_image_url' => $p->cover_image_url,
                 'project_type' => $p->project_type ?? 'pembangunan',
                 'construction_type' => $p->construction_type ?: 'Bangunan',
                 'status' => $p->status,
                 'progress_percent' => (int) ($p->progress_percent ?? 0),
+                'description' => $p->description,
+                'terms_count' => $p->constructionClientTerms->count(),
                 'estimated_budget' => $canViewFinancials ? (int) ($p->estimated_budget ?? 0) : null,
                 'retention_percent' => $canViewFinancials ? (float) ($p->retention_percent ?? 0) : null,
                 'billing_percent' => $canViewFinancials ? ($metrics['billing_percent'] ?? 0) : null,
-                'total_expenses' => $canViewFinancials ? ($metrics['total_expenses'] ?? 0) : null,
+                'total_inflow' => $canViewFinancials ? ($metrics['total_inflow'] ?? 0) : null,
+                'total_expenses' => $canViewFinancials ? $totalExpense : null,
+                'running_profit' => $canViewFinancials ? ($metrics['running_profit'] ?? 0) : null,
+                'material_expense' => $canViewFinancials ? $materialExpense : null,
+                'operational_expense' => $canViewFinancials ? $operationalExpense : null,
                 'est_margin' => $canViewFinancials ? ($metrics['est_margin'] ?? 0) : null,
                 'est_margin_percent' => $canViewFinancials ? ($metrics['est_margin_percent'] ?? 0) : null,
                 'health' => $canViewFinancials ? ($metrics['health'] ?? 'Sehat') : null,
                 'start_date' => $p->start_date?->format('Y-m-d'),
+                'start_date_formatted' => $p->start_date?->translatedFormat('d M Y'),
                 'due_date' => $p->due_date?->format('Y-m-d'),
                 'due_date_formatted' => $p->due_date?->translatedFormat('d M Y'),
                 'owner_id' => $p->owner_id,
@@ -272,6 +328,7 @@ class ConstructionController extends Controller
                     'name' => $m->name,
                     'photo_url' => $m->photo_url ?: $m->resolvedPortraitUrl(),
                 ])->values()->all(),
+                'recent_timeline' => $recentTimeline,
             ];
         })->values();
 
@@ -382,6 +439,118 @@ class ConstructionController extends Controller
         return redirect()
             ->route('construction.projects.show', $project->id)
             ->with('success', "Proyek konstruksi {$project->name} ({$project->project_code}) berhasil dibuat.");
+    }
+
+    /**
+     * Update basic construction project info, contract value, retention, and timeline from directory modal.
+     */
+    public function updateProject(Request $request, Project $project): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request, true);
+        abort_unless($project->hasFieldSite(), 404);
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'client_name' => ['required', 'string', 'max:255'],
+            'client_phone' => ['nullable', 'string', 'max:64'],
+            'location' => ['nullable', 'string', 'max:255'],
+            'maps_url' => ['nullable', 'url', 'max:1000'],
+            'construction_type' => ['required', 'string', 'max:64'],
+            'owner_id' => ['nullable', 'exists:users,id'],
+            'start_date' => ['required', 'date'],
+            'due_date' => ['required', 'date', 'after_or_equal:start_date'],
+            'estimated_budget' => ['required', 'integer', 'min:0'],
+            'retention_percent' => ['nullable', 'numeric', 'min:0', 'max:50'],
+            'status' => ['required', Rule::in(['planning', 'ongoing', 'review', 'retention', 'done_unpaid', 'on_hold', 'done'])],
+            'progress_percent' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'description' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $normalizedLoc = Project::normalizeLocationAndMaps(
+            $validated['location'] ?? null,
+            $validated['maps_url'] ?? $project->maps_url,
+        );
+
+        $project->update([
+            'name' => trim($validated['name']),
+            'client_name' => trim($validated['client_name']),
+            'client_phone' => $validated['client_phone'] ?? $project->client_phone,
+            'location' => $normalizedLoc['location'],
+            'maps_url' => $normalizedLoc['maps_url'],
+            'construction_type' => $validated['construction_type'],
+            'category' => $validated['construction_type'],
+            'owner_id' => $validated['owner_id'] ?: $project->owner_id,
+            'start_date' => $validated['start_date'],
+            'due_date' => $validated['due_date'],
+            'estimated_budget' => (int) $validated['estimated_budget'],
+            'retention_percent' => (float) ($validated['retention_percent'] ?? 0),
+            'status' => $validated['status'],
+            'progress_percent' => isset($validated['progress_percent']) ? (int) $validated['progress_percent'] : (int) $project->progress_percent,
+            'description' => array_key_exists('description', $validated) ? $validated['description'] : $project->description,
+        ]);
+
+        ActivityLog::record(
+            action: 'construction_project_updated',
+            description: "{$user->name} memperbarui proyek {$project->name} ({$project->resolvedProjectCode()})",
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Proyek {$project->name} berhasil diperbarui.");
+    }
+
+    /**
+     * Quick-update a construction project's status from the directory action menu.
+     */
+    public function updateProjectStatus(Request $request, Project $project): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request, true);
+        abort_unless($project->hasFieldSite(), 404);
+
+        $validated = $request->validate([
+            'status' => ['required', Rule::in(['planning', 'ongoing', 'review', 'retention', 'done_unpaid', 'on_hold', 'done'])],
+        ]);
+
+        $newStatus = (string) $validated['status'];
+        $updates = ['status' => $newStatus];
+        if ($newStatus === 'done' && (int) $project->progress_percent < 100) {
+            $updates['progress_percent'] = 100;
+        }
+
+        $project->update($updates);
+
+        ActivityLog::record(
+            action: 'construction_project_status',
+            description: "{$user->name} mengubah status proyek {$project->name} ({$project->resolvedProjectCode()}) ke {$newStatus}",
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Status proyek {$project->name} berhasil diperbarui.");
+    }
+
+    /**
+     * Permanently delete a construction project from the directory action menu.
+     */
+    public function destroyProject(Request $request, Project $project): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request, true);
+        abort_unless($project->hasFieldSite(), 404);
+
+        $name = $project->name;
+        $code = $project->resolvedProjectCode();
+
+        DB::transaction(function () use ($project, $user, $name, $code): void {
+            ActivityLog::record(
+                action: 'construction_project_deleted',
+                description: "{$user->name} menghapus proyek {$name} ({$code})",
+                reference: null,
+                user: $user,
+            );
+            $project->delete();
+        });
+
+        return redirect()->back()->with('success', "Proyek {$name} ({$code}) berhasil dihapus.");
     }
 
     /**

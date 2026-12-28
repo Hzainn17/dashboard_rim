@@ -1,26 +1,34 @@
 import * as React from 'react';
-import { useMemo, useState } from 'react';
-import { Head, Link, useForm } from '@inertiajs/react';
+import { useEffect, useMemo, useState } from 'react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     Building2,
     Calendar,
     CheckCircle2,
     ChevronRight,
     ExternalLink,
+    Eye,
     FolderPlus,
     HardHat,
     ImagePlus,
     LayoutGrid,
     List,
     MapPin,
+    MoreVertical,
     Plus,
     ShieldCheck,
     Sparkles,
+    SquarePen,
     Trash2,
     Users,
     Wallet,
     X,
 } from 'lucide-react';
+import {
+    ProjectDetailModal,
+    ProjectDirectoryItem,
+    ProjectEditModal,
+} from '@/Components/construction/ProjectQuickModals';
 import { MemberAvatar } from '@/Components/dashboard/member-avatar';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { formatCompactRp, formatRp, PROJECT_STATUS_META } from '@/lib/construction';
@@ -28,38 +36,7 @@ import { prepareWebImage } from '@/lib/image-upload';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 
-interface ProjectMemberItem {
-    id: number;
-    name: string;
-    photo_url?: string | null;
-}
-
-interface ProjectItem {
-    id: number;
-    project_code: string;
-    name: string;
-    client_name: string;
-    client_phone: string | null;
-    location: string | null;
-    google_maps_url: string | null;
-    cover_image_url: string | null;
-    project_type: string;
-    construction_type: string;
-    status: string;
-    progress_percent: number;
-    estimated_budget: number | null;
-    retention_percent: number | null;
-    billing_percent: number | null;
-    total_expenses: number | null;
-    est_margin: number | null;
-    est_margin_percent: number | null;
-    health: string | null;
-    start_date: string | null;
-    due_date: string | null;
-    due_date_formatted: string | null;
-    owner_name: string;
-    members: ProjectMemberItem[];
-}
+type ProjectItem = ProjectDirectoryItem;
 
 interface TermDraft {
     name: string;
@@ -105,6 +82,145 @@ export default function ConstructionProjectsIndex({
     const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
     const [modalOpen, setModalOpen] = useState(false);
     const [coverPreview, setCoverPreview] = useState<string | null>(null);
+    const [detailProject, setDetailProject] = useState<ProjectItem | null>(null);
+    const [editProject, setEditProject] = useState<ProjectItem | null>(null);
+    const [menuProjectId, setMenuProjectId] = useState<number | null>(null);
+    const [statusSubmenuOpen, setStatusSubmenuOpen] = useState(false);
+
+    useEffect(() => {
+        if (menuProjectId === null) {
+            setStatusSubmenuOpen(false);
+            return;
+        }
+        const handleOutside = () => {
+            setMenuProjectId(null);
+            setStatusSubmenuOpen(false);
+        };
+        document.addEventListener('click', handleOutside);
+        return () => document.removeEventListener('click', handleOutside);
+    }, [menuProjectId]);
+
+    const handleQuickStatus = (projectId: number, status: string) => {
+        setMenuProjectId(null);
+        setStatusSubmenuOpen(false);
+        router.patch(
+            route('construction.projects.status', projectId),
+            { status },
+            { preserveScroll: true },
+        );
+    };
+
+    const handleDeleteProject = (p: ProjectItem) => {
+        setMenuProjectId(null);
+        if (!window.confirm(`Hapus proyek "${p.name}" (${p.project_code}) dari daftar aktif?`)) {
+            return;
+        }
+        router.delete(route('construction.projects.destroy', p.id), {
+            preserveScroll: true,
+        });
+    };
+
+    const renderActionButtons = (p: ProjectItem, alignUp = false) => (
+        <div
+            className="relative flex shrink-0 items-center gap-0.5"
+            onClick={(e) => e.stopPropagation()}
+        >
+            <button
+                type="button"
+                title="Detail Proyek"
+                aria-label="Detail Proyek"
+                onClick={() => setDetailProject(p)}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-sky-50 hover:text-[#0B66B8]"
+            >
+                <Eye className="h-3.5 w-3.5" />
+            </button>
+            {canViewFinancials && (
+                <>
+                    <button
+                        type="button"
+                        title="Edit Proyek"
+                        aria-label="Edit Proyek"
+                        onClick={() => setEditProject(p)}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-sky-50 hover:text-[#0B66B8]"
+                    >
+                        <SquarePen className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                        type="button"
+                        title="Aksi Lainnya"
+                        aria-label="Aksi Lainnya"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setStatusSubmenuOpen(false);
+                            setMenuProjectId((cur) => (cur === p.id ? null : p.id));
+                        }}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                    >
+                        <MoreVertical className="h-3.5 w-3.5" />
+                    </button>
+
+                    {menuProjectId === p.id && (
+                        <div
+                            onClick={(e) => e.stopPropagation()}
+                            className={cn(
+                                'absolute right-0 z-30 w-48 overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-1.5 text-xs shadow-xl',
+                                alignUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5',
+                            )}
+                        >
+                            <button
+                                type="button"
+                                onClick={() => setStatusSubmenuOpen((v) => !v)}
+                                className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left font-medium text-slate-700 transition hover:bg-slate-50"
+                            >
+                                <span>Ubah Status</span>
+                                <ChevronRight
+                                    className={cn(
+                                        'h-3.5 w-3.5 text-slate-400 transition-transform',
+                                        statusSubmenuOpen && 'rotate-90',
+                                    )}
+                                />
+                            </button>
+                            {statusSubmenuOpen && (
+                                <div className="my-1 space-y-0.5 rounded-xl bg-slate-50 p-1">
+                                    {Object.entries(PROJECT_STATUS_META).map(([key, meta]) => (
+                                        <button
+                                            key={key}
+                                            type="button"
+                                            onClick={() => handleQuickStatus(p.id, key)}
+                                            className={cn(
+                                                'flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-medium transition hover:bg-white',
+                                                p.status === key ? 'bg-white font-bold text-[#0B66B8]' : 'text-slate-600',
+                                            )}
+                                        >
+                                            <span className={cn('h-1.5 w-1.5 rounded-full', meta.dotClass)} />
+                                            {meta.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => handleQuickStatus(p.id, 'done')}
+                                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium text-slate-700 transition hover:bg-emerald-50 hover:text-emerald-700"
+                            >
+                                <CheckCircle2 className="h-3.5 w-3.5 text-slate-400" />
+                                Tandai Selesai
+                            </button>
+                            <div className="my-1 border-t border-slate-100" />
+                            <button
+                                type="button"
+                                onClick={() => handleDeleteProject(p)}
+                                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-semibold text-rose-600 transition hover:bg-rose-50"
+                            >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Hapus Proyek
+                            </button>
+                        </div>
+                    )}
+                </>
+            )}
+        </div>
+    );
 
     const todayIso = new Date().toISOString().slice(0, 10);
     const defaultEndIso = new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10);
@@ -535,13 +651,15 @@ export default function ConstructionProjectsIndex({
                             const estMarginPct = p.est_margin_percent ?? 0;
 
                             return (
-                                <Link
+                                <div
                                     key={p.id}
-                                    href={route('construction.projects.show', p.id)}
-                                    className="group flex flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-[0_14px_32px_-12px_rgba(15,61,145,0.22)]"
+                                    className="group flex flex-col rounded-3xl border border-slate-200/80 bg-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-[0_14px_32px_-12px_rgba(15,61,145,0.22)]"
                                 >
                                     {/* Cover Photo Banner */}
-                                    <div className="relative h-44 w-full overflow-hidden bg-gradient-to-br from-[#0B172A] via-[#122647] to-[#1B3E75]">
+                                    <Link
+                                        href={route('construction.projects.show', p.id)}
+                                        className="relative block h-44 w-full overflow-hidden rounded-t-3xl bg-gradient-to-br from-[#0B172A] via-[#122647] to-[#1B3E75]"
+                                    >
                                         {p.cover_image_url ? (
                                             <img
                                                 src={p.cover_image_url}
@@ -586,7 +704,7 @@ export default function ConstructionProjectsIndex({
                                                 Klien: <span className="font-medium text-white">{p.client_name}</span>
                                             </p>
                                         </div>
-                                    </div>
+                                    </Link>
 
                                     {/* Refined Cool-Slate Card Body */}
                                     <div className="flex flex-1 flex-col justify-between gap-3.5 p-4">
@@ -719,13 +837,19 @@ export default function ConstructionProjectsIndex({
                                                     {p.due_date_formatted || '—'}
                                                 </span>
                                             </div>
-                                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition group-hover:bg-gradient-to-r group-hover:from-[#0F3D91] group-hover:to-[#1D63DC] group-hover:text-white">
-                                                Buka Hub
-                                                <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                                            </span>
+                                            <div className="flex shrink-0 items-center gap-1.5">
+                                                {renderActionButtons(p, true)}
+                                                <Link
+                                                    href={route('construction.projects.show', p.id)}
+                                                    className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-gradient-to-r hover:from-[#0F3D91] hover:to-[#1D63DC] hover:text-white"
+                                                >
+                                                    Hub
+                                                    <ChevronRight className="h-3.5 w-3.5" />
+                                                </Link>
+                                            </div>
                                         </div>
                                     </div>
-                                </Link>
+                                </div>
                             );
                         })}
                     </div>
@@ -841,13 +965,16 @@ export default function ConstructionProjectsIndex({
                                                     {p.due_date_formatted || '—'}
                                                 </td>
                                                 <td className="px-5 py-3 text-right">
-                                                    <Link
-                                                        href={route('construction.projects.show', p.id)}
-                                                        className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-lg bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-gradient-to-r hover:from-[#0F3D91] hover:to-[#1D63DC] hover:text-white"
-                                                    >
-                                                        Buka Hub
-                                                        <ChevronRight className="h-3 w-3" />
-                                                    </Link>
+                                                    <div className="inline-flex items-center justify-end gap-1.5">
+                                                        {renderActionButtons(p, false)}
+                                                        <Link
+                                                            href={route('construction.projects.show', p.id)}
+                                                            className="inline-flex items-center gap-0.5 whitespace-nowrap rounded-lg bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-gradient-to-r hover:from-[#0F3D91] hover:to-[#1D63DC] hover:text-white"
+                                                        >
+                                                            Buka Hub
+                                                            <ChevronRight className="h-3 w-3" />
+                                                        </Link>
+                                                    </div>
                                                 </td>
                                             </tr>
                                         );
@@ -1186,6 +1313,17 @@ export default function ConstructionProjectsIndex({
                     </div>
                 </div>
             )}
+            {/* Detail & Edit Modals (Holsite 1:1) */}
+            <ProjectDetailModal
+                project={detailProject}
+                canViewFinancials={canViewFinancials}
+                onClose={() => setDetailProject(null)}
+            />
+            <ProjectEditModal
+                project={editProject}
+                pics={pics}
+                onClose={() => setEditProject(null)}
+            />
         </ConstructionShell>
     );
 }

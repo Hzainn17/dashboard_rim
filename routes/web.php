@@ -66,6 +66,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::prefix('konstruksi')->name('construction.')->group(function () {
         Route::get('/proyek', [ConstructionController::class, 'projects'])->name('projects.index');
         Route::post('/proyek', [ConstructionController::class, 'storeProject'])->name('projects.store');
+        Route::put('/proyek/{project}', [ConstructionController::class, 'updateProject'])->name('projects.update');
+        Route::patch('/proyek/{project}/status', [ConstructionController::class, 'updateProjectStatus'])->name('projects.status');
+        Route::delete('/proyek/{project}', [ConstructionController::class, 'destroyProject'])->name('projects.destroy');
         Route::get('/proyek/{project}', [ConstructionProjectController::class, 'show'])->name('projects.show');
         Route::put('/proyek/{project}/settings', [ConstructionProjectController::class, 'updateSettings'])->name('projects.settings');
         Route::put('/proyek/{project}/terms', [ConstructionProjectController::class, 'syncTerms'])->name('projects.terms.sync');

@@ -363,4 +363,59 @@ class ConstructionHolsiteMigrationTest extends TestCase
             @unlink($tmpCsv);
         }
     }
+
+    public function test_project_directory_update_status_and_delete(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $project = Project::factory()->create([
+            'project_code' => 'PRJ-090',
+            'name' => 'Rumah Awal',
+            'client_name' => 'Pak Awal',
+            'project_type' => 'pembangunan',
+            'construction_type' => 'Bangunan Baru',
+            'status' => 'ongoing',
+            'progress_percent' => 35,
+            'estimated_budget' => 101680000,
+            'start_date' => '2026-11-13',
+            'due_date' => '2027-08-13',
+            'owner_id' => $admin->id,
+        ]);
+
+        $this->actingAs($admin)
+            ->put(route('construction.projects.update', $project), [
+                'name' => 'Tommy House Design & Construction',
+                'client_name' => 'Bpk. Tommy',
+                'location' => 'Bandung, Gedebage',
+                'construction_type' => 'Renovasi',
+                'owner_id' => $admin->id,
+                'start_date' => '2026-11-13',
+                'due_date' => '2027-08-13',
+                'estimated_budget' => 1016800000,
+                'retention_percent' => 5,
+                'status' => 'ongoing',
+                'progress_percent' => 40,
+            ])
+            ->assertRedirect();
+
+        $fresh = $project->fresh();
+        $this->assertSame('Tommy House Design & Construction', $fresh->name);
+        $this->assertSame('Renovasi', $fresh->construction_type);
+        $this->assertSame(1016800000, (int) $fresh->estimated_budget);
+        $this->assertSame(40, (int) $fresh->progress_percent);
+
+        $this->actingAs($admin)
+            ->patch(route('construction.projects.status', $project), [
+                'status' => 'done',
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('done', $project->fresh()->status);
+        $this->assertSame(100, (int) $project->fresh()->progress_percent);
+
+        $this->actingAs($admin)
+            ->delete(route('construction.projects.destroy', $project))
+            ->assertRedirect();
+
+        $this->assertSoftDeleted('projects', ['id' => $project->id]);
+    }
 }
