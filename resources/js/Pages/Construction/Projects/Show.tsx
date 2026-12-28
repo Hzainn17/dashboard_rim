@@ -35,6 +35,7 @@ import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { ProjectAttendanceTab } from '@/Components/construction/ProjectAttendanceTab';
 import { ProjectDailyReportsTab } from '@/Components/construction/ProjectDailyReportsTab';
 import { ProjectEquipmentTab } from '@/Components/construction/ProjectEquipmentTab';
+import { ProjectOverviewTab } from '@/Components/construction/ProjectOverviewTab';
 import { ProjectPayrollTab } from '@/Components/construction/ProjectPayrollTab';
 import { ProjectReportsTab } from '@/Components/construction/ProjectReportsTab';
 import { ProjectSubcontractorsTab } from '@/Components/construction/ProjectSubcontractorsTab';
@@ -206,6 +207,12 @@ interface DebtRow {
 interface Props extends PageProps {
     canViewFinancials: boolean;
     activeTab: HubTab;
+    initialReportId?: number | null;
+    overviewMeta?: {
+        today_workers_present: number;
+        weekly_avg_expense: number;
+        pic_name: string | null;
+    };
     todayIso: string;
     project: ProjectDetail;
     metrics: ProjectMetrics | null;
@@ -271,6 +278,12 @@ interface Props extends PageProps {
 export default function ConstructionProjectShow({
     canViewFinancials,
     activeTab: initialTab,
+    initialReportId = null,
+    overviewMeta = {
+        today_workers_present: 0,
+        weekly_avg_expense: 0,
+        pic_name: null,
+    },
     todayIso,
     project,
     metrics,
@@ -928,7 +941,7 @@ export default function ConstructionProjectShow({
                                 ))}
                         </div>
                     </>
-                ) : (
+                ) : tab === 'overview' || tab === 'daily-reports' ? null : (
                     /* VIEW 2: DEDICATED MODULE SUB-PAGE WITH CLEAN BACK-TO-HUB HEADER */
                     <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
                         <div className="flex items-center gap-3">
@@ -1006,151 +1019,14 @@ export default function ConstructionProjectShow({
 
                 {/* TAB 1: OVERVIEW */}
                 {tab === 'overview' && (
-                    <div className="space-y-5">
-                        {canViewFinancials && metrics ? (
-                            <>
-                                {/* 4 Core Project Financial Cards */}
-                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                                    <div className="rounded-2xl border border-slate-200 bg-gradient-to-br from-[#0F1D36] to-[#1B3158] p-4 text-white shadow-sm">
-                                        <p className="text-[11px] font-semibold text-slate-300 uppercase">
-                                            Estimasi Margin Proyek
-                                        </p>
-                                        <p
-                                            className={cn(
-                                                'font-num mt-1.5 text-xl font-bold',
-                                                metrics.est_margin < 0 ? 'text-rose-300' : 'text-white',
-                                            )}
-                                        >
-                                            {formatRp(metrics.est_margin)}
-                                        </p>
-                                        <p className="mt-1 text-[11px] text-amber-300">
-                                            {metrics.est_margin_percent}% dari nilai kontrak (sudah potong hutang)
-                                        </p>
-                                    </div>
-
-                                    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                                        <p className="text-[11px] font-semibold text-slate-500 uppercase">
-                                            Nilai Kontrak &amp; Dana Masuk
-                                        </p>
-                                        <p className="font-num mt-1.5 text-lg font-bold text-slate-900">
-                                            {formatRp(metrics.contract_value)}
-                                        </p>
-                                        <p className="mt-1 text-[11px] text-emerald-700">
-                                            Masuk: {formatRp(metrics.client_paid)} ({metrics.billing_percent}%)
-                                        </p>
-                                    </div>
-
-                                    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                                        <p className="text-[11px] font-semibold text-slate-500 uppercase">
-                                            Pengeluaran + Tanggungan
-                                        </p>
-                                        <p className="font-num mt-1.5 text-lg font-bold text-slate-900">
-                                            {formatRp(metrics.total_expenses)}
-                                        </p>
-                                        <p className="mt-1 text-[11px] text-rose-600">
-                                            Hutang belum bayar: {formatRp(metrics.unpaid_payables)}
-                                        </p>
-                                    </div>
-
-                                    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                                        <p className="text-[11px] font-semibold text-slate-500 uppercase">
-                                            Saldo Virtual Proyek
-                                        </p>
-                                        <p className="font-num mt-1.5 text-lg font-bold text-slate-900">
-                                            {formatRp(metrics.virtual_balance)}
-                                        </p>
-                                        <p className="mt-1 text-[11px] text-slate-500">
-                                            Kas bebas: <strong className="font-num">{formatRp(metrics.free_cash)}</strong>
-                                        </p>
-                                    </div>
-                                </div>
-
-                                {/* Expense Breakdown + Activity Feed */}
-                                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                                    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7">
-                                        <h2 className="text-sm font-bold text-slate-900">
-                                            Pengeluaran per Kategori (7 Pos Konstruksi)
-                                        </h2>
-                                        <p className="text-[11px] text-slate-500">
-                                            Total terbayar: <strong className="font-num text-slate-800">{formatRp(metrics.total_expenses)}</strong>
-                                        </p>
-                                        <div className="mt-4 space-y-3">
-                                            {EXPENSE_CATEGORY_META.map((cat) => {
-                                                const amt = metrics.expense_by_category[cat.key] ?? 0;
-                                                const pct =
-                                                    metrics.total_expenses > 0
-                                                        ? Math.round((amt / metrics.total_expenses) * 100)
-                                                        : 0;
-                                                return (
-                                                    <div key={cat.key} className="space-y-1">
-                                                        <div className="flex items-center justify-between text-xs">
-                                                            <span className="font-medium text-slate-700">{cat.label}</span>
-                                                            <span className="font-num font-semibold text-slate-900">
-                                                                {formatRp(amt)}{' '}
-                                                                <span className="text-[10.5px] font-normal text-slate-400">
-                                                                    ({pct}%)
-                                                                </span>
-                                                            </span>
-                                                        </div>
-                                                        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                                                            <div
-                                                                className={cn('h-full rounded-full', cat.barClass)}
-                                                                style={{ width: `${pct}%` }}
-                                                            />
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-
-                                    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-5">
-                                        <h2 className="text-sm font-bold text-slate-900">Aktivitas Terakhir Proyek</h2>
-                                        <div className="mt-3 space-y-2.5">
-                                            {activityFeed.length === 0 ? (
-                                                <p className="py-8 text-center text-xs text-slate-400">
-                                                    Belum ada aktivitas belanja atau pembayaran klien.
-                                                </p>
-                                            ) : (
-                                                activityFeed.map((a, idx) => (
-                                                    <button
-                                                        key={idx}
-                                                        type="button"
-                                                        onClick={() => openModule(a.tab)}
-                                                        className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 text-left transition hover:bg-slate-100"
-                                                    >
-                                                        <div className="min-w-0">
-                                                            <span
-                                                                className={cn(
-                                                                    'inline-block rounded px-1.5 py-0.5 text-[9.5px] font-bold',
-                                                                    a.tag === 'PAYMENT'
-                                                                        ? 'bg-emerald-100 text-emerald-800'
-                                                                        : 'bg-amber-100 text-amber-900',
-                                                                )}
-                                                            >
-                                                                {a.tag}
-                                                            </span>
-                                                            <p className="mt-0.5 truncate text-xs font-semibold text-slate-800">
-                                                                {a.title}
-                                                            </p>
-                                                            <p className="text-[10px] text-slate-400">{a.date_formatted}</p>
-                                                        </div>
-                                                        <span className="font-num shrink-0 text-xs font-bold text-slate-900">
-                                                            {formatCompactRp(a.amount)}
-                                                        </span>
-                                                    </button>
-                                                ))
-                                            )}
-                                        </div>
-                                    </div>
-                                </div>
-                            </>
-                        ) : (
-                            <div className="rounded-2xl border border-slate-200 bg-white p-6 text-xs text-slate-600">
-                                Anda masuk sebagai tim lapangan untuk proyek <strong>{project.name}</strong>. Gunakan tab <strong>Pembelian</strong> untuk mencatat nota belanja material dan <strong>Material Proyek</strong> untuk melihat rekap material yang sudah masuk ke lokasi.
-                            </div>
-                        )}
-                    </div>
+                    <ProjectOverviewTab
+                        project={project}
+                        metrics={metrics}
+                        canViewFinancials={canViewFinancials}
+                        overviewMeta={overviewMeta}
+                        onBackToHub={() => openModule('hub')}
+                        onOpenModule={(target) => openModule(target)}
+                    />
                 )}
 
                 {/* TAB 2: KEUANGAN & KAS PROYEK */}
@@ -1752,12 +1628,17 @@ export default function ConstructionProjectShow({
                 {tab === 'daily-reports' && (
                     <ProjectDailyReportsTab
                         projectId={project.id}
+                        projectCode={project.project_code}
+                        projectName={project.name}
                         projectProgressPercent={project.progress_percent}
                         todayIso={todayIso}
+                        initialReportId={initialReportId}
                         dailyReports={dailyReports}
                         workerAttendances={workerAttendances}
                         purchases={purchases}
+                        onBackToHub={() => openModule('hub')}
                         onOpenAttendanceTab={() => openModule('attendance')}
+                        onOpenPurchasesTab={() => openModule('purchases')}
                     />
                 )}
 

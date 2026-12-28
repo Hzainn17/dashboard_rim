@@ -157,11 +157,18 @@ export default function OfficeDailyReports({ summary, projects, reports }: Props
                                 ) : (
                                     filtered.map((rep) => (
                                         <tr key={rep.id} className="hover:bg-slate-50/70">
-                                            <td className="px-4 py-3 font-mono font-semibold text-slate-700">{rep.ref_no}</td>
+                                            <td className="px-4 py-3 font-mono font-semibold text-slate-700">
+                                                <Link
+                                                    href={`${route('construction.projects.show', rep.project_id)}?tab=daily-reports&report_id=${rep.id}`}
+                                                    className="text-[#12203B] hover:underline"
+                                                >
+                                                    {rep.ref_no}
+                                                </Link>
+                                            </td>
                                             <td className="px-4 py-3 text-slate-600">{rep.report_date_formatted}</td>
                                             <td className="px-4 py-3">
                                                 <Link
-                                                    href={route('construction.projects.show', rep.project_id)}
+                                                    href={`${route('construction.projects.show', rep.project_id)}?tab=daily-reports&report_id=${rep.id}`}
                                                     className="font-semibold text-[#12203B] hover:underline"
                                                 >
                                                     {rep.project_code} · {rep.project_name}

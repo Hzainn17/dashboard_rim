@@ -358,26 +358,57 @@ class ConstructionProjectController extends Controller
                 ])->values()->all()
             : [];
 
+        $idDays = [
+            Carbon::SUNDAY => 'MINGGU',
+            Carbon::MONDAY => 'SENIN',
+            Carbon::TUESDAY => 'SELASA',
+            Carbon::WEDNESDAY => 'RABU',
+            Carbon::THURSDAY => 'KAMIS',
+            Carbon::FRIDAY => 'JUMAT',
+            Carbon::SATURDAY => 'SABTU',
+        ];
+        $idMonthsShort = [
+            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
+            5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
+            9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        ];
+        $idMonthsLong = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ];
+
         $dailyReports = $project->constructionDailyReports()
             ->with('creator:id,name')
             ->get()
-            ->map(fn (ConstructionDailyReport $rep): array => [
-                'id' => $rep->id,
-                'ref_no' => $rep->ref_no,
-                'report_date' => $rep->report_date->format('Y-m-d'),
-                'report_date_formatted' => $rep->report_date->format('d M Y'),
-                'weather_morning' => $rep->weather_morning,
-                'weather_afternoon' => $rep->weather_afternoon,
-                'progress_percent' => $rep->progress_percent,
-                'status' => $rep->status ?: 'final',
-                'work_summary' => $rep->work_summary,
-                'work_items' => $rep->work_items ?? [],
-                'issues' => $rep->issues,
-                'tomorrow_plan' => $rep->tomorrow_plan,
-                'photos' => $rep->photos ?? [],
-                'creator_name' => $rep->creator?->name ?? 'Admin',
-                'auto_snapshot' => $this->phase2->buildDailyReportAutoSnapshot($project, $rep->report_date->format('Y-m-d')),
-            ])->values()->all();
+            ->map(function (ConstructionDailyReport $rep) use ($project, $idDays, $idMonthsShort, $idMonthsLong): array {
+                $d = $rep->report_date;
+                $dayUpper = $d ? ($idDays[$d->dayOfWeek] ?? strtoupper($d->format('l'))) : '-';
+                $dayTitle = ucfirst(strtolower($dayUpper));
+                $shortMonth = $d ? ($idMonthsShort[(int) $d->month] ?? $d->format('M')) : '';
+                $longMonth = $d ? ($idMonthsLong[(int) $d->month] ?? $d->format('F')) : '';
+
+                return [
+                    'id' => $rep->id,
+                    'ref_no' => $rep->ref_no,
+                    'report_date' => $d->format('Y-m-d'),
+                    'report_date_formatted' => $d->format('d M Y'),
+                    'report_day_name' => $dayUpper,
+                    'report_date_short' => $d->format('d')." {$shortMonth} ".$d->format('Y'),
+                    'report_date_long' => "{$dayTitle}, ".$d->format('d')." {$longMonth} ".$d->format('Y'),
+                    'weather_morning' => $rep->weather_morning,
+                    'weather_afternoon' => $rep->weather_afternoon,
+                    'progress_percent' => $rep->progress_percent,
+                    'status' => $rep->status ?: 'final',
+                    'work_summary' => $rep->work_summary,
+                    'work_items' => $rep->work_items ?? [],
+                    'issues' => $rep->issues,
+                    'tomorrow_plan' => $rep->tomorrow_plan,
+                    'photos' => $rep->photos ?? [],
+                    'creator_name' => $rep->creator?->name ?? 'Admin',
+                    'auto_snapshot' => $this->phase2->buildDailyReportAutoSnapshot($project, $d->format('Y-m-d')),
+                ];
+            })->values()->all();
 
         // Phase 3: Subcontracts (SPK), Equipment Rentals & Comparative Project Report
         $subcontracts = $canViewFinancials
@@ -576,9 +607,37 @@ class ConstructionProjectController extends Controller
                     'allocations' => [],
                 ])->values()->all();
 
+        $todayWorkersPresent = ConstructionWorkerAttendance::query()
+            ->where('project_id', $project->id)
+            ->whereDate('attendance_date', $today->format('Y-m-d'))
+            ->whereIn('status', ['present', 'half_day'])
+            ->count();
+
+        $earliestExpenseDate = ConstructionTransaction::query()
+            ->where('project_id', $project->id)
+            ->where('type', 'expense')
+            ->min('transaction_date');
+
+        $startRef = $earliestExpenseDate
+            ? Carbon::parse((string) $earliestExpenseDate)
+            : ($project->start_date ?: $project->created_at ?: $today);
+        $activeDays = max(1, (int) $startRef->diffInDays($today) + 1);
+        $activeWeeks = max(1, (int) ceil($activeDays / 7));
+        $weeklyAvgExpense = $metrics ? round(((int) $metrics['total_expenses']) / $activeWeeks, 2) : 0.0;
+
+        $overviewMeta = [
+            'today_workers_present' => $todayWorkersPresent,
+            'weekly_avg_expense' => $weeklyAvgExpense,
+            'pic_name' => $project->owner?->name,
+        ];
+
+        $initialReportId = $request->query('report_id') ? (int) $request->query('report_id') : null;
+
         return Inertia::render('Construction/Projects/Show', [
             'canViewFinancials' => $canViewFinancials,
             'activeTab' => $activeTab,
+            'initialReportId' => $initialReportId,
+            'overviewMeta' => $overviewMeta,
             'todayIso' => $today->format('Y-m-d'),
             'project' => [
                 'id' => $project->id,

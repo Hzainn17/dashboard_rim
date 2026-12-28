@@ -1,17 +1,28 @@
 import * as React from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { router } from '@inertiajs/react';
 import {
+    AlertTriangle,
     ArrowLeft,
+    Calendar,
     Camera,
-    CheckCircle2,
+    ClipboardList,
+    Cloud,
+    CloudRain,
     CloudSun,
-    Download,
     Edit3,
+    Eye,
     FileText,
+    Info,
+    LayoutGrid,
     Plus,
     Search,
+    Send,
+    ShoppingCart,
+    Sun,
     Trash2,
+    User,
+    Users,
     X,
 } from 'lucide-react';
 import { ImageLightbox, LightboxImage } from '@/Components/ImageLightbox';
@@ -19,6 +30,7 @@ import { formatCompactRp, formatRp, WEATHER_META } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 import {
     DailyReportPhoto,
+    DailyReportPurchaseInvoice,
     DailyReportRow,
     DailyReportWorkItem,
     WorkerAttendanceRow,
@@ -33,12 +45,17 @@ interface PurchaseSummaryInput {
 
 interface ProjectDailyReportsTabProps {
     projectId: number;
+    projectCode: string;
+    projectName: string;
     projectProgressPercent: number;
     todayIso: string;
+    initialReportId?: number | null;
     dailyReports: DailyReportRow[];
     workerAttendances: WorkerAttendanceRow[];
     purchases: PurchaseSummaryInput[];
+    onBackToHub?: () => void;
     onOpenAttendanceTab?: () => void;
+    onOpenPurchasesTab?: () => void;
 }
 
 interface NewPhotoDraft {
@@ -55,19 +72,72 @@ const PHOTO_TYPE_LABELS: Record<'before' | 'after' | 'progress', { label: string
     progress: { label: 'Progres', badgeClass: 'bg-blue-600 text-white' },
 };
 
+function getWeatherTheme(weather: string) {
+    if (weather === 'cerah') {
+        return {
+            Icon: Sun,
+            cardBg: 'bg-gradient-to-b from-amber-50/90 via-white to-white hover:border-amber-300',
+            iconBox: 'bg-amber-400 text-white',
+            label: 'Cerah',
+        };
+    }
+    if (weather === 'berawan') {
+        return {
+            Icon: Cloud,
+            cardBg: 'bg-gradient-to-b from-sky-50/90 via-white to-white hover:border-sky-300',
+            iconBox: 'bg-sky-400 text-white',
+            label: 'Berawan',
+        };
+    }
+    if (weather === 'hujan_deras') {
+        return {
+            Icon: CloudRain,
+            cardBg: 'bg-gradient-to-b from-blue-100/80 via-white to-white hover:border-blue-300',
+            iconBox: 'bg-blue-600 text-white',
+            label: 'Hujan Deras',
+        };
+    }
+    if (weather === 'hujan_ringan') {
+        return {
+            Icon: CloudRain,
+            cardBg: 'bg-gradient-to-b from-blue-50/90 via-white to-white hover:border-blue-300',
+            iconBox: 'bg-blue-500 text-white',
+            label: 'Hujan Ringan',
+        };
+    }
+    return {
+        Icon: CloudSun,
+        cardBg: 'bg-gradient-to-b from-slate-50 via-white to-white hover:border-slate-300',
+        iconBox: 'bg-sky-500 text-white',
+        label: WEATHER_META[weather]?.label ?? weather,
+    };
+}
+
+const ATTENDANCE_STATUS_LABELS: Record<string, { label: string; className: string }> = {
+    present: { label: 'Hadir', className: 'bg-emerald-50 text-emerald-700' },
+    half_day: { label: '1/2 Hari', className: 'bg-amber-50 text-amber-800' },
+    sick: { label: 'Sakit', className: 'bg-violet-50 text-violet-700' },
+    permit: { label: 'Izin', className: 'bg-sky-50 text-sky-700' },
+    absent: { label: 'Alpa', className: 'bg-rose-50 text-rose-700' },
+};
+
 export function ProjectDailyReportsTab({
     projectId,
+    projectCode,
+    projectName,
     projectProgressPercent,
     todayIso,
+    initialReportId = null,
     dailyReports,
     workerAttendances,
     purchases,
+    onBackToHub,
     onOpenAttendanceTab,
+    onOpenPurchasesTab,
 }: ProjectDailyReportsTabProps) {
-    const [selectedReportId, setSelectedReportId] = useState<number | null>(null);
+    const [selectedReportId, setSelectedReportId] = useState<number | null>(initialReportId);
     const [searchQuery, setSearchQuery] = useState('');
     const [weatherFilter, setWeatherFilter] = useState('all');
-    const [statusFilter, setStatusFilter] = useState<'all' | 'draft' | 'final'>('all');
 
     const [modalOpen, setModalOpen] = useState(false);
     const [editingId, setEditingId] = useState<number | null>(null);
@@ -87,6 +157,13 @@ export function ProjectDailyReportsTab({
     const [newPhotos, setNewPhotos] = useState<NewPhotoDraft[]>([]);
 
     const [lightboxState, setLightboxState] = useState<{ images: LightboxImage[]; index: number } | null>(null);
+    const [selectedInvoice, setSelectedInvoice] = useState<DailyReportPurchaseInvoice | null>(null);
+
+    useEffect(() => {
+        if (initialReportId) {
+            setSelectedReportId(initialReportId);
+        }
+    }, [initialReportId]);
 
     const selectedReport = useMemo(
         () => dailyReports.find((r) => r.id === selectedReportId) ?? null,
@@ -95,25 +172,25 @@ export function ProjectDailyReportsTab({
 
     const dominantWeather = useMemo(() => {
         if (dailyReports.length === 0) return '-';
+        const recent = dailyReports.slice(0, 7);
         const counts = new Map<string, number>();
-        dailyReports.slice(0, 7).forEach((r) => {
+        recent.forEach((r) => {
             counts.set(r.weather_morning, (counts.get(r.weather_morning) ?? 0) + 1);
         });
-        let best = 'cerah';
-        let bestCount = -1;
+        let best = '';
+        let bestCount = 0;
         counts.forEach((c, k) => {
             if (c > bestCount) {
                 best = k;
                 bestCount = c;
             }
         });
-        return WEATHER_META[best]?.label ?? best;
+        return best ? (WEATHER_META[best]?.label ?? best) : '-';
     }, [dailyReports]);
 
     const filteredReports = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
         return dailyReports.filter((rep) => {
-            if (statusFilter !== 'all' && (rep.status || 'final') !== statusFilter) return false;
             if (
                 weatherFilter !== 'all' &&
                 rep.weather_morning !== weatherFilter &&
@@ -125,10 +202,12 @@ export function ProjectDailyReportsTab({
             return (
                 rep.ref_no.toLowerCase().includes(q) ||
                 rep.report_date_formatted.toLowerCase().includes(q) ||
+                (rep.report_date_short || '').toLowerCase().includes(q) ||
+                (rep.report_day_name || '').toLowerCase().includes(q) ||
                 rep.work_summary.toLowerCase().includes(q)
             );
         });
-    }, [dailyReports, searchQuery, weatherFilter, statusFilter]);
+    }, [dailyReports, searchQuery, weatherFilter]);
 
     const openCreateModal = () => {
         setEditingId(null);
@@ -204,6 +283,19 @@ export function ProjectDailyReportsTab({
         );
     };
 
+    const handleDeleteReport = (rep: DailyReportRow) => {
+        if (confirm(`Hapus Laporan Harian ${rep.ref_no}?`)) {
+            router.delete(route('construction.projects.daily-reports.destroy', [projectId, rep.id]), {
+                preserveScroll: true,
+                onSuccess: () => {
+                    if (selectedReportId === rep.id) {
+                        setSelectedReportId(null);
+                    }
+                },
+            });
+        }
+    };
+
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (!workSummary.trim()) return;
@@ -271,494 +363,890 @@ export function ProjectDailyReportsTab({
         });
     };
 
+    const invoiceRows = useMemo<DailyReportPurchaseInvoice[]>(() => {
+        if (!selectedReport) return [];
+        if (selectedReport.auto_snapshot.purchases.invoices) {
+            return selectedReport.auto_snapshot.purchases.invoices;
+        }
+        return selectedReport.auto_snapshot.purchases.items.map((it, idx) => ({
+            id: idx,
+            ref_no: '-',
+            supplier_name: it.supplier_name || '-',
+            invoice_number: '—',
+            payment_type: 'cash',
+            payment_status: 'paid',
+            total_amount: it.total_price,
+            receipt_url: null,
+            items: [
+                {
+                    material_name: it.material_name,
+                    quantity: it.quantity,
+                    unit: it.unit,
+                    unit_price: it.quantity > 0 ? Math.round(it.total_price / it.quantity) : it.total_price,
+                    total_price: it.total_price,
+                },
+            ],
+        }));
+    }, [selectedReport]);
+
     return (
-        <div className="space-y-4">
-            {/* DETAIL VIEW (HOLSITE 2-COLUMN LAYOUT) */}
+        <div className="space-y-5">
             {selectedReport ? (
-                <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-3.5 shadow-sm">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                            <button
-                                type="button"
-                                onClick={() => setSelectedReportId(null)}
-                                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                            >
-                                <ArrowLeft className="h-3.5 w-3.5" />
-                                Arsip LHP
-                            </button>
-                            <span className="rounded-md bg-[#12203B] px-2 py-0.5 font-mono text-[10.5px] font-bold text-amber-300">
-                                {selectedReport.ref_no}
-                            </span>
-                            <span className="text-sm font-bold text-slate-900">
-                                {selectedReport.report_date_formatted}
-                            </span>
-                            <span
-                                className={cn(
-                                    'rounded-full px-2.5 py-0.5 text-[10.5px] font-bold',
-                                    (selectedReport.status || 'final') === 'final'
-                                        ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                                        : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
-                                )}
-                            >
-                                {(selectedReport.status || 'final') === 'final' ? 'Final' : 'Draft'}
-                            </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                            <button
-                                type="button"
-                                onClick={() => toggleReportStatus(selectedReport)}
-                                className="inline-flex h-8 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-                            >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                {(selectedReport.status || 'final') === 'final' ? 'Ubah ke Draft' : 'Finalisasi LHP'}
-                            </button>
-                            <a
-                                href={route('construction.projects.daily-reports.pdf', [projectId, selectedReport.id])}
-                                className="inline-flex h-8 items-center gap-1 rounded-full bg-[#12203B] px-3.5 text-xs font-semibold text-white hover:bg-[#1B3158]"
-                            >
-                                <Download className="h-3.5 w-3.5" />
-                                Bagikan sebagai PDF
-                            </a>
-                            <button
-                                type="button"
-                                onClick={() => openEditModal(selectedReport)}
-                                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-                                title="Edit Laporan"
-                            >
-                                <Edit3 className="h-4 w-4" />
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    if (confirm(`Hapus Laporan Harian ${selectedReport.ref_no}?`)) {
-                                        router.delete(
-                                            route('construction.projects.daily-reports.destroy', [projectId, selectedReport.id]),
-                                            {
-                                                preserveScroll: true,
-                                                onSuccess: () => setSelectedReportId(null),
-                                            },
-                                        );
-                                    }
-                                }}
-                                className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
-                                title="Hapus Laporan"
-                            >
-                                <Trash2 className="h-4 w-4" />
-                            </button>
-                        </div>
-                    </div>
+                /* VIEW B: DETAIL DAILY REPORT (LHP) — HOLSITE 2-COLUMN STICKY LAYOUT */
+                (() => {
+                    const weatherInfo = getWeatherTheme(selectedReport.weather_morning);
+                    const WeatherIcon = weatherInfo.Icon;
+                    const isFinal = (selectedReport.status || 'final') === 'final';
+                    const workerRows = selectedReport.auto_snapshot.attendance.workers ?? [];
+                    const hasAttendance =
+                        selectedReport.auto_snapshot.attendance.total_workers_present > 0 || workerRows.length > 0;
 
-                    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                        {/* Left Sidebar */}
-                        <div className="space-y-4">
-                            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm text-xs space-y-2.5">
-                                <h4 className="font-bold text-slate-900">Informasi Laporan</h4>
-                                <div className="flex justify-between border-b border-slate-100 pb-2">
-                                    <span className="text-slate-400">Tanggal</span>
-                                    <span className="font-semibold text-slate-800">{selectedReport.report_date_formatted}</span>
-                                </div>
-                                <div className="flex justify-between border-b border-slate-100 pb-2">
-                                    <span className="text-slate-400">Penginput</span>
-                                    <span className="font-semibold text-slate-800">{selectedReport.creator_name}</span>
-                                </div>
-                                <div className="flex justify-between border-b border-slate-100 pb-2">
-                                    <span className="text-slate-400">Cuaca Pagi</span>
-                                    <span className="font-semibold text-slate-800">
-                                        {WEATHER_META[selectedReport.weather_morning]?.label ?? selectedReport.weather_morning}
-                                    </span>
-                                </div>
-                                <div className="flex justify-between border-b border-slate-100 pb-2">
-                                    <span className="text-slate-400">Cuaca Sore</span>
-                                    <span className="font-semibold text-slate-800">
-                                        {WEATHER_META[selectedReport.weather_afternoon]?.label ?? selectedReport.weather_afternoon}
-                                    </span>
-                                </div>
-                                <div className="flex justify-between">
-                                    <span className="text-slate-400">Progres Fisik</span>
-                                    <span className="font-num font-bold text-indigo-700">
-                                        {selectedReport.progress_percent ?? projectProgressPercent}%
-                                    </span>
-                                </div>
-                            </div>
-
-                            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-                                <h4 className="mb-3 text-xs font-bold text-slate-900">Ringkasan</h4>
-                                <div className="grid grid-cols-2 gap-2.5 text-center">
-                                    <div className="rounded-xl bg-slate-50 p-3">
-                                        <p className="font-num text-lg font-bold text-slate-900">
-                                            {selectedReport.work_items?.length ?? 0}
-                                        </p>
-                                        <p className="text-[10.5px] text-slate-500">Pekerjaan</p>
-                                    </div>
-                                    <div className="rounded-xl bg-slate-50 p-3">
-                                        <p className="font-num text-lg font-bold text-slate-900">
-                                            {selectedReport.photos?.length ?? 0}
-                                        </p>
-                                        <p className="text-[10.5px] text-slate-500">Foto</p>
-                                    </div>
-                                    <div className="rounded-xl bg-emerald-50 p-3">
-                                        <p className="font-num text-lg font-bold text-emerald-800">
-                                            {selectedReport.auto_snapshot.attendance.total_workers_present}
-                                        </p>
-                                        <p className="text-[10.5px] text-emerald-700">Pekerja Hadir</p>
-                                    </div>
-                                    <div className="rounded-xl bg-amber-50 p-3">
-                                        <p className="font-num text-lg font-bold text-amber-800">
-                                            {selectedReport.auto_snapshot.purchases.purchases_count}
-                                        </p>
-                                        <p className="text-[10.5px] text-amber-700">Pembelian</p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="rounded-2xl border border-amber-200/80 bg-amber-50/60 p-5 text-xs">
-                                <h4 className="font-bold text-amber-900">Kendala &amp; Catatan</h4>
-                                <p className="mt-1.5 whitespace-pre-line text-amber-950">
-                                    {selectedReport.issues || 'Tidak ada kendala berarti.'}
-                                </p>
-                                {selectedReport.tomorrow_plan && (
-                                    <div className="mt-3 border-t border-amber-200/80 pt-3">
-                                        <h5 className="font-bold text-slate-700">Rencana Besok</h5>
-                                        <p className="mt-1 whitespace-pre-line text-slate-700">
-                                            {selectedReport.tomorrow_plan}
-                                        </p>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Right Main */}
-                        <div className="space-y-4 lg:col-span-2">
-                            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm space-y-4">
+                    return (
+                        <div className="space-y-5">
+                            {/* Detail Header */}
+                            <div className="flex items-center gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedReportId(null)}
+                                    aria-label="Kembali ke Arsip LHP"
+                                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:bg-slate-50 hover:text-slate-900"
+                                >
+                                    <ArrowLeft className="h-4 w-4" />
+                                </button>
                                 <div>
-                                    <h4 className="text-xs font-bold text-slate-900">Pekerjaan Hari Ini</h4>
-                                    <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed text-slate-700">
-                                        {selectedReport.work_summary}
+                                    <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                                        Detail Daily Report (LHP)
+                                    </h1>
+                                    <p className="text-xs text-slate-500">
+                                        Rincian laporan harian pekerja — pekerjaan, kehadiran, material, dan foto lapangan.
                                     </p>
                                 </div>
+                            </div>
 
-                                {selectedReport.work_items?.map((wi, wiIdx) => {
-                                    const beforePhotos = (selectedReport.photos ?? []).filter(
-                                        (p) => p.work_item_index === wiIdx && p.type === 'before',
-                                    );
-                                    const afterPhotos = (selectedReport.photos ?? []).filter(
-                                        (p) => p.work_item_index === wiIdx && p.type === 'after',
-                                    );
-                                    return (
-                                        <div key={wiIdx} className="rounded-xl border border-slate-200/80 p-4 space-y-3">
-                                            <div className="flex items-start justify-between gap-2">
-                                                <div>
-                                                    <p className="text-xs font-bold text-slate-900">
-                                                        {wiIdx + 1}. {wi.title}
-                                                    </p>
-                                                    <p className="text-[11px] text-slate-500">
-                                                        {[wi.area, wi.volume, wi.notes].filter(Boolean).join(' · ') || '-'}
-                                                    </p>
-                                                </div>
+                            <div className="flex flex-col items-start gap-5 lg:flex-row">
+                                {/* Left Sticky Sidebar */}
+                                <aside className="w-full shrink-0 space-y-4 lg:sticky lg:top-20 lg:w-[290px] xl:w-[310px]">
+                                    {/* Card 1: Informasi Laporan */}
+                                    <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs space-y-4">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2">
+                                                <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-slate-600">
+                                                    <Info className="h-3.5 w-3.5" />
+                                                </span>
+                                                <h3 className="text-sm font-bold text-slate-900">Informasi Laporan</h3>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleReportStatus(selectedReport)}
+                                                title="Klik untuk mengubah status Draft / Final"
+                                                className={cn(
+                                                    'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold transition',
+                                                    isFinal
+                                                        ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100'
+                                                        : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200 hover:bg-amber-100',
+                                                )}
+                                            >
                                                 <span
                                                     className={cn(
-                                                        'rounded-full px-2.5 py-0.5 text-[10px] font-semibold capitalize',
-                                                        wi.status === 'selesai'
-                                                            ? 'bg-emerald-50 text-emerald-700'
-                                                            : wi.status === 'kendala'
-                                                              ? 'bg-rose-50 text-rose-700'
-                                                              : 'bg-sky-50 text-sky-700',
+                                                        'h-1.5 w-1.5 rounded-full',
+                                                        isFinal ? 'bg-emerald-500' : 'bg-amber-500',
                                                     )}
-                                                >
-                                                    {wi.status}
+                                                />
+                                                {isFinal ? 'Final' : 'Draft'}
+                                            </button>
+                                        </div>
+
+                                        <div>
+                                            <p className="mb-1 text-[11px] font-medium text-slate-400">Proyek</p>
+                                            <div className="flex items-center gap-2">
+                                                <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                                                    {projectCode}
+                                                </span>
+                                                <span className="text-xs font-semibold text-slate-800 leading-snug">
+                                                    {projectName}
                                                 </span>
                                             </div>
-
-                                            {(beforePhotos.length > 0 || afterPhotos.length > 0) && (
-                                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                                    <div className="rounded-xl bg-amber-50/50 p-2.5">
-                                                        <p className="mb-1.5 text-[10px] font-bold tracking-wider text-amber-800 uppercase">
-                                                            Sebelum Dikerjakan
-                                                        </p>
-                                                        <div className="flex flex-wrap gap-2">
-                                                            {beforePhotos.length === 0 ? (
-                                                                <span className="text-[11px] text-slate-400">Tidak ada foto</span>
-                                                            ) : (
-                                                                beforePhotos.map((ph, idx) => (
-                                                                    <button
-                                                                        key={idx}
-                                                                        type="button"
-                                                                        onClick={() => openReportGallery(selectedReport.photos, selectedReport.photos.indexOf(ph))}
-                                                                        className="overflow-hidden rounded-lg border border-amber-200"
-                                                                    >
-                                                                        <img src={ph.url} alt="" className="h-24 w-32 object-cover" />
-                                                                    </button>
-                                                                ))
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                    <div className="rounded-xl bg-emerald-50/50 p-2.5">
-                                                        <p className="mb-1.5 text-[10px] font-bold tracking-wider text-emerald-800 uppercase">
-                                                            Sudah Dikerjakan
-                                                        </p>
-                                                        <div className="flex flex-wrap gap-2">
-                                                            {afterPhotos.length === 0 ? (
-                                                                <span className="text-[11px] text-slate-400">Tidak ada foto</span>
-                                                            ) : (
-                                                                afterPhotos.map((ph, idx) => (
-                                                                    <button
-                                                                        key={idx}
-                                                                        type="button"
-                                                                        onClick={() => openReportGallery(selectedReport.photos, selectedReport.photos.indexOf(ph))}
-                                                                        className="overflow-hidden rounded-lg border border-emerald-200"
-                                                                    >
-                                                                        <img src={ph.url} alt="" className="h-24 w-32 object-cover" />
-                                                                    </button>
-                                                                ))
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            )}
                                         </div>
-                                    );
-                                })}
 
-                                {/* General / Unbound Photos */}
-                                {(selectedReport.photos ?? []).some((p) => p.work_item_index === null || p.work_item_index === undefined) && (
-                                    <div>
-                                        <p className="mb-2 text-[10.5px] font-bold tracking-wider text-slate-400 uppercase">
-                                            Dokumentasi Umum
-                                        </p>
-                                        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                                            {(selectedReport.photos ?? [])
-                                                .filter((p) => p.work_item_index === null || p.work_item_index === undefined)
-                                                .map((ph, idx) => {
-                                                    const badge = PHOTO_TYPE_LABELS[ph.type] ?? PHOTO_TYPE_LABELS.progress;
-                                                    return (
-                                                        <button
-                                                            key={idx}
-                                                            type="button"
-                                                            onClick={() => openReportGallery(selectedReport.photos, selectedReport.photos.indexOf(ph))}
-                                                            className="relative overflow-hidden rounded-xl border border-slate-200"
-                                                        >
-                                                            <img src={ph.url} alt="" className="h-28 w-full object-cover" />
-                                                            <span
-                                                                className={cn(
-                                                                    'absolute top-1.5 left-1.5 rounded-full px-2 py-0.5 text-[9.5px] font-bold',
-                                                                    badge.badgeClass,
-                                                                )}
-                                                            >
-                                                                {badge.label}
-                                                            </span>
-                                                        </button>
-                                                    );
-                                                })}
+                                        <div>
+                                            <p className="mb-1 text-[11px] font-medium text-slate-400">Tanggal Laporan</p>
+                                            <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
+                                                <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                                <span>{selectedReport.report_date_long || selectedReport.report_date_formatted}</span>
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <p className="mb-1 text-[11px] font-medium text-slate-400">Penginput Laporan</p>
+                                            <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
+                                                <User className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                                <span>{selectedReport.creator_name}</span>
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <p className="mb-1 text-[11px] font-medium text-slate-400">Kondisi Cuaca</p>
+                                            <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700">
+                                                <WeatherIcon className="h-3.5 w-3.5 shrink-0 text-sky-500" />
+                                                <span>{weatherInfo.label}</span>
+                                            </div>
                                         </div>
                                     </div>
-                                )}
-                            </div>
 
-                            {/* Auto-pulled Attendance */}
-                            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <h4 className="text-xs font-bold text-slate-900">Laporan Kehadiran Pekerja (Otomatis)</h4>
-                                    {onOpenAttendanceTab && (
+                                    {/* Card 2: Ringkasan 2x2 */}
+                                    <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+                                        <div className="mb-3 flex items-center gap-2">
+                                            <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-violet-50 text-violet-600">
+                                                <LayoutGrid className="h-3.5 w-3.5" />
+                                            </span>
+                                            <h3 className="text-sm font-bold text-slate-900">Ringkasan</h3>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-2.5">
+                                            <div className="rounded-xl bg-sky-50/70 p-3">
+                                                <p className="font-num text-lg font-bold text-sky-700">
+                                                    {selectedReport.work_items?.length ?? 0}
+                                                </p>
+                                                <p className="text-[11px] font-medium text-slate-500">Pekerjaan</p>
+                                            </div>
+                                            <div className="rounded-xl bg-violet-50/70 p-3">
+                                                <p className="font-num text-lg font-bold text-violet-700">
+                                                    {selectedReport.photos?.length ?? 0}
+                                                </p>
+                                                <p className="text-[11px] font-medium text-slate-500">Foto</p>
+                                            </div>
+                                            <div className="rounded-xl bg-emerald-50/70 p-3">
+                                                <p className="font-num text-lg font-bold text-emerald-700">
+                                                    {selectedReport.auto_snapshot.attendance.total_workers_present}
+                                                </p>
+                                                <p className="text-[11px] font-medium text-slate-500">Pekerja Hadir</p>
+                                            </div>
+                                            <div className="rounded-xl bg-amber-50/70 p-3">
+                                                <p className="font-num text-lg font-bold text-amber-700">
+                                                    {selectedReport.auto_snapshot.purchases.purchases_count}
+                                                </p>
+                                                <p className="text-[11px] font-medium text-slate-500">Pembelian</p>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Card 3: Kendala & Catatan */}
+                                    <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+                                        <div className="mb-3 flex items-center gap-2">
+                                            <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                                                <AlertTriangle className="h-3.5 w-3.5" />
+                                            </span>
+                                            <h3 className="text-sm font-bold text-slate-900">Kendala &amp; Catatan</h3>
+                                        </div>
+                                        {selectedReport.issues || selectedReport.tomorrow_plan ? (
+                                            <div className="space-y-3 text-xs text-slate-700">
+                                                {selectedReport.issues && (
+                                                    <p className="whitespace-pre-line">{selectedReport.issues}</p>
+                                                )}
+                                                {selectedReport.tomorrow_plan && (
+                                                    <div className="border-t border-slate-100 pt-2.5">
+                                                        <p className="text-[10.5px] font-bold text-slate-400 uppercase">
+                                                            Rencana Besok
+                                                        </p>
+                                                        <p className="mt-1 whitespace-pre-line">
+                                                            {selectedReport.tomorrow_plan}
+                                                        </p>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ) : (
+                                            <div className="py-4 text-center">
+                                                <ClipboardList className="mx-auto mb-2 h-8 w-8 text-slate-200" />
+                                                <p className="text-xs font-semibold text-slate-700">Belum ada catatan</p>
+                                                <p className="mt-0.5 text-[11px] text-slate-400">
+                                                    Kendala atau catatan lapangan akan tampil di sini.
+                                                </p>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* Card 4: Actions */}
+                                    <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+                                        <a
+                                            href={route('construction.projects.daily-reports.pdf', [projectId, selectedReport.id])}
+                                            className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-slate-50 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                                        >
+                                            <Send className="h-3.5 w-3.5" />
+                                            Bagikan sebagai PDF
+                                        </a>
                                         <button
                                             type="button"
-                                            onClick={onOpenAttendanceTab}
-                                            className="text-[11px] font-semibold text-[#1B3158] hover:underline"
+                                            onClick={() => openEditModal(selectedReport)}
+                                            className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-400 to-blue-500 text-xs font-semibold text-white shadow-xs transition hover:opacity-95"
                                         >
-                                            Lihat Detail Kehadiran →
+                                            <Edit3 className="h-3.5 w-3.5" />
+                                            Edit Laporan
                                         </button>
-                                    )}
-                                </div>
-                                <div className="mt-3 grid grid-cols-4 gap-2 text-center text-xs">
-                                    <div className="rounded-xl bg-emerald-50 p-2.5 font-bold text-emerald-800">
-                                        Hadir: {selectedReport.auto_snapshot.attendance.present_count + selectedReport.auto_snapshot.attendance.half_day_count}
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDeleteReport(selectedReport)}
+                                            className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-300 to-rose-500 text-xs font-semibold text-white shadow-xs transition hover:opacity-95"
+                                        >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                            Hapus Laporan
+                                        </button>
                                     </div>
-                                    <div className="rounded-xl bg-violet-50 p-2.5 font-bold text-violet-800">
-                                        Sakit: {selectedReport.auto_snapshot.attendance.sick_count ?? 0}
-                                    </div>
-                                    <div className="rounded-xl bg-sky-50 p-2.5 font-bold text-sky-800">
-                                        Izin: {selectedReport.auto_snapshot.attendance.permit_count}
-                                    </div>
-                                    <div className="rounded-xl bg-rose-50 p-2.5 font-bold text-rose-800">
-                                        Alpa: {selectedReport.auto_snapshot.attendance.absent_count}
-                                    </div>
-                                </div>
-                            </div>
+                                </aside>
 
-                            {/* Auto-pulled Material Purchases */}
-                            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-                                <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-                                    <h4 className="text-xs font-bold text-slate-900">Pembelian Material Hari Ini (Otomatis)</h4>
-                                    <span className="font-num text-xs font-bold text-amber-800">
-                                        {formatRp(selectedReport.auto_snapshot.purchases.total_spend)}
-                                    </span>
+                                {/* Right Main Content Column */}
+                                <div className="min-w-0 flex-1 space-y-5">
+                                    {/* Card 1: Pekerjaan Hari Ini */}
+                                    <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
+                                        <div className="mb-4 flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2.5">
+                                                <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                                                    <ClipboardList className="h-4 w-4" />
+                                                </span>
+                                                <h2 className="text-sm font-bold text-slate-900">Pekerjaan Hari Ini</h2>
+                                            </div>
+                                            <span className="rounded-md bg-indigo-50 px-2.5 py-0.5 font-num text-[11px] font-bold text-indigo-700">
+                                                Progres: {selectedReport.progress_percent ?? projectProgressPercent}%
+                                            </span>
+                                        </div>
+
+                                        {(!selectedReport.work_items || selectedReport.work_items.length === 0) ? (
+                                            <div className="rounded-xl bg-slate-50 p-4 text-xs leading-relaxed text-slate-700 whitespace-pre-line">
+                                                {selectedReport.work_summary}
+                                            </div>
+                                        ) : (
+                                            <div className="divide-y divide-slate-100">
+                                                {selectedReport.work_items.map((wi, wiIdx) => {
+                                                    const beforePhotos = (selectedReport.photos ?? []).filter(
+                                                        (p) => p.work_item_index === wiIdx && p.type === 'before',
+                                                    );
+                                                    const afterPhotos = (selectedReport.photos ?? []).filter(
+                                                        (p) => p.work_item_index === wiIdx && (p.type === 'after' || p.type === 'progress'),
+                                                    );
+
+                                                    return (
+                                                        <div key={wiIdx} className={cn('space-y-3', wiIdx > 0 ? 'pt-6' : '', wiIdx < selectedReport.work_items.length - 1 ? 'pb-6' : '')}>
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <span className="inline-flex rounded-full bg-sky-50 px-3 py-1 text-[11px] font-bold text-sky-700">
+                                                                    Pekerjaan {wiIdx + 1}
+                                                                </span>
+                                                                {(wi.area || wi.volume) && (
+                                                                    <span className="text-[11px] text-slate-400">
+                                                                        {[wi.area, wi.volume].filter(Boolean).join(' · ')}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+
+                                                            <div className="inline-block max-w-full rounded-xl bg-slate-50 px-4 py-2.5">
+                                                                <p className="text-[9.5px] font-bold tracking-[0.1em] text-slate-400 uppercase">
+                                                                    Uraian Pekerjaan
+                                                                </p>
+                                                                <p className="mt-0.5 text-sm font-bold text-slate-900">
+                                                                    {wi.title}
+                                                                </p>
+                                                            </div>
+
+                                                            <p className="text-xs text-slate-500">
+                                                                <strong className="font-semibold text-slate-700">Catatan:</strong>{' '}
+                                                                {wi.notes || '—'}
+                                                            </p>
+
+                                                            <div className="grid grid-cols-1 gap-5 pt-1 md:grid-cols-2">
+                                                                <div>
+                                                                    <p className="mb-2 text-[10px] font-bold tracking-[0.08em] text-slate-500 uppercase">
+                                                                        Sebelum Dikerjakan
+                                                                        {beforePhotos.length > 0 && (
+                                                                            <span className="ml-1 font-normal lowercase text-slate-400">
+                                                                                · {beforePhotos.length} foto
+                                                                            </span>
+                                                                        )}
+                                                                    </p>
+                                                                    {beforePhotos.length === 0 ? (
+                                                                        <p className="text-xs italic text-slate-400">
+                                                                            Tidak ada foto
+                                                                        </p>
+                                                                    ) : (
+                                                                        <div className="grid grid-cols-1 gap-2.5">
+                                                                            {beforePhotos.map((ph, idx) => (
+                                                                                <button
+                                                                                    key={idx}
+                                                                                    type="button"
+                                                                                    onClick={() => openReportGallery(selectedReport.photos, selectedReport.photos.indexOf(ph))}
+                                                                                    className="overflow-hidden rounded-2xl border border-slate-200/80 transition hover:opacity-95"
+                                                                                >
+                                                                                    <img
+                                                                                        src={ph.url}
+                                                                                        alt={ph.caption || 'Sebelum dikerjakan'}
+                                                                                        className="h-64 w-full object-cover"
+                                                                                    />
+                                                                                </button>
+                                                                            ))}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+
+                                                                <div>
+                                                                    <p className="mb-2 text-[10px] font-bold tracking-[0.08em] text-slate-500 uppercase">
+                                                                        Sudah Dikerjakan
+                                                                        {afterPhotos.length > 0 && (
+                                                                            <span className="ml-1 font-normal lowercase text-slate-400">
+                                                                                · {afterPhotos.length} foto
+                                                                            </span>
+                                                                        )}
+                                                                    </p>
+                                                                    {afterPhotos.length === 0 ? (
+                                                                        <p className="text-xs italic text-slate-400">
+                                                                            Tidak ada foto
+                                                                        </p>
+                                                                    ) : (
+                                                                        <div className="grid grid-cols-1 gap-2.5">
+                                                                            {afterPhotos.map((ph, idx) => (
+                                                                                <button
+                                                                                    key={idx}
+                                                                                    type="button"
+                                                                                    onClick={() => openReportGallery(selectedReport.photos, selectedReport.photos.indexOf(ph))}
+                                                                                    className="overflow-hidden rounded-2xl border border-slate-200/80 transition hover:opacity-95"
+                                                                                >
+                                                                                    <img
+                                                                                        src={ph.url}
+                                                                                        alt={ph.caption || 'Sudah dikerjakan'}
+                                                                                        className="h-64 w-full object-cover"
+                                                                                    />
+                                                                                </button>
+                                                                            ))}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+
+                                        {/* General / Unbound Photos */}
+                                        {(selectedReport.photos ?? []).some((p) => p.work_item_index === null || p.work_item_index === undefined) && (
+                                            <div className="mt-6 border-t border-slate-100 pt-5">
+                                                <p className="mb-2.5 text-[10px] font-bold tracking-[0.08em] text-slate-400 uppercase">
+                                                    Dokumentasi Umum
+                                                </p>
+                                                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                                                    {(selectedReport.photos ?? [])
+                                                        .filter((p) => p.work_item_index === null || p.work_item_index === undefined)
+                                                        .map((ph, idx) => {
+                                                            const badge = PHOTO_TYPE_LABELS[ph.type] ?? PHOTO_TYPE_LABELS.progress;
+                                                            return (
+                                                                <button
+                                                                    key={idx}
+                                                                    type="button"
+                                                                    onClick={() => openReportGallery(selectedReport.photos, selectedReport.photos.indexOf(ph))}
+                                                                    className="relative overflow-hidden rounded-2xl border border-slate-200"
+                                                                >
+                                                                    <img src={ph.url} alt="" className="h-28 w-full object-cover" />
+                                                                    <span
+                                                                        className={cn(
+                                                                            'absolute top-2 left-2 rounded-full px-2 py-0.5 text-[9.5px] font-bold',
+                                                                            badge.badgeClass,
+                                                                        )}
+                                                                    >
+                                                                        {badge.label}
+                                                                    </span>
+                                                                </button>
+                                                            );
+                                                        })}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* Card 2: Laporan Kehadiran Pekerja */}
+                                    <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
+                                        <div className="mb-4 flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2.5">
+                                                <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                                                    <Users className="h-4 w-4" />
+                                                </span>
+                                                <h2 className="text-sm font-bold text-slate-900">Laporan Kehadiran Pekerja</h2>
+                                            </div>
+                                            {hasAttendance && onOpenAttendanceTab && (
+                                                <button
+                                                    type="button"
+                                                    onClick={onOpenAttendanceTab}
+                                                    className="text-xs font-semibold text-slate-600 hover:text-[#12203B]"
+                                                >
+                                                    Buka Absensi →
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        {!hasAttendance ? (
+                                            <div className="py-8 text-center">
+                                                <Users className="mx-auto mb-2.5 h-10 w-10 text-slate-200" />
+                                                <p className="text-sm font-bold text-slate-800">Belum ada absensi</p>
+                                                <p className="mx-auto mt-1 max-w-xs text-xs text-slate-400">
+                                                    Kehadiran pekerja pada tanggal laporan ini belum dicatat di Absensi.
+                                                </p>
+                                                {onOpenAttendanceTab && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={onOpenAttendanceTab}
+                                                        className="mt-4 inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                                                    >
+                                                        <Users className="h-3.5 w-3.5" />
+                                                        Buka Absensi
+                                                    </button>
+                                                )}
+                                            </div>
+                                        ) : workerRows.length > 0 ? (
+                                            <div className="overflow-x-auto">
+                                                <table className="w-full text-left text-xs">
+                                                    <thead className="border-b border-slate-100 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                                                        <tr>
+                                                            <th className="py-2 pr-3">Nama Pekerja</th>
+                                                            <th className="px-3 py-2">Peran</th>
+                                                            <th className="px-3 py-2 text-center">Status</th>
+                                                            <th className="px-3 py-2 text-center">Jam</th>
+                                                            <th className="py-2 pl-3 text-right">Upah</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody className="divide-y divide-slate-100">
+                                                        {workerRows.map((w) => {
+                                                            const st = ATTENDANCE_STATUS_LABELS[w.status] ?? {
+                                                                label: w.status,
+                                                                className: 'bg-slate-100 text-slate-600',
+                                                            };
+                                                            return (
+                                                                <tr key={w.id}>
+                                                                    <td className="py-2.5 pr-3 font-semibold text-slate-800">{w.worker_name}</td>
+                                                                    <td className="px-3 py-2.5 text-slate-500">{w.role}</td>
+                                                                    <td className="px-3 py-2.5 text-center">
+                                                                        <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold', st.className)}>
+                                                                            {st.label}
+                                                                        </span>
+                                                                    </td>
+                                                                    <td className="px-3 py-2.5 text-center font-mono text-[11px] text-slate-500">
+                                                                        {w.clock_in || '-'} – {w.clock_out || '-'}
+                                                                    </td>
+                                                                    <td className="font-num py-2.5 pl-3 text-right font-semibold text-slate-800">
+                                                                        {formatRp(w.total_wage)}
+                                                                    </td>
+                                                                </tr>
+                                                            );
+                                                        })}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        ) : (
+                                            <div className="grid grid-cols-4 gap-2 text-center text-xs">
+                                                <div className="rounded-xl bg-emerald-50 p-3 font-bold text-emerald-800">
+                                                    Hadir: {selectedReport.auto_snapshot.attendance.present_count + selectedReport.auto_snapshot.attendance.half_day_count}
+                                                </div>
+                                                <div className="rounded-xl bg-violet-50 p-3 font-bold text-violet-800">
+                                                    Sakit: {selectedReport.auto_snapshot.attendance.sick_count ?? 0}
+                                                </div>
+                                                <div className="rounded-xl bg-sky-50 p-3 font-bold text-sky-800">
+                                                    Izin: {selectedReport.auto_snapshot.attendance.permit_count}
+                                                </div>
+                                                <div className="rounded-xl bg-rose-50 p-3 font-bold text-rose-800">
+                                                    Alpa: {selectedReport.auto_snapshot.attendance.absent_count}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* Card 3: Pembelian Material */}
+                                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+                                        <div className="flex items-center justify-between gap-2 px-6 py-4">
+                                            <div className="flex items-center gap-2.5">
+                                                <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-rose-50 text-rose-500">
+                                                    <ShoppingCart className="h-4 w-4" />
+                                                </span>
+                                                <h2 className="text-sm font-bold text-slate-900">Pembelian Material</h2>
+                                            </div>
+                                            {onOpenPurchasesTab && (
+                                                <button
+                                                    type="button"
+                                                    onClick={onOpenPurchasesTab}
+                                                    className="text-xs font-semibold text-slate-500 hover:text-[#12203B]"
+                                                >
+                                                    Kelola →
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        {invoiceRows.length === 0 ? (
+                                            <p className="border-t border-slate-100 px-6 py-8 text-center text-xs text-slate-400">
+                                                Tidak ada transaksi pembelian material di tanggal ini.
+                                            </p>
+                                        ) : (
+                                            <div className="overflow-x-auto">
+                                                <table className="w-full text-left text-xs">
+                                                    <thead className="border-y border-slate-100 bg-slate-50/70 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                                                        <tr>
+                                                            <th className="px-6 py-2.5">Suplier</th>
+                                                            <th className="px-4 py-2.5">No. Nota</th>
+                                                            <th className="px-4 py-2.5">Status</th>
+                                                            <th className="px-4 py-2.5 text-right">Total</th>
+                                                            <th className="w-12 px-4 py-2.5 text-right" />
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody className="divide-y divide-slate-100">
+                                                        {invoiceRows.map((inv) => {
+                                                            const isPaid = inv.payment_status === 'paid' || inv.payment_type === 'cash';
+                                                            return (
+                                                                <tr key={`${inv.id}-${inv.ref_no}`} className="hover:bg-slate-50/70">
+                                                                    <td className="px-6 py-3 font-semibold text-slate-800">
+                                                                        {inv.supplier_name}
+                                                                    </td>
+                                                                    <td className="px-4 py-3 text-slate-500">
+                                                                        {inv.invoice_number || '—'}
+                                                                    </td>
+                                                                    <td className="px-4 py-3">
+                                                                        <span
+                                                                            className={cn(
+                                                                                'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
+                                                                                isPaid
+                                                                                    ? 'bg-emerald-50 text-emerald-700'
+                                                                                    : 'bg-amber-50 text-amber-800',
+                                                                            )}
+                                                                        >
+                                                                            <span
+                                                                                className={cn(
+                                                                                    'h-1.5 w-1.5 rounded-full',
+                                                                                    isPaid ? 'bg-emerald-500' : 'bg-amber-500',
+                                                                                )}
+                                                                            />
+                                                                            {isPaid ? 'Paid' : 'Kredit'}
+                                                                        </span>
+                                                                    </td>
+                                                                    <td className="font-num px-4 py-3 text-right font-semibold text-slate-800">
+                                                                        {formatRp(inv.total_amount)}
+                                                                    </td>
+                                                                    <td className="px-4 py-3 text-right">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setSelectedInvoice(inv)}
+                                                                            title="Lihat rincian nota"
+                                                                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                                                                        >
+                                                                            <Eye className="h-3.5 w-3.5" />
+                                                                        </button>
+                                                                    </td>
+                                                                </tr>
+                                                            );
+                                                        })}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        )}
+                                    </div>
                                 </div>
-                                {selectedReport.auto_snapshot.purchases.items.length === 0 ? (
-                                    <p className="px-5 py-6 text-center text-xs text-slate-400">
-                                        Tidak ada transaksi pembelian material di tanggal ini.
-                                    </p>
-                                ) : (
-                                    <table className="w-full text-left text-xs">
-                                        <thead className="bg-slate-50 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
-                                            <tr>
-                                                <th className="px-5 py-2">Material</th>
-                                                <th className="px-3 py-2">Supplier</th>
-                                                <th className="px-3 py-2 text-right">Qty</th>
-                                                <th className="px-5 py-2 text-right">Total</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-slate-100">
-                                            {selectedReport.auto_snapshot.purchases.items.map((pi, idx) => (
-                                                <tr key={idx}>
-                                                    <td className="px-5 py-2 font-medium text-slate-800">{pi.material_name}</td>
-                                                    <td className="px-3 py-2 text-slate-500">{pi.supplier_name}</td>
-                                                    <td className="font-num px-3 py-2 text-right">
-                                                        {pi.quantity} {pi.unit}
-                                                    </td>
-                                                    <td className="font-num px-5 py-2 text-right font-semibold">
-                                                        {formatRp(pi.total_price)}
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                )}
                             </div>
                         </div>
-                    </div>
-                </div>
+                    );
+                })()
             ) : (
-                /* ARCHIVE VIEW */
+                /* VIEW A: ARSIP DAILY REPORTS (LHP) — HOLSITE 3 KPI + 6-COLUMN WEATHER-TINTED GRID */
                 <>
-                    {/* 3 Holsite KPI Cards */}
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                            <p className="text-[11px] font-semibold text-slate-500">Total Laporan</p>
-                            <p className="font-num mt-1 text-2xl font-bold text-slate-900">{dailyReports.length}</p>
-                            <p className="mt-0.5 text-[11px] text-slate-400">
-                                {dailyReports.filter((r) => (r.status || 'final') === 'draft').length} draft
-                            </p>
-                        </div>
-                        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                            <p className="text-[11px] font-semibold text-slate-500">Cuaca Dominan</p>
-                            <p className="mt-1 text-2xl font-bold text-slate-900">{dominantWeather}</p>
-                            <p className="mt-0.5 text-[11px] text-slate-400">7 laporan terakhir</p>
-                        </div>
-                        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-                            <p className="text-[11px] font-semibold text-slate-500">Update Terakhir</p>
-                            <p className="mt-1 text-xl font-bold text-slate-900">
-                                {dailyReports[0]?.report_date_formatted ?? 'Belum ada'}
-                            </p>
-                            <p className="mt-0.5 text-[11px] text-slate-400">
-                                {dailyReports[0] ? `${dailyReports[0].ref_no}` : '-'}
+                    {/* Header */}
+                    <div className="flex items-center gap-3">
+                        {onBackToHub && (
+                            <button
+                                type="button"
+                                onClick={onBackToHub}
+                                aria-label="Kembali ke Menu Proyek"
+                                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:bg-slate-50 hover:text-slate-900"
+                            >
+                                <ArrowLeft className="h-4 w-4" />
+                            </button>
+                        )}
+                        <div>
+                            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                                Laporan Harian
+                            </h1>
+                            <p className="text-xs text-slate-500">
+                                Catatan pekerjaan, cuaca, progress, foto, dan kendala.
                             </p>
                         </div>
                     </div>
 
-                    {/* Toolbar */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-sm">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <div className="relative">
-                                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                                <input
-                                    type="text"
-                                    value={searchQuery}
-                                    onChange={(e) => setSearchQuery(e.target.value)}
-                                    placeholder="Cari tanggal/pekerjaan..."
-                                    className="h-9 w-48 rounded-full border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs"
-                                />
+                    {/* 3 Gradient-Tinted KPI Cards */}
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                        <div className="rounded-2xl border border-sky-200/80 bg-gradient-to-tr from-white via-white to-sky-50/80 p-5 shadow-xs">
+                            <div className="flex items-center gap-2">
+                                <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-sky-100/80 text-sky-600">
+                                    <FileText className="h-3.5 w-3.5" />
+                                </span>
+                                <p className="text-xs font-semibold text-slate-600">Total Laporan</p>
                             </div>
-                            <select
-                                value={weatherFilter}
-                                onChange={(e) => setWeatherFilter(e.target.value)}
-                                className="h-9 rounded-full border border-slate-200 bg-white px-3 text-xs"
-                            >
-                                <option value="all">Semua Cuaca</option>
-                                {Object.entries(WEATHER_META).map(([k, v]) => (
-                                    <option key={k} value={k}>
-                                        {v.label}
-                                    </option>
-                                ))}
-                            </select>
-                            <select
-                                value={statusFilter}
-                                onChange={(e) => setStatusFilter(e.target.value as 'all' | 'draft' | 'final')}
-                                className="h-9 rounded-full border border-slate-200 bg-white px-3 text-xs"
-                            >
-                                <option value="all">Semua Status</option>
-                                <option value="final">Final</option>
-                                <option value="draft">Draft</option>
-                            </select>
+                            <p className="font-num mt-2.5 text-3xl font-bold tracking-tight text-slate-900">
+                                {dailyReports.length}
+                            </p>
                         </div>
 
+                        <div className="rounded-2xl border border-amber-200/80 bg-gradient-to-tr from-white via-white to-amber-50/80 p-5 shadow-xs">
+                            <div className="flex items-center gap-2">
+                                <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-amber-100/80 text-amber-600">
+                                    <Sun className="h-3.5 w-3.5" />
+                                </span>
+                                <p className="text-xs font-semibold text-slate-600">Cuaca Dominan Minggu Ini</p>
+                            </div>
+                            <p className="mt-2.5 text-2xl font-bold tracking-tight text-slate-900">
+                                {dominantWeather}
+                            </p>
+                        </div>
+
+                        <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-tr from-white via-white to-emerald-50/80 p-5 shadow-xs">
+                            <div className="flex items-center gap-2">
+                                <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-100/80 text-emerald-600">
+                                    <Calendar className="h-3.5 w-3.5" />
+                                </span>
+                                <p className="text-xs font-semibold text-slate-600">Update Terakhir</p>
+                            </div>
+                            <p className="mt-2.5 text-2xl font-bold tracking-tight text-slate-900">
+                                {dailyReports[0]?.report_date_short || dailyReports[0]?.report_date_formatted || '—'}
+                            </p>
+                        </div>
+                    </div>
+
+                    {/* Right-aligned CTA Button */}
+                    <div className="flex justify-end">
                         <button
                             type="button"
                             onClick={openCreateModal}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#12203B] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1B3158]"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-r from-sky-400 to-blue-500 px-4 text-xs font-semibold text-white shadow-xs transition hover:opacity-95"
                         >
                             <Plus className="h-3.5 w-3.5" />
                             Buat LHP Baru
                         </button>
                     </div>
 
-                    {/* Archive Cards */}
-                    {filteredReports.length === 0 ? (
-                        <div className="rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-12 text-center">
-                            <FileText className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-                            <p className="text-xs font-semibold text-slate-700">Belum ada Laporan Harian Proyek (LHP)</p>
+                    {/* Main Archive Card */}
+                    <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+                        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+                                    <FileText className="h-4 w-4" />
+                                </span>
+                                <h2 className="text-sm font-bold text-slate-900">
+                                    Arsip Daily Reports (LHP)
+                                </h2>
+                                <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
+                                    {projectName}
+                                </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                                <select
+                                    value={weatherFilter}
+                                    onChange={(e) => setWeatherFilter(e.target.value)}
+                                    className="h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700"
+                                >
+                                    <option value="all">Semua Cuaca</option>
+                                    {Object.entries(WEATHER_META).map(([k, v]) => (
+                                        <option key={k} value={k}>
+                                            {v.label}
+                                        </option>
+                                    ))}
+                                </select>
+                                <div className="relative">
+                                    <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                    <input
+                                        type="text"
+                                        value={searchQuery}
+                                        onChange={(e) => setSearchQuery(e.target.value)}
+                                        placeholder="Cari tanggal/pekerjaan..."
+                                        className="h-8 w-48 rounded-lg border border-slate-200 bg-slate-50 pr-2.5 pl-8 text-xs outline-none focus:border-sky-400 focus:bg-white"
+                                    />
+                                </div>
+                            </div>
                         </div>
-                    ) : (
-                        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-                            {filteredReports.map((rep) => {
-                                const wm = WEATHER_META[rep.weather_morning] ?? WEATHER_META.cerah;
-                                const isFinal = (rep.status || 'final') === 'final';
-                                return (
-                                    <article
-                                        key={rep.id}
-                                        onClick={() => setSelectedReportId(rep.id)}
-                                        className="cursor-pointer rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:border-[#1B3158]/40 hover:shadow-md"
-                                    >
-                                        <div className="flex items-start justify-between gap-2">
-                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                <span className="rounded-md bg-[#12203B] px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
-                                                    {rep.ref_no}
-                                                </span>
+
+                        {filteredReports.length === 0 ? (
+                            <div className="rounded-xl border border-dashed border-slate-200 px-6 py-12 text-center">
+                                <FileText className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+                                <p className="text-xs font-semibold text-slate-700">
+                                    Belum ada Laporan Harian Proyek (LHP)
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+                                {filteredReports.map((rep) => {
+                                    const wt = getWeatherTheme(rep.weather_morning);
+                                    const WIcon = wt.Icon;
+                                    const isFinal = (rep.status || 'final') === 'final';
+                                    return (
+                                        <article
+                                            key={rep.id}
+                                            onClick={() => setSelectedReportId(rep.id)}
+                                            className={cn(
+                                                'flex cursor-pointer flex-col justify-between rounded-2xl border border-slate-200/80 p-3.5 shadow-2xs transition hover:shadow-md',
+                                                wt.cardBg,
+                                            )}
+                                        >
+                                            <div>
+                                                <div className="flex items-center gap-2.5">
+                                                    <span
+                                                        className={cn(
+                                                            'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl shadow-2xs',
+                                                            wt.iconBox,
+                                                        )}
+                                                    >
+                                                        <WIcon className="h-4 w-4" />
+                                                    </span>
+                                                    <div className="min-w-0 leading-tight">
+                                                        <p className="truncate text-[9.5px] font-bold tracking-wider text-slate-400 uppercase">
+                                                            {rep.report_day_name || 'LHP'}
+                                                        </p>
+                                                        <p className="truncate text-xs font-bold text-slate-900">
+                                                            {rep.report_date_short || rep.report_date_formatted}
+                                                        </p>
+                                                    </div>
+                                                </div>
+
+                                                <div className="mt-3.5 grid grid-cols-3 gap-1">
+                                                    <div>
+                                                        <p className="font-num text-sm font-bold text-slate-900">
+                                                            {rep.auto_snapshot.attendance.total_workers_present}
+                                                        </p>
+                                                        <p className="text-[9.5px] text-slate-400">Pekerja</p>
+                                                    </div>
+                                                    <div>
+                                                        <p className="font-num text-sm font-bold text-slate-900">
+                                                            {rep.work_items?.length ?? 0}
+                                                        </p>
+                                                        <p className="text-[9.5px] text-slate-400">Pekerjaan</p>
+                                                    </div>
+                                                    <div className="text-right">
+                                                        <p className="font-num text-sm font-bold text-slate-900">
+                                                            {rep.photos?.length ?? 0}
+                                                        </p>
+                                                        <p className="text-[9.5px] text-slate-400">Foto</p>
+                                                    </div>
+                                                </div>
+
+                                                <p className="mt-3 flex items-center gap-1.5 truncate text-[10.5px] text-slate-500">
+                                                    <User className="h-3 w-3 shrink-0 text-slate-400" />
+                                                    <span className="truncate">{rep.creator_name}</span>
+                                                </p>
+                                            </div>
+
+                                            <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5">
                                                 <span
                                                     className={cn(
-                                                        'rounded-full px-2 py-0.5 text-[10px] font-bold',
+                                                        'rounded-md px-2 py-0.5 text-[10px] font-bold',
                                                         isFinal
                                                             ? 'bg-emerald-50 text-emerald-700'
-                                                            : 'bg-amber-50 text-amber-800',
+                                                            : 'bg-amber-50 text-amber-700',
                                                     )}
                                                 >
                                                     {isFinal ? 'Final' : 'Draft'}
                                                 </span>
-                                                <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold', wm.badgeClass)}>
-                                                    <CloudSun className="h-3 w-3" /> {wm.label}
-                                                </span>
+
+                                                <div
+                                                    className="flex items-center gap-1"
+                                                    onClick={(e) => e.stopPropagation()}
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openEditModal(rep)}
+                                                        title="Edit LHP"
+                                                        className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                                    >
+                                                        <Edit3 className="h-3 w-3" />
+                                                    </button>
+                                                    <a
+                                                        href={route('construction.projects.daily-reports.pdf', [projectId, rep.id])}
+                                                        title="Unduh PDF"
+                                                        className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                                    >
+                                                        <Send className="h-3 w-3" />
+                                                    </a>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDeleteReport(rep)}
+                                                        title="Hapus LHP"
+                                                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                                    >
+                                                        <Trash2 className="h-3 w-3" />
+                                                    </button>
+                                                </div>
                                             </div>
-                                            <span className="font-num text-[11px] font-bold text-indigo-700">
-                                                {rep.progress_percent ?? projectProgressPercent}%
-                                            </span>
-                                        </div>
-
-                                        <h4 className="mt-2.5 text-sm font-bold text-slate-900">
-                                            {rep.report_date_formatted}
-                                        </h4>
-                                        <p className="mt-1 line-clamp-2 text-xs text-slate-600">{rep.work_summary}</p>
-
-                                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-[11px] text-slate-500">
-                                            <span>
-                                                {rep.auto_snapshot.attendance.total_workers_present} pekerja ·{' '}
-                                                {rep.work_items?.length ?? 0} item · {rep.photos?.length ?? 0} foto
-                                            </span>
-                                            <span className="font-semibold text-[#1B3158]">Lihat Detail →</span>
-                                        </div>
-                                    </article>
-                                );
-                            })}
-                        </div>
-                    )}
+                                        </article>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
                 </>
+            )}
+
+            {/* MODAL: DETAIL NOTA PEMBELIAN MATERIAL */}
+            {selectedInvoice && (
+                <div
+                    onClick={() => setSelectedInvoice(null)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                    >
+                        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+                            <div>
+                                <p className="font-mono text-[10px] font-bold text-slate-400">{selectedInvoice.ref_no}</p>
+                                <h3 className="text-sm font-bold text-slate-900">{selectedInvoice.supplier_name}</h3>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedInvoice(null)}
+                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <div className="p-5 space-y-4">
+                            <div className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-2.5 text-xs">
+                                <span className="text-slate-500">No. Nota: <strong className="text-slate-800">{selectedInvoice.invoice_number}</strong></span>
+                                <span className="font-num font-bold text-slate-900">{formatRp(selectedInvoice.total_amount)}</span>
+                            </div>
+
+                            <div className="overflow-hidden rounded-xl border border-slate-200">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase">
+                                        <tr>
+                                            <th className="px-3 py-2">Material</th>
+                                            <th className="px-3 py-2 text-right">Qty</th>
+                                            <th className="px-3 py-2 text-right">Subtotal</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {selectedInvoice.items.map((it, idx) => (
+                                            <tr key={idx}>
+                                                <td className="px-3 py-2 font-medium text-slate-800">{it.material_name}</td>
+                                                <td className="font-num px-3 py-2 text-right text-slate-600">
+                                                    {it.quantity} {it.unit}
+                                                </td>
+                                                <td className="font-num px-3 py-2 text-right font-semibold text-slate-900">
+                                                    {formatRp(it.total_price)}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            {selectedInvoice.receipt_url && (
+                                <a
+                                    href={selectedInvoice.receipt_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex w-full items-center justify-center rounded-xl bg-[#12203B] py-2 text-xs font-semibold text-white hover:bg-[#1B3158]"
+                                >
+                                    Lihat Lampiran Nota
+                                </a>
+                            )}
+                        </div>
+                    </div>
+                </div>
             )}
 
             {/* MODAL: BUAT / EDIT LHP */}
@@ -894,7 +1382,7 @@ export function ProjectDailyReportsTab({
                                         </button>
                                     </div>
                                     {workItems.map((wi, idx) => (
-                                        <div key={idx} className="rounded-xl border border-slate-200 bg-slate-50/40 p-3 space-y-2">
+                                        <div key={idx} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/40 p-3">
                                             <div className="grid grid-cols-12 gap-2">
                                                 <input
                                                     type="text"
@@ -1005,7 +1493,6 @@ export function ProjectDailyReportsTab({
                                     </div>
                                 </div>
 
-                                {/* Preview of attached photos */}
                                 {(existingPhotos.length > 0 || newPhotos.length > 0) && (
                                     <div className="space-y-1.5">
                                         <p className="text-[10.5px] font-bold tracking-wider text-slate-400 uppercase">

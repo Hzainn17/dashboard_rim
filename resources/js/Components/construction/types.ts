@@ -133,6 +133,35 @@ export interface DailyReportPhoto {
     work_item_index?: number | null;
 }
 
+export interface DailyReportAttendanceWorker {
+    id: number;
+    worker_name: string;
+    role: string;
+    status: string;
+    clock_in: string | null;
+    clock_out: string | null;
+    overtime_hours: number;
+    total_wage: number;
+}
+
+export interface DailyReportPurchaseInvoice {
+    id: number;
+    ref_no: string;
+    supplier_name: string;
+    invoice_number: string;
+    payment_type: string;
+    payment_status: string;
+    total_amount: number;
+    receipt_url: string | null;
+    items: Array<{
+        material_name: string;
+        quantity: number;
+        unit: string;
+        unit_price: number;
+        total_price: number;
+    }>;
+}
+
 export interface DailyReportAutoSnapshot {
     attendance: {
         present_count: number;
@@ -144,6 +173,7 @@ export interface DailyReportAutoSnapshot {
         total_overtime_hours: number;
         total_wage: number;
         by_role: Array<{ role: string; count: number }>;
+        workers?: DailyReportAttendanceWorker[];
     };
     purchases: {
         purchases_count: number;
@@ -155,6 +185,7 @@ export interface DailyReportAutoSnapshot {
             supplier_name: string;
             total_price: number;
         }>;
+        invoices?: DailyReportPurchaseInvoice[];
     };
 }
 
@@ -163,6 +194,9 @@ export interface DailyReportRow {
     ref_no: string;
     report_date: string;
     report_date_formatted: string;
+    report_day_name?: string;
+    report_date_short?: string;
+    report_date_long?: string;
     weather_morning: string;
     weather_afternoon: string;
     progress_percent: number | null;

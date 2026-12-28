@@ -366,11 +366,38 @@ class ConstructionPhase2Test extends TestCase
             $snapshot = $phase2->buildDailyReportAutoSnapshot($project, '2026-12-20');
             $this->assertSame(1, $snapshot['attendance']['total_workers_present']);
             $this->assertSame(250000, $snapshot['attendance']['total_wage']);
+            $this->assertCount(1, $snapshot['attendance']['workers']);
             $this->assertSame(700000, $snapshot['purchases']['total_spend']);
+            $this->assertCount(1, $snapshot['purchases']['invoices']);
+            $this->assertSame('TB Karya', $snapshot['purchases']['invoices'][0]['supplier_name']);
 
             $pdf = $this->actingAs($admin)->get(route('construction.projects.daily-reports.pdf', [$project, $report]));
             $pdf->assertOk();
             $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+
+            // Verify Project Hub overview & daily-reports deep link props
+            $this->actingAs($admin)
+                ->get(route('construction.projects.show', ['project' => $project->id, 'tab' => 'overview']))
+                ->assertOk()
+                ->assertInertia(fn ($page) => $page
+                    ->component('Construction/Projects/Show')
+                    ->has('overviewMeta.today_workers_present')
+                    ->has('overviewMeta.weekly_avg_expense')
+                );
+
+            $this->actingAs($admin)
+                ->get(route('construction.projects.show', [
+                    'project' => $project->id,
+                    'tab' => 'daily-reports',
+                    'report_id' => $report->id,
+                ]))
+                ->assertOk()
+                ->assertInertia(fn ($page) => $page
+                    ->component('Construction/Projects/Show')
+                    ->where('initialReportId', $report->id)
+                    ->where('dailyReports.0.report_day_name', 'MINGGU')
+                    ->where('dailyReports.0.report_date_short', '20 Des 2026')
+                );
 
             // Verify Project Hub tabs & Master Data page render cleanly
             $this->actingAs($admin)->get(route('construction.master-data.index'))->assertOk();

@@ -477,6 +477,8 @@ class ConstructionPhase2Service
         $totalWage = 0;
         /** @var array<string, int> $roleCounts */
         $roleCounts = [];
+        /** @var list<array<string, mixed>> $workerRows */
+        $workerRows = [];
 
         foreach ($attendances as $att) {
             match ($att->status) {
@@ -487,12 +489,24 @@ class ConstructionPhase2Service
                 default => $absentCount++,
             };
 
+            $assignment = $assignments->get($att->worker_id);
+            $roleLabel = $assignment?->role_in_project
+                ?: (ConstructionWorker::ROLE_TYPES[$att->worker?->role_type ?? 'tukang'] ?? 'Pekerja');
+
             if (in_array($att->status, ['present', 'half_day'], true)) {
-                $assignment = $assignments->get($att->worker_id);
-                $roleLabel = $assignment?->role_in_project
-                    ?: (ConstructionWorker::ROLE_TYPES[$att->worker?->role_type ?? 'tukang'] ?? 'Pekerja');
                 $roleCounts[$roleLabel] = ($roleCounts[$roleLabel] ?? 0) + 1;
             }
+
+            $workerRows[] = [
+                'id' => $att->id,
+                'worker_name' => $att->worker?->name ?? 'Pekerja',
+                'role' => $roleLabel,
+                'status' => $att->status,
+                'clock_in' => $att->clock_in,
+                'clock_out' => $att->clock_out,
+                'overtime_hours' => (float) $att->overtime_hours,
+                'total_wage' => (int) $att->total_wage,
+            ];
 
             $totalOvertime += (float) $att->overtime_hours;
             $totalWage += (int) $att->total_wage;
@@ -504,16 +518,18 @@ class ConstructionPhase2Service
         }
 
         $purchases = ConstructionPurchase::query()
-            ->with('items')
+            ->with(['items', 'debt'])
             ->where('project_id', $project->id)
             ->whereDate('purchase_date', $normalizedDate)
             ->get();
 
         $purchaseItems = [];
+        $invoices = [];
         $totalSpend = 0;
 
         foreach ($purchases as $purchase) {
             $totalSpend += (int) $purchase->total_amount;
+            $invoiceItems = [];
             foreach ($purchase->items as $it) {
                 $purchaseItems[] = [
                     'material_name' => $it->material_name,
@@ -522,7 +538,26 @@ class ConstructionPhase2Service
                     'supplier_name' => $purchase->supplier_name,
                     'total_price' => (int) $it->total_price,
                 ];
+                $invoiceItems[] = [
+                    'material_name' => $it->material_name,
+                    'quantity' => (float) $it->quantity,
+                    'unit' => $it->unit,
+                    'unit_price' => (int) $it->unit_price,
+                    'total_price' => (int) $it->total_price,
+                ];
             }
+
+            $invoices[] = [
+                'id' => $purchase->id,
+                'ref_no' => $purchase->ref_no,
+                'supplier_name' => $purchase->supplier_name ?: '-',
+                'invoice_number' => $purchase->invoice_number ?: '—',
+                'payment_type' => $purchase->payment_type,
+                'payment_status' => $purchase->paymentStatus(),
+                'total_amount' => (int) $purchase->total_amount,
+                'receipt_url' => $purchase->receipt_url,
+                'items' => $invoiceItems,
+            ];
         }
 
         return [
@@ -536,11 +571,13 @@ class ConstructionPhase2Service
                 'total_overtime_hours' => round($totalOvertime, 2),
                 'total_wage' => $totalWage,
                 'by_role' => $byRole,
+                'workers' => $workerRows,
             ],
             'purchases' => [
                 'purchases_count' => $purchases->count(),
                 'total_spend' => $totalSpend,
                 'items' => $purchaseItems,
+                'invoices' => $invoices,
             ],
         ];
     }
