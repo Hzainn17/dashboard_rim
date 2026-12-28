@@ -972,8 +972,8 @@ class ConstructionProjectController extends Controller
         $status = $term->computedStatus();
 
         $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
-        $stampDataUri = $this->resolveDataUri('/rim-stamp.png');
-        $signatureDataUri = $this->resolveDataUri('/rim-signature.png');
+        $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
+        $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
 
         $slug = Str::slug($project->client_name.'-'.$invoiceNo.'-'.$term->name) ?: 'invoice-konstruksi';
 
@@ -1073,8 +1073,8 @@ class ConstructionProjectController extends Controller
         $office = OfficeSetting::current();
 
         $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
-        $stampDataUri = $this->resolveDataUri('/rim-stamp.png');
-        $signatureDataUri = $this->resolveDataUri('/rim-signature.png');
+        $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
+        $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
 
         $slug = Str::slug($project->client_name.'-'.$payment->ref_no) ?: 'kwitansi-konstruksi';
 
@@ -1098,6 +1098,19 @@ class ConstructionProjectController extends Controller
             return null;
         }
         $mime = mime_content_type($path) ?: 'image/png';
+
+        return "data:{$mime};base64,".base64_encode((string) file_get_contents($path));
+    }
+
+    private function resolveBrandAssetDataUri(string $filename): ?string
+    {
+        $safeName = basename($filename);
+        $path = resource_path("assets/brand/{$safeName}");
+        if (! is_file($path)) {
+            return null;
+        }
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)) ?: 'png';
+        $mime = $ext === 'jpg' || $ext === 'jpeg' ? 'image/jpeg' : 'image/png';
 
         return "data:{$mime};base64,".base64_encode((string) file_get_contents($path));
     }

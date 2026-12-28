@@ -34,6 +34,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ConstructionGlobalController extends Controller
@@ -764,8 +765,8 @@ class ConstructionGlobalController extends Controller
 
         $office = OfficeSetting::current();
         $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
-        $stampDataUri = $this->resolveDataUri('/rim-stamp.png');
-        $signatureDataUri = $this->resolveDataUri('/rim-signature.png');
+        $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
+        $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
 
         $slugPart = count($groups) === 1
             ? Str::slug($groups[0]['project_code'].'-'.$periodPreset)
@@ -789,6 +790,24 @@ class ConstructionGlobalController extends Controller
             : $pdf->download($filename);
     }
 
+    /**
+     * Serve private brand assets (official stamp/signature) to authorized construction workspace admins.
+     */
+    public function brandAsset(Request $request, string $filename): BinaryFileResponse
+    {
+        $this->authorizeWorkspace($request);
+
+        $safeName = basename($filename);
+        abort_unless(in_array($safeName, ['rim-stamp.png', 'rim-signature.png'], true), 404);
+
+        $path = resource_path("assets/brand/{$safeName}");
+        abort_unless(is_file($path), 404);
+
+        return response()->file($path, [
+            'Cache-Control' => 'private, max-age=3600',
+        ]);
+    }
+
     private function resolveDataUri(string $relativePath): ?string
     {
         $path = public_path(ltrim($relativePath, '/'));
@@ -796,6 +815,19 @@ class ConstructionGlobalController extends Controller
             return null;
         }
         $mime = mime_content_type($path) ?: 'image/png';
+
+        return "data:{$mime};base64,".base64_encode((string) file_get_contents($path));
+    }
+
+    private function resolveBrandAssetDataUri(string $filename): ?string
+    {
+        $safeName = basename($filename);
+        $path = resource_path("assets/brand/{$safeName}");
+        if (! is_file($path)) {
+            return null;
+        }
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)) ?: 'png';
+        $mime = $ext === 'jpg' || $ext === 'jpeg' ? 'image/jpeg' : 'image/png';
 
         return "data:{$mime};base64,".base64_encode((string) file_get_contents($path));
     }

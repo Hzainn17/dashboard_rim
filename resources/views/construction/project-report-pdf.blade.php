@@ -243,5 +243,28 @@
             </tbody>
         </table>
     @endif
+
+    <table style="margin-top: 26px; page-break-inside: avoid;">
+        <tr>
+            <td style="width: 58%; vertical-align: bottom; font-size: 8.5px; color: #64748b;">
+                Laporan ini diterbitkan secara resmi oleh <strong>RIM Projects (Divisi Konstruksi)</strong>.
+            </td>
+            <td style="width: 42%; vertical-align: bottom; text-align: center; font-size: 9.5px; color: #334155;">
+                Bandung, {{ now()->format('d M Y') }}<br>
+                <strong>FOUNDER</strong><br>
+                <div style="display: inline-block; position: relative; height: 82px; width: 160px; margin: 6px 0 4px;">
+                    @if (! empty($stampDataUri))
+                        <img src="{{ $stampDataUri }}" alt="Cap RIM Projects" style="position: absolute; left: 24px; top: 12px; width: 112px; height: 58px; opacity: 0.72;">
+                    @endif
+                    @if (! empty($signatureDataUri))
+                        <img src="{{ $signatureDataUri }}" alt="TTD Rahman Hakim" style="position: absolute; left: 52px; top: 1px; width: 57px; height: 80px;">
+                    @endif
+                </div><br>
+                <strong style="border-top: 1px solid #374151; padding-top: 4px; display: inline-block; min-width: 140px;">
+                    Rahman Hakim
+                </strong>
+            </td>
+        </tr>
+    </table>
 </body>
 </html>

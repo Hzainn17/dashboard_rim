@@ -179,4 +179,75 @@ class ConstructionPeriodicDailyReportTest extends TestCase
         $this->assertStringNotContainsString('VERSI KLIEN', $companyHtml);
         $this->assertStringNotContainsString('VERSI PERUSAHAAN', $companyHtml);
     }
+
+    public function test_brand_asset_route_serves_official_stamp_and_signature_and_blocks_unknown_files(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $staff = User::factory()->create();
+
+        $this->actingAs($admin)
+            ->get(route('construction.brand-asset', 'rim-stamp.png'))
+            ->assertOk()
+            ->assertHeader('content-type', 'image/png');
+
+        $this->actingAs($admin)
+            ->get(route('construction.brand-asset', 'rim-signature.png'))
+            ->assertOk()
+            ->assertHeader('content-type', 'image/png');
+
+        $this->actingAs($admin)
+            ->get(route('construction.brand-asset', 'secret.env'))
+            ->assertNotFound();
+
+        $this->actingAs($staff)
+            ->get(route('construction.brand-asset', 'rim-stamp.png'))
+            ->assertForbidden();
+    }
+
+    public function test_project_report_pdf_renders_with_embedded_brand_stamp_and_signature(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $project = Project::query()->create([
+            'project_code' => 'PRJ-033',
+            'name' => 'Rumah Pengesahan TTD',
+            'client_name' => 'Bpk. Budi',
+            'project_type' => 'pembangunan',
+            'status' => 'ongoing',
+            'estimated_budget' => 300_000_000,
+            'progress_percent' => 60,
+            'owner_id' => $admin->id,
+        ]);
+
+        $res = $this->actingAs($admin)->get(route('construction.projects.reports.pdf', [
+            'project' => $project->id,
+            'section' => 'overview',
+        ]));
+        $res->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $res->headers->get('content-type'));
+
+        // Confirm Blade embeds actual base64 stamp & signature when passed from resources/assets/brand
+        $stampB64 = 'data:image/png;base64,'.base64_encode((string) file_get_contents(resource_path('assets/brand/rim-stamp.png')));
+        $sigB64 = 'data:image/png;base64,'.base64_encode((string) file_get_contents(resource_path('assets/brand/rim-signature.png')));
+
+        $reportData = app(\App\Services\ConstructionPhase3Service::class)->buildProjectReportData(
+            $project,
+            '2026-12-01',
+            '2026-12-28',
+            0.0,
+        );
+
+        $html = view('construction.project-report-pdf', [
+            'project' => $project,
+            'report' => $reportData,
+            'section' => 'overview',
+            'office' => null,
+            'logoDataUri' => null,
+            'stampDataUri' => $stampB64,
+            'signatureDataUri' => $sigB64,
+        ])->render();
+
+        $this->assertStringContainsString('Cap RIM Projects', $html);
+        $this->assertStringContainsString('TTD Rahman Hakim', $html);
+        $this->assertStringContainsString('data:image/png;base64,', $html);
+    }
 }

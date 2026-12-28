@@ -345,12 +345,12 @@
                         <td style="width: 45%; vertical-align: bottom;" class="sig-box">
                             Bandung, {{ $generatedDateLong }}<br>
                             <strong>FOUNDER</strong><br>
-                            <div style="display: inline-block; position: relative; height: 74px; width: 150px; margin: 4px 0 2px;">
+                            <div style="display: inline-block; position: relative; height: 82px; width: 160px; margin: 6px 0 4px;">
                                 @if (! empty($stampDataUri))
-                                    <img src="{{ $stampDataUri }}" alt="Cap RIM Projects" style="position: absolute; left: 20px; top: 10px; width: 110px; height: 56px; opacity: 0.72;">
+                                    <img src="{{ $stampDataUri }}" alt="Cap RIM Projects" style="position: absolute; left: 24px; top: 12px; width: 112px; height: 58px; opacity: 0.72;">
                                 @endif
                                 @if (! empty($signatureDataUri))
-                                    <img src="{{ $signatureDataUri }}" alt="TTD Rahman Hakim" style="position: absolute; left: 48px; top: 0; width: 54px; height: 74px;">
+                                    <img src="{{ $signatureDataUri }}" alt="TTD Rahman Hakim" style="position: absolute; left: 52px; top: 1px; width: 57px; height: 80px;">
                                 @endif
                             </div><br>
                             <strong style="border-top: 1px solid #374151; padding-top: 4px; display: inline-block; min-width: 145px;">

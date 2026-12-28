@@ -162,16 +162,16 @@
             <td style="width: 25%; vertical-align: bottom;">
                 <div class="sig-box">
                     Bandung, {{ $payroll->payment_date->format('d M Y') }}<br>
-                    <strong>Mengetahui</strong><br>
-                    <div style="display: inline-block; position: relative; height: 62px; width: 130px; margin: 2px 0;">
+                    <strong>FOUNDER</strong><br>
+                    <div style="display: inline-block; position: relative; height: 82px; width: 160px; margin: 4px 0 2px;">
                         @if (! empty($stampDataUri))
-                            <img src="{{ $stampDataUri }}" alt="Cap" style="position: absolute; left: 16px; top: 8px; width: 95px; height: 48px; opacity: 0.7;">
+                            <img src="{{ $stampDataUri }}" alt="Cap RIM Projects" style="position: absolute; left: 24px; top: 12px; width: 112px; height: 58px; opacity: 0.72;">
                         @endif
                         @if (! empty($signatureDataUri))
-                            <img src="{{ $signatureDataUri }}" alt="TTD" style="position: absolute; left: 42px; top: 0; width: 46px; height: 62px;">
+                            <img src="{{ $signatureDataUri }}" alt="TTD Rahman Hakim" style="position: absolute; left: 52px; top: 1px; width: 57px; height: 80px;">
                         @endif
                     </div><br>
-                    <strong style="border-top: 1px solid #374151; padding-top: 3px; display: inline-block; min-width: 110px;">
+                    <strong style="border-top: 1px solid #374151; padding-top: 4px; display: inline-block; min-width: 140px;">
                         Rahman Hakim
                     </strong>
                 </div>

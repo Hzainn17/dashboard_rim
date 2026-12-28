@@ -583,15 +583,35 @@ export function DailyReportShareModal({
                                     </div>
                                 </div>
 
-                                {/* PENGINPUT */}
-                                <div className="mt-6 flex items-center gap-2 border-t border-slate-200 pt-3.5 text-[11px]">
-                                    <span className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-300 bg-slate-50 text-[9px] font-bold text-slate-600">
-                                        {initials}
-                                    </span>
-                                    <span className="text-slate-500">Penginput:</span>
-                                    <strong className="font-bold text-slate-900">
-                                        {report.creator_name}
-                                    </strong>
+                                {/* PENGINPUT & FOUNDER SIGNATURE */}
+                                <div className="mt-6 flex items-end justify-between gap-6 border-t border-slate-200 pt-4 text-[11px]">
+                                    <div className="flex items-center gap-2">
+                                        <span className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-300 bg-slate-50 text-[9px] font-bold text-slate-600">
+                                            {initials}
+                                        </span>
+                                        <span className="text-slate-500">Penginput:</span>
+                                        <strong className="font-bold text-slate-900">
+                                            {report.creator_name}
+                                        </strong>
+                                    </div>
+                                    <div className="text-center text-[10px]">
+                                        <p className="font-bold text-slate-800">FOUNDER</p>
+                                        <div className="relative mx-auto my-1 h-[82px] w-[160px]">
+                                            <img
+                                                src={route('construction.brand-asset', 'rim-stamp.png')}
+                                                alt="Cap RIM Projects"
+                                                className="pointer-events-none absolute top-[12px] left-[24px] h-[58px] w-[112px] object-contain opacity-72 select-none"
+                                            />
+                                            <img
+                                                src={route('construction.brand-asset', 'rim-signature.png')}
+                                                alt="TTD Rahman Hakim"
+                                                className="pointer-events-none absolute top-[1px] left-[52px] h-[80px] w-[57px] object-contain select-none"
+                                            />
+                                        </div>
+                                        <p className="mx-auto min-w-[140px] border-t border-slate-400 pt-1 font-bold text-slate-900">
+                                            Rahman Hakim
+                                        </p>
+                                    </div>
                                 </div>
                             </div>
                         </div>

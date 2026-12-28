@@ -127,6 +127,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/hutang/{debt}', [ConstructionController::class, 'destroyDebt'])->name('debts.destroy');
 
         Route::get('/master-data', [ConstructionController::class, 'masterData'])->name('master-data.index');
+        Route::get('/brand-asset/{filename}', [ConstructionGlobalController::class, 'brandAsset'])->name('brand-asset');
         Route::get('/kantor', [ConstructionGlobalController::class, 'office'])->name('office.index');
         Route::get('/kantor/pembayaran-klien', [ConstructionGlobalController::class, 'officeClientPayments'])->name('office.client-payments');
         Route::get('/kantor/inventaris-alat', [ConstructionGlobalController::class, 'officeEquipment'])->name('office.equipment');

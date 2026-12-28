@@ -287,6 +287,8 @@ class ConstructionProjectPhase3Controller extends Controller
         $report = $this->phase3->buildProjectReportData($project, $from, $to, $pphRate);
         $office = OfficeSetting::current();
         $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
+        $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
+        $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
 
         return Pdf::loadView('construction.project-report-pdf', [
             'project' => $project,
@@ -294,6 +296,8 @@ class ConstructionProjectPhase3Controller extends Controller
             'section' => $section,
             'office' => $office,
             'logoDataUri' => $logoDataUri,
+            'stampDataUri' => $stampDataUri,
+            'signatureDataUri' => $signatureDataUri,
         ])
             ->setPaper($paper, $orientation)
             ->download($filename);
@@ -383,6 +387,19 @@ class ConstructionProjectPhase3Controller extends Controller
             return null;
         }
         $mime = mime_content_type($path) ?: 'image/png';
+
+        return "data:{$mime};base64,".base64_encode((string) file_get_contents($path));
+    }
+
+    private function resolveBrandAssetDataUri(string $filename): ?string
+    {
+        $safeName = basename($filename);
+        $path = resource_path("assets/brand/{$safeName}");
+        if (! is_file($path)) {
+            return null;
+        }
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)) ?: 'png';
+        $mime = $ext === 'jpg' || $ext === 'jpeg' ? 'image/jpeg' : 'image/png';
 
         return "data:{$mime};base64,".base64_encode((string) file_get_contents($path));
     }

@@ -852,7 +852,18 @@ export function PeriodicDailyReportModal({
                                                 <div>
                                                     <p className="text-slate-500">Bandung, {todayLong}</p>
                                                     <p className="font-bold text-slate-800">FOUNDER</p>
-                                                    <div className="h-12" />
+                                                    <div className="relative mx-auto my-1 h-[82px] w-[160px]">
+                                                        <img
+                                                            src={route('construction.brand-asset', 'rim-stamp.png')}
+                                                            alt="Cap RIM Projects"
+                                                            className="pointer-events-none absolute top-[12px] left-[24px] h-[58px] w-[112px] object-contain opacity-72 select-none"
+                                                        />
+                                                        <img
+                                                            src={route('construction.brand-asset', 'rim-signature.png')}
+                                                            alt="TTD Rahman Hakim"
+                                                            className="pointer-events-none absolute top-[1px] left-[52px] h-[80px] w-[57px] object-contain select-none"
+                                                        />
+                                                    </div>
                                                     <p className="mx-auto w-36 border-t border-slate-400 pt-1 font-bold text-slate-800">
                                                         Rahman Hakim
                                                     </p>

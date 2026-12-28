@@ -274,11 +274,29 @@
         <div class="quote-line">{!! $report->tomorrow_plan ? nl2br(e($report->tomorrow_plan)) : '—' !!}</div>
     </div>
 
-    <!-- PENGINPUT -->
-    <div class="reporter-row">
-        <span class="avatar-circle">{{ $initials ?: 'RK' }}</span>
-        <span style="font-size: 8.8px; color: #64748b;">Penginput:</span>
-        <strong style="font-size: 8.8px; color: #0f172a;">{{ $reporterName }}</strong>
-    </div>
+    <!-- PENGINPUT & PENGESAHAN FOUNDER -->
+    <table class="reporter-row" style="page-break-inside: avoid;">
+        <tr>
+            <td style="vertical-align: bottom; width: 55%;">
+                <span class="avatar-circle">{{ $initials ?: 'RK' }}</span>
+                <span style="font-size: 8.8px; color: #64748b;">Penginput:</span>
+                <strong style="font-size: 8.8px; color: #0f172a;">{{ $reporterName }}</strong>
+            </td>
+            <td style="vertical-align: bottom; width: 45%; text-align: center; font-size: 9.2px; color: #334155;">
+                <strong>FOUNDER</strong><br>
+                <div style="display: inline-block; position: relative; height: 82px; width: 160px; margin: 4px 0 2px;">
+                    @if (! empty($stampDataUri))
+                        <img src="{{ $stampDataUri }}" alt="Cap RIM Projects" style="position: absolute; left: 24px; top: 12px; width: 112px; height: 58px; opacity: 0.72;">
+                    @endif
+                    @if (! empty($signatureDataUri))
+                        <img src="{{ $signatureDataUri }}" alt="TTD Rahman Hakim" style="position: absolute; left: 52px; top: 1px; width: 57px; height: 80px;">
+                    @endif
+                </div><br>
+                <strong style="border-top: 1px solid #374151; padding-top: 4px; display: inline-block; min-width: 140px;">
+                    Rahman Hakim
+                </strong>
+            </td>
+        </tr>
+    </table>
 </body>
 </html>

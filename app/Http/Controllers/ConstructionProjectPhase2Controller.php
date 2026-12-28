@@ -380,8 +380,8 @@ class ConstructionProjectPhase2Controller extends Controller
         $payroll->load(['items', 'account', 'creator']);
         $office = OfficeSetting::current();
         $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
-        $stampDataUri = $this->resolveDataUri('/rim-stamp.png');
-        $signatureDataUri = $this->resolveDataUri('/rim-signature.png');
+        $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
+        $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
         $slug = Str::slug($project->resolvedProjectCode().'-'.$payroll->ref_no) ?: 'slip-upah';
 
         return Pdf::loadView('construction.payroll-pdf', [
@@ -573,6 +573,8 @@ class ConstructionProjectPhase2Controller extends Controller
         $report->load('creator:id,name');
         $office = OfficeSetting::current();
         $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
+        $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
+        $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
         $snapshot = $this->phase2->buildDailyReportAutoSnapshot($project, $report->report_date->format('Y-m-d'));
 
         $idMonthsLong = [
@@ -619,6 +621,8 @@ class ConstructionProjectPhase2Controller extends Controller
             'embeddedPhotos' => $embeddedPhotos,
             'office' => $office,
             'logoDataUri' => $logoDataUri,
+            'stampDataUri' => $stampDataUri,
+            'signatureDataUri' => $signatureDataUri,
             'audience' => $audience,
             'isClientVersion' => $isClientVersion,
             'reportDateLong' => $reportDateLong,
@@ -637,6 +641,19 @@ class ConstructionProjectPhase2Controller extends Controller
             return null;
         }
         $mime = mime_content_type($path) ?: 'image/png';
+
+        return "data:{$mime};base64,".base64_encode((string) file_get_contents($path));
+    }
+
+    private function resolveBrandAssetDataUri(string $filename): ?string
+    {
+        $safeName = basename($filename);
+        $path = resource_path("assets/brand/{$safeName}");
+        if (! is_file($path)) {
+            return null;
+        }
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION)) ?: 'png';
+        $mime = $ext === 'jpg' || $ext === 'jpeg' ? 'image/jpeg' : 'image/png';
 
         return "data:{$mime};base64,".base64_encode((string) file_get_contents($path));
     }
