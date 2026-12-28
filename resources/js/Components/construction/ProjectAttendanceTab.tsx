@@ -10,6 +10,7 @@ import {
     Search,
     Users,
 } from 'lucide-react';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { ATTENDANCE_STATUS_META, formatCompactRp, formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 import { ProjectWorkerRow, WorkerAttendanceRow } from './types';
@@ -686,16 +687,15 @@ export function ProjectAttendanceTab({
                                                     />
                                                 </td>
                                                 <td className="px-3 py-3 text-right">
-                                                    <input
-                                                        type="number"
+                                                    <RupiahInput
                                                         min={0}
                                                         value={entry?.deduction_amount ?? 0}
-                                                        onChange={(e) =>
+                                                        onValueChange={(val) =>
                                                             updateDraft(pw.worker_id, {
-                                                                deduction_amount: Number(e.target.value || 0),
+                                                                deduction_amount: val,
                                                             })
                                                         }
-                                                        className="font-num h-8 w-24 rounded-lg border border-rose-200 px-2 text-right text-xs text-rose-700"
+                                                        className="h-8 w-28 rounded-lg border border-rose-200 px-2 text-right text-xs text-rose-700"
                                                     />
                                                 </td>
                                                 <td className="font-num px-5 py-3 text-right font-bold text-slate-900">

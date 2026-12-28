@@ -16,6 +16,7 @@ import {
     Wallet,
     X,
 } from 'lucide-react';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { formatCompactRp, formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 import {
@@ -803,71 +804,65 @@ export function ProjectPayrollTab({
                                                     </p>
                                                 </td>
                                                 <td className="px-2 py-2.5 text-right">
-                                                    <input
-                                                        type="number"
+                                                    <RupiahInput
                                                         min={0}
                                                         value={row.base_wage}
-                                                        onChange={(e) =>
-                                                            updateDraftItem(idx, { base_wage: Number(e.target.value || 0) })
+                                                        onValueChange={(val) =>
+                                                            updateDraftItem(idx, { base_wage: val })
                                                         }
-                                                        className="font-num h-8 w-24 rounded-lg border border-slate-200 px-2 text-right text-xs"
+                                                        className="h-8 w-28 rounded-lg border border-slate-200 px-2 text-right text-xs"
                                                     />
                                                 </td>
                                                 <td className="px-2 py-2.5 text-right">
-                                                    <input
-                                                        type="number"
+                                                    <RupiahInput
                                                         min={0}
                                                         value={row.overtime_wage}
-                                                        onChange={(e) =>
-                                                            updateDraftItem(idx, { overtime_wage: Number(e.target.value || 0) })
+                                                        onValueChange={(val) =>
+                                                            updateDraftItem(idx, { overtime_wage: val })
                                                         }
-                                                        className="font-num h-8 w-20 rounded-lg border border-slate-200 px-2 text-right text-xs"
+                                                        className="h-8 w-28 rounded-lg border border-slate-200 px-2 text-right text-xs"
                                                     />
                                                 </td>
                                                 <td className="px-2 py-2.5 text-right">
-                                                    <input
-                                                        type="number"
+                                                    <RupiahInput
                                                         min={0}
                                                         value={row.bonus_amount}
-                                                        onChange={(e) =>
-                                                            updateDraftItem(idx, { bonus_amount: Number(e.target.value || 0) })
+                                                        onValueChange={(val) =>
+                                                            updateDraftItem(idx, { bonus_amount: val })
                                                         }
-                                                        className="font-num h-8 w-20 rounded-lg border border-slate-200 px-2 text-right text-xs"
+                                                        className="h-8 w-28 rounded-lg border border-slate-200 px-2 text-right text-xs"
                                                     />
                                                 </td>
                                                 <td className="px-2 py-2.5 text-right">
-                                                    <input
-                                                        type="number"
+                                                    <RupiahInput
                                                         min={0}
                                                         value={row.pph21_amount}
-                                                        onChange={(e) =>
-                                                            updateDraftItem(idx, { pph21_amount: Number(e.target.value || 0) })
+                                                        onValueChange={(val) =>
+                                                            updateDraftItem(idx, { pph21_amount: val })
                                                         }
-                                                        className="font-num h-8 w-20 rounded-lg border border-slate-200 px-2 text-right text-xs"
+                                                        className="h-8 w-28 rounded-lg border border-slate-200 px-2 text-right text-xs"
                                                     />
                                                 </td>
                                                 <td className="px-2 py-2.5 text-right">
-                                                    <input
-                                                        type="number"
+                                                    <RupiahInput
                                                         min={0}
                                                         value={row.other_deduction}
-                                                        onChange={(e) =>
-                                                            updateDraftItem(idx, { other_deduction: Number(e.target.value || 0) })
+                                                        onValueChange={(val) =>
+                                                            updateDraftItem(idx, { other_deduction: val })
                                                         }
-                                                        className="font-num h-8 w-20 rounded-lg border border-slate-200 px-2 text-right text-xs"
+                                                        className="h-8 w-28 rounded-lg border border-slate-200 px-2 text-right text-xs"
                                                     />
                                                 </td>
                                                 <td className="px-2 py-2.5 text-right">
-                                                    <input
-                                                        type="number"
+                                                    <RupiahInput
                                                         min={0}
                                                         max={row.open_kasbon}
                                                         value={row.kasbon_deduction}
-                                                        onChange={(e) =>
-                                                            updateDraftItem(idx, { kasbon_deduction: Number(e.target.value || 0) })
+                                                        onValueChange={(val) =>
+                                                            updateDraftItem(idx, { kasbon_deduction: val })
                                                         }
                                                         title={`Sisa kasbon: ${formatRp(row.open_kasbon)}`}
-                                                        className="font-num h-8 w-22 rounded-lg border border-rose-200 px-2 text-right text-xs font-semibold text-rose-700"
+                                                        className="h-8 w-28 rounded-lg border border-rose-200 px-2 text-right text-xs font-semibold text-rose-700"
                                                     />
                                                 </td>
                                                 <td className="font-num px-4 py-2.5 text-right font-bold text-emerald-700">
@@ -1183,14 +1178,13 @@ export function ProjectPayrollTab({
                                     />
                                 </div>
                                 <div>
-                                    <label className="text-xs font-semibold text-slate-700">Nominal (Rp) *</label>
-                                    <input
-                                        type="number"
+                                    <label className="text-xs font-semibold text-slate-700">Nominal *</label>
+                                    <RupiahInput
                                         min={1}
                                         required
-                                        value={kasbonForm.data.amount || ''}
-                                        onChange={(e) => kasbonForm.setData('amount', Number(e.target.value || 0))}
-                                        className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                        value={kasbonForm.data.amount}
+                                        onValueChange={(val) => kasbonForm.setData('amount', val)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
                                     />
                                 </div>
                             </div>

@@ -16,6 +16,7 @@ import {
     X,
 } from 'lucide-react';
 import { BankCardAccount } from '@/Components/construction/BankCardWallet';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { formatRp, PAYMENT_STATUS_META } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 
@@ -554,12 +555,12 @@ export function ProjectPurchasesTab({
                                     <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[11px] font-semibold text-slate-400">
                                         Rp
                                     </span>
-                                    <input
-                                        type="number"
+                                    <RupiahInput
+                                        hidePrefix
                                         min={0}
                                         value={draftUnitPrice}
-                                        onChange={(e) => setDraftUnitPrice(Number(e.target.value || 0))}
-                                        className="font-num h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pr-3 pl-8 text-xs font-semibold text-slate-800 outline-none focus:border-blue-400 focus:bg-white"
+                                        onValueChange={setDraftUnitPrice}
+                                        className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pr-3 pl-8 text-xs font-semibold text-slate-800 outline-none focus:border-blue-400 focus:bg-white"
                                     />
                                 </div>
                             </div>
@@ -572,13 +573,23 @@ export function ProjectPurchasesTab({
                                     <span className="text-[11px] font-semibold text-slate-400">
                                         {draftDiscountMode === 'fixed' ? 'Rp' : ''}
                                     </span>
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        value={draftDiscountVal}
-                                        onChange={(e) => setDraftDiscountVal(Number(e.target.value || 0))}
-                                        className="font-num w-full min-w-0 bg-transparent px-1.5 text-xs font-semibold text-slate-800 outline-none"
-                                    />
+                                    {draftDiscountMode === 'fixed' ? (
+                                        <RupiahInput
+                                            hidePrefix
+                                            min={0}
+                                            value={draftDiscountVal}
+                                            onValueChange={setDraftDiscountVal}
+                                            className="w-full min-w-0 bg-transparent px-1.5 text-xs font-semibold text-slate-800 outline-none"
+                                        />
+                                    ) : (
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            value={draftDiscountVal}
+                                            onChange={(e) => setDraftDiscountVal(Number(e.target.value || 0))}
+                                            className="font-num w-full min-w-0 bg-transparent px-1.5 text-xs font-semibold text-slate-800 outline-none"
+                                        />
+                                    )}
                                     <div className="inline-flex shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white text-[10px] font-bold">
                                         <button
                                             type="button"
@@ -716,13 +727,23 @@ export function ProjectPurchasesTab({
                                         <span className="text-[11px] font-semibold text-slate-400">
                                             {globalDiscountMode === 'fixed' ? 'Rp' : ''}
                                         </span>
-                                        <input
-                                            type="number"
-                                            min={0}
-                                            value={globalDiscountVal}
-                                            onChange={(e) => setGlobalDiscountVal(Number(e.target.value || 0))}
-                                            className="font-num w-full min-w-0 bg-transparent px-1.5 text-xs font-semibold text-slate-800 outline-none"
-                                        />
+                                        {globalDiscountMode === 'fixed' ? (
+                                            <RupiahInput
+                                                hidePrefix
+                                                min={0}
+                                                value={globalDiscountVal}
+                                                onValueChange={setGlobalDiscountVal}
+                                                className="w-full min-w-0 bg-transparent px-1.5 text-xs font-semibold text-slate-800 outline-none"
+                                            />
+                                        ) : (
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                value={globalDiscountVal}
+                                                onChange={(e) => setGlobalDiscountVal(Number(e.target.value || 0))}
+                                                className="font-num w-full min-w-0 bg-transparent px-1.5 text-xs font-semibold text-slate-800 outline-none"
+                                            />
+                                        )}
                                         <div className="inline-flex shrink-0 overflow-hidden rounded-md border border-slate-200 bg-white text-[10px] font-bold">
                                             <button
                                                 type="button"

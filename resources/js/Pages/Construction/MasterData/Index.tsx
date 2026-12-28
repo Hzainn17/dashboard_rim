@@ -19,6 +19,7 @@ import {
     Wrench,
     X,
 } from 'lucide-react';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import {
     EMPLOYMENT_TYPE_LABELS,
@@ -1725,14 +1726,14 @@ export default function ConstructionMasterDataIndex({
                             )}
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label className="text-xs font-semibold text-slate-700">Saldo Awal (Rp)</label>
-                                    <input
-                                        type="number"
+                                    <label className="text-xs font-semibold text-slate-700">Saldo Awal</label>
+                                    <RupiahInput
+                                        allowNegative
                                         value={accountForm.data.opening_balance}
-                                        onChange={(e) =>
-                                            accountForm.setData('opening_balance', Number(e.target.value || 0))
+                                        onValueChange={(val) =>
+                                            accountForm.setData('opening_balance', val)
                                         }
-                                        className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
                                     />
                                 </div>
                                 <div>
@@ -2033,15 +2034,14 @@ export default function ConstructionMasterDataIndex({
                                 </div>
                             </div>
                             <div>
-                                <label className="text-xs font-semibold text-slate-700">Harga Acuan Standar (Rp)</label>
-                                <input
-                                    type="number"
+                                <label className="text-xs font-semibold text-slate-700">Harga Acuan Standar</label>
+                                <RupiahInput
                                     min={0}
                                     value={materialForm.data.default_price}
-                                    onChange={(e) =>
-                                        materialForm.setData('default_price', Number(e.target.value || 0))
+                                    onValueChange={(val) =>
+                                        materialForm.setData('default_price', val)
                                     }
-                                    className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
                                 />
                             </div>
                             <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
@@ -2127,26 +2127,24 @@ export default function ConstructionMasterDataIndex({
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label className="text-xs font-semibold text-slate-700">Tarif Harian (Rp) *</label>
-                                    <input
-                                        type="number"
+                                    <label className="text-xs font-semibold text-slate-700">Tarif Harian *</label>
+                                    <RupiahInput
                                         min={0}
                                         required
                                         value={workerForm.data.daily_rate}
-                                        onChange={(e) => workerForm.setData('daily_rate', Number(e.target.value || 0))}
-                                        className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                        onValueChange={(val) => workerForm.setData('daily_rate', val)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
                                     />
                                 </div>
                                 <div>
-                                    <label className="text-xs font-semibold text-slate-700">Tarif Lembur / Jam (Rp)</label>
-                                    <input
-                                        type="number"
+                                    <label className="text-xs font-semibold text-slate-700">Tarif Lembur / Jam</label>
+                                    <RupiahInput
                                         min={0}
                                         value={workerForm.data.overtime_hourly_rate}
-                                        onChange={(e) =>
-                                            workerForm.setData('overtime_hourly_rate', Number(e.target.value || 0))
+                                        onValueChange={(val) =>
+                                            workerForm.setData('overtime_hourly_rate', val)
                                         }
-                                        className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
                                     />
                                 </div>
                             </div>
@@ -2478,13 +2476,12 @@ export default function ConstructionMasterDataIndex({
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="text-xs font-semibold text-slate-700">Tarif Acuan / Hari (Rp)</label>
-                                    <input
-                                        type="number"
+                                    <label className="text-xs font-semibold text-slate-700">Tarif Acuan / Hari</label>
+                                    <RupiahInput
                                         min={0}
                                         value={equipmentForm.data.default_daily_rate}
-                                        onChange={(e) => equipmentForm.setData('default_daily_rate', Number(e.target.value || 0))}
-                                        className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                        onValueChange={(val) => equipmentForm.setData('default_daily_rate', val)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
                                     />
                                 </div>
                             </div>

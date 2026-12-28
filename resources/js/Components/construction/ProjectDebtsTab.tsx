@@ -23,6 +23,7 @@ import {
     Wrench,
     X,
 } from 'lucide-react';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { DEBT_CATEGORY_LABELS, formatRp, PAYMENT_STATUS_META } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 
@@ -799,14 +800,13 @@ export function ProjectDebtsTab({
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label className="font-semibold text-slate-700">Nominal Total (Rp) *</label>
-                                    <input
-                                        type="number"
+                                    <label className="font-semibold text-slate-700">Nominal Total *</label>
+                                    <RupiahInput
                                         min={1}
                                         required
-                                        value={createForm.data.total_amount || ''}
-                                        onChange={(e) => createForm.setData('total_amount', Number(e.target.value || 0))}
-                                        className="font-num mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                        value={createForm.data.total_amount}
+                                        onValueChange={(val) => createForm.setData('total_amount', val)}
+                                        className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
                                     />
                                 </div>
                                 <div>

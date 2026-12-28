@@ -19,6 +19,7 @@ import {
     X,
 } from 'lucide-react';
 import { ImageLightbox } from '@/Components/ImageLightbox';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import {
     formatCompactRp,
     formatRp,
@@ -900,14 +901,13 @@ export function ProjectSubcontractorsTab({
                                 </div>
                                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                                     <div className="col-span-2 sm:col-span-1">
-                                        <label className="text-xs font-semibold text-slate-700">Nilai Kontrak (Rp)</label>
-                                        <input
-                                            type="number"
+                                        <label className="text-xs font-semibold text-slate-700">Nilai Kontrak</label>
+                                        <RupiahInput
                                             min={1}
                                             required
-                                            value={createForm.data.contract_value || ''}
-                                            onChange={(e) => applyPercentToTerms(Number(e.target.value || 0))}
-                                            className="font-num mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                            value={createForm.data.contract_value}
+                                            onValueChange={(val) => applyPercentToTerms(val)}
+                                            className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
                                         />
                                     </div>
                                     <div>
@@ -974,17 +974,15 @@ export function ProjectSubcontractorsTab({
                                                 }}
                                                 className="col-span-2 font-num h-8 rounded-lg border border-slate-200 bg-white px-2 text-right text-xs"
                                             />
-                                            <input
-                                                type="number"
+                                            <RupiahInput
                                                 min={0}
-                                                placeholder="Rp"
                                                 value={t.amount}
-                                                onChange={(e) => {
+                                                onValueChange={(val) => {
                                                     const next = [...createForm.data.terms];
-                                                    next[idx] = { ...next[idx], amount: Number(e.target.value || 0) };
+                                                    next[idx] = { ...next[idx], amount: val };
                                                     createForm.setData('terms', next);
                                                 }}
-                                                className="col-span-4 font-num h-8 rounded-lg border border-slate-200 bg-white px-2 text-right text-xs font-semibold"
+                                                className="col-span-4 h-8 rounded-lg border border-slate-200 bg-white px-2 text-right text-xs font-semibold"
                                             />
                                             <input
                                                 type="number"
@@ -1047,7 +1045,7 @@ export function ProjectSubcontractorsTab({
                                 placeholder="Lingkup Pekerjaan"
                             />
                             <div className="grid grid-cols-3 gap-2.5">
-                                <input type="number" value={editForm.data.contract_value} onChange={(e) => editForm.setData('contract_value', Number(e.target.value || 0))} className="font-num h-9 rounded-xl border border-slate-200 px-2.5 text-xs font-bold" />
+                                <RupiahInput value={editForm.data.contract_value} onValueChange={(val) => editForm.setData('contract_value', val)} className="h-9 rounded-xl border border-slate-200 px-2.5 text-xs font-bold" />
                                 <input type="number" step="0.5" value={editForm.data.retention_percent} onChange={(e) => editForm.setData('retention_percent', Number(e.target.value || 0))} className="font-num h-9 rounded-xl border border-slate-200 px-2.5 text-xs" />
                                 <select value={editForm.data.status} onChange={(e) => editForm.setData('status', e.target.value)} className="h-9 rounded-xl border border-slate-200 bg-white px-2 text-xs">
                                     <option value="active">Aktif</option>
@@ -1126,9 +1124,9 @@ export function ProjectSubcontractorsTab({
                                     <input type="text" required value={t.name} onChange={(e) => {
                                         const next = [...termsForm.data.terms]; next[idx] = { ...next[idx], name: e.target.value }; termsForm.setData('terms', next);
                                     }} className="col-span-5 h-8 rounded-lg border px-2 text-xs" />
-                                    <input type="number" required value={t.amount} onChange={(e) => {
-                                        const next = [...termsForm.data.terms]; next[idx] = { ...next[idx], amount: Number(e.target.value || 0) }; termsForm.setData('terms', next);
-                                    }} className="col-span-4 font-num h-8 rounded-lg border px-2 text-right text-xs font-bold" />
+                                    <RupiahInput required value={t.amount} onValueChange={(val) => {
+                                        const next = [...termsForm.data.terms]; next[idx] = { ...next[idx], amount: val }; termsForm.setData('terms', next);
+                                    }} className="col-span-4 h-8 rounded-lg border px-2 text-right text-xs font-bold" />
                                     <input type="number" min={0} max={100} value={t.required_progress_percent} onChange={(e) => {
                                         const next = [...termsForm.data.terms]; next[idx] = { ...next[idx], required_progress_percent: Number(e.target.value || 0) }; termsForm.setData('terms', next);
                                     }} className="col-span-3 font-num h-8 rounded-lg border border-indigo-200 px-2 text-center text-xs font-bold text-indigo-700" title="Syarat %" />
@@ -1181,8 +1179,8 @@ export function ProjectSubcontractorsTab({
                                     <input type="date" required value={payForm.data.payment_date} onChange={(e) => payForm.setData('payment_date', e.target.value)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs" />
                                 </div>
                                 <div>
-                                    <label className="text-xs font-semibold text-slate-700">Nominal (Rp)</label>
-                                    <input type="number" min={1} max={payTermTarget.remaining_amount} required value={payForm.data.amount} onChange={(e) => payForm.setData('amount', Number(e.target.value || 0))} className="font-num mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs font-bold" />
+                                    <label className="text-xs font-semibold text-slate-700">Nominal</label>
+                                    <RupiahInput min={1} max={payTermTarget.remaining_amount} required value={payForm.data.amount} onValueChange={(val) => payForm.setData('amount', val)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs font-bold" />
                                 </div>
                             </div>
                             <div>

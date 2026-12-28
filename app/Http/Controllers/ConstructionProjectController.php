@@ -78,41 +78,118 @@ class ConstructionProjectController extends Controller
             : null;
         $cashflow12m = $canViewFinancials ? $this->finance->computeCashflow12Months($project->id) : [];
 
+        $idMonthsShort = [
+            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
+            5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
+            9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        ];
+        $projectCode = $project->resolvedProjectCode();
+        $contractValue = (int) ($project->estimated_budget ?? 0);
+
         // Client Terms & Payments
         $terms = $canViewFinancials
-            ? $project->constructionClientTerms()->with('payments.account:id,name,code')->get()->map(fn (ConstructionClientTerm $t): array => [
-                'id' => $t->id,
-                'name' => $t->name,
-                'percentage' => (float) $t->percentage,
-                'amount' => (int) $t->amount,
-                'paid_amount' => $t->paidAmount(),
-                'remaining_amount' => $t->remainingAmount(),
-                'status' => $t->computedStatus(),
-                'target_date' => $t->target_date?->format('Y-m-d'),
-                'target_date_formatted' => $t->target_date?->format('d M Y'),
-                'notes' => $t->notes,
-                'sort_order' => (int) $t->sort_order,
-            ])->values()->all()
+            ? $project->constructionClientTerms()
+                ->with('payments.account:id,name,code')
+                ->get()
+                ->values()
+                ->map(function (ConstructionClientTerm $t, int $idx) use ($projectCode): array {
+                    $seq = (int) ($t->sort_order ?: ($idx + 1));
+
+                    return [
+                        'id' => $t->id,
+                        'code' => sprintf('MS-%s-%d', $projectCode, $seq),
+                        'invoice_ref' => sprintf('INV-%s-%02d', $projectCode, $seq),
+                        'name' => $t->name,
+                        'percentage' => (float) $t->percentage,
+                        'amount' => (int) $t->amount,
+                        'paid_amount' => $t->paidAmount(),
+                        'remaining_amount' => $t->remainingAmount(),
+                        'status' => $t->computedStatus(),
+                        'payments_count' => $t->payments->count(),
+                        'target_date' => $t->target_date?->format('Y-m-d'),
+                        'target_date_formatted' => $t->target_date?->format('d M Y'),
+                        'notes' => $t->notes,
+                        'sort_order' => (int) $t->sort_order,
+                    ];
+                })->values()->all()
             : [];
 
-        $clientPayments = $canViewFinancials
-            ? $project->constructionClientPayments()
-                ->with(['term:id,name', 'account:id,name,code'])
-                ->get()
-                ->map(fn (ConstructionClientPayment $p): array => [
+        $termMap = collect($terms)->keyBy('id');
+
+        $clientPayments = [];
+        if ($canViewFinancials) {
+            $paymentModels = $project->constructionClientPayments()
+                ->with([
+                    'term:id,name,amount,sort_order',
+                    'account:id,name,code,bank_name,account_type',
+                    'transaction:id,ref_no,transaction_date,amount,description',
+                ])
+                ->get();
+
+            $runningTotal = 0;
+            $remainingAfterById = [];
+            $chronological = $paymentModels->sortBy([
+                ['payment_date', 'asc'],
+                ['id', 'asc'],
+            ]);
+            foreach ($chronological as $cp) {
+                $runningTotal += (int) $cp->amount;
+                $remainingAfterById[$cp->id] = max(0, $contractValue - $runningTotal);
+            }
+
+            $clientPayments = $paymentModels->map(function (ConstructionClientPayment $p) use ($termMap, $idMonthsShort, $projectCode, $contractValue, $remainingAfterById): array {
+                $termRow = $termMap->get($p->term_id);
+                $termSeq = (int) ($p->term?->sort_order ?: 1);
+                $payDate = $p->payment_date;
+                $shortMonth = $idMonthsShort[(int) $payDate->month] ?? $payDate->format('M');
+                $accountName = $p->account?->name ?? 'Rekening';
+                $bankName = $p->account?->bank_name;
+                $paymentMethod = $bankName ?: ($p->account?->account_type === 'petty_cash' ? 'Kas Tunai' : $accountName);
+                $accountDisplay = ($bankName && stripos($accountName, $bankName) === false)
+                    ? "{$accountName} ({$bankName})"
+                    : $accountName;
+
+                $tx = $p->transaction;
+                $linkedTransaction = null;
+                if ($tx) {
+                    $txDate = $tx->transaction_date;
+                    $txMonth = $txDate ? ($idMonthsShort[(int) $txDate->month] ?? $txDate->format('M')) : '';
+                    $linkedTransaction = [
+                        'id' => $tx->id,
+                        'ref_no' => $tx->ref_no,
+                        'transaction_date_formatted' => $txDate ? ($txDate->format('d')." {$txMonth} ".$txDate->format('Y')) : '-',
+                        'description' => $tx->description,
+                        'amount' => (int) $tx->amount,
+                    ];
+                }
+
+                return [
                     'id' => $p->id,
                     'ref_no' => $p->ref_no,
                     'term_id' => $p->term_id,
+                    'term_code' => $termRow['code'] ?? sprintf('MS-%s-%d', $projectCode, $termSeq),
                     'term_name' => $p->term?->name ?? 'Termin',
-                    'account_name' => $p->account?->name ?? 'Rekening',
-                    'payment_date' => $p->payment_date->format('Y-m-d'),
-                    'payment_date_formatted' => $p->payment_date->format('d M Y'),
+                    'term_amount' => (int) ($p->term?->amount ?? ($termRow['amount'] ?? 0)),
+                    'term_status' => $termRow['status'] ?? 'unpaid',
+                    'account_id' => $p->account_id,
+                    'account_name' => $accountName,
+                    'account_bank_name' => $bankName,
+                    'payment_method' => $paymentMethod,
+                    'account_display' => $accountDisplay,
+                    'payment_date' => $payDate->format('Y-m-d'),
+                    'payment_date_formatted' => $payDate->format('d')." {$shortMonth} ".$payDate->format('Y'),
+                    'payment_date_slash' => $payDate->format('j/n/Y'),
                     'amount' => (int) $p->amount,
                     'reference_number' => $p->reference_number,
                     'notes' => $p->notes,
                     'proof_url' => $p->proof_url,
-                ])->values()->all()
-            : [];
+                    'invoice_ref' => $termRow['invoice_ref'] ?? sprintf('INV-%s-%02d', $projectCode, $termSeq),
+                    'contract_value' => $contractValue,
+                    'remaining_after_payment' => $remainingAfterById[$p->id] ?? max(0, $contractValue - (int) $p->amount),
+                    'linked_transaction' => $linkedTransaction,
+                ];
+            })->values()->all();
+        }
 
         // Project Transactions (Mutasi & Kas Lapangan)
         $transactions = $canViewFinancials
@@ -367,11 +444,6 @@ class ConstructionProjectController extends Controller
             Carbon::THURSDAY => 'KAMIS',
             Carbon::FRIDAY => 'JUMAT',
             Carbon::SATURDAY => 'SABTU',
-        ];
-        $idMonthsShort = [
-            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
-            5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
-            9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
         ];
         $idMonthsLong = [
             1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
@@ -831,6 +903,125 @@ class ConstructionProjectController extends Controller
         );
 
         return redirect()->back()->with('success', "Penerimaan {$payment->ref_no} berhasil dicatat & masuk Mutasi Bank proyek.");
+    }
+
+    /**
+     * Delete a single billing term if it has no recorded client payments.
+     */
+    public function destroyTerm(Request $request, Project $project, ConstructionClientTerm $term): RedirectResponse
+    {
+        $this->authorizeProject($request, $project, true);
+        abort_unless($term->project_id === $project->id, 404);
+
+        if ($term->payments()->exists()) {
+            return redirect()->back()->with(
+                'error',
+                "Termin \"{$term->name}\" tidak dapat dihapus karena sudah memiliki riwayat pembayaran. Pindahkan pembayaran ke termin lain terlebih dahulu lewat Edit Pembayaran."
+            );
+        }
+
+        $name = $term->name;
+        $term->delete();
+
+        return redirect()->back()->with('success', "Termin \"{$name}\" berhasil dihapus.");
+    }
+
+    /**
+     * Download official RIM Projects Invoice PDF for a project billing term.
+     */
+    public function pdfClientTermInvoice(Request $request, Project $project, ConstructionClientTerm $term): HttpResponse
+    {
+        $this->authorizeProject($request, $project, true);
+        abort_unless($term->project_id === $project->id, 404);
+
+        $term->load('payments');
+        $office = OfficeSetting::current();
+        $bankAccount = ConstructionAccount::query()
+            ->where('is_active', true)
+            ->where('account_type', 'bank')
+            ->orderBy('code')
+            ->first();
+
+        $seq = max(1, (int) $term->sort_order);
+        $invoiceNo = sprintf('INV-%s-%02d', $project->resolvedProjectCode(), $seq);
+        $paidAmount = $term->paidAmount();
+        $remainingAmount = $term->remainingAmount();
+        $billedAmount = $remainingAmount > 0 ? $remainingAmount : (int) $term->amount;
+        $status = $term->computedStatus();
+
+        $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
+        $stampDataUri = $this->resolveDataUri('/rim-stamp.png');
+        $signatureDataUri = $this->resolveDataUri('/rim-signature.png');
+
+        $slug = Str::slug($project->client_name.'-'.$invoiceNo.'-'.$term->name) ?: 'invoice-konstruksi';
+
+        return Pdf::loadView('construction.invoice-pdf', [
+            'project' => $project,
+            'term' => $term,
+            'office' => $office,
+            'bankAccount' => $bankAccount,
+            'invoiceNo' => $invoiceNo,
+            'issuedDate' => Carbon::today(),
+            'paidAmount' => $paidAmount,
+            'remainingAmount' => $remainingAmount,
+            'billedAmount' => $billedAmount,
+            'status' => $status,
+            'logoDataUri' => $logoDataUri,
+            'stampDataUri' => $stampDataUri,
+            'signatureDataUri' => $signatureDataUri,
+            'terbilang' => PlanningQuote::terbilang($billedAmount),
+        ])
+            ->setPaper('a4', 'portrait')
+            ->download("Invoice-{$slug}.pdf");
+    }
+
+    /**
+     * Update an existing client payment and atomically sync its linked bank ledger transaction.
+     */
+    public function updateClientPayment(Request $request, Project $project, ConstructionClientPayment $payment): RedirectResponse
+    {
+        $user = $this->authorizeProject($request, $project, true);
+        abort_unless($payment->project_id === $project->id, 404);
+
+        $validated = $request->validate([
+            'term_id' => ['required', 'exists:construction_client_terms,id'],
+            'account_id' => ['required', 'exists:construction_accounts,id'],
+            'payment_date' => ['required', 'date'],
+            'amount' => ['required', 'integer', 'min:1'],
+            'reference_number' => ['nullable', 'string', 'max:100'],
+            'notes' => ['nullable', 'string', 'max:500'],
+            'proof' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            'remove_proof' => ['nullable', 'boolean'],
+        ]);
+
+        $term = ConstructionClientTerm::query()
+            ->where('project_id', $project->id)
+            ->findOrFail((int) $validated['term_id']);
+
+        $payload = [
+            'term_id' => $term->id,
+            'account_id' => (int) $validated['account_id'],
+            'payment_date' => $validated['payment_date'],
+            'amount' => (int) $validated['amount'],
+            'reference_number' => $validated['reference_number'] ?? null,
+            'notes' => $validated['notes'] ?? null,
+            'remove_proof' => $request->boolean('remove_proof'),
+        ];
+
+        if ($request->hasFile('proof')) {
+            $payload['proof_url'] = $this->finance->storeUpload($request->file('proof'), 'kwt');
+        }
+
+        $updated = $this->finance->updateClientPayment($payment, $payload, $user->id);
+
+        ActivityLog::record(
+            action: 'construction_client_payment_updated',
+            description: "{$user->name} memperbarui penerimaan {$updated->ref_no} ({$term->name}) Rp ".number_format($updated->amount, 0, ',', '.'),
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Penerimaan {$updated->ref_no} berhasil diperbarui dan mutasi bank sudah disinkronkan.");
     }
 
     /**

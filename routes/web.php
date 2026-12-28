@@ -72,7 +72,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/proyek/{project}', [ConstructionProjectController::class, 'show'])->name('projects.show');
         Route::put('/proyek/{project}/settings', [ConstructionProjectController::class, 'updateSettings'])->name('projects.settings');
         Route::put('/proyek/{project}/terms', [ConstructionProjectController::class, 'syncTerms'])->name('projects.terms.sync');
+        Route::delete('/proyek/{project}/terms/{term}', [ConstructionProjectController::class, 'destroyTerm'])->name('projects.terms.destroy');
+        Route::get('/proyek/{project}/terms/{term}/invoice', [ConstructionProjectController::class, 'pdfClientTermInvoice'])->name('projects.terms.invoice');
         Route::post('/proyek/{project}/payments', [ConstructionProjectController::class, 'storeClientPayment'])->name('projects.payments.store');
+        Route::put('/proyek/{project}/payments/{payment}', [ConstructionProjectController::class, 'updateClientPayment'])->name('projects.payments.update');
         Route::delete('/proyek/{project}/payments/{payment}', [ConstructionProjectController::class, 'destroyClientPayment'])->name('projects.payments.destroy');
         Route::get('/proyek/{project}/payments/{payment}/receipt', [ConstructionProjectController::class, 'pdfClientPaymentReceipt'])->name('projects.payments.receipt');
 

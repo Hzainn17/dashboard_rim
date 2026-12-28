@@ -13,6 +13,7 @@ import {
     Wrench,
     X,
 } from 'lucide-react';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import {
     formatRp,
     PAYMENT_STATUS_META,
@@ -463,8 +464,8 @@ export function ProjectEquipmentTab({
                                     <input type="number" min={0.5} step="0.5" required value={createForm.data.duration} onChange={(e) => createForm.setData('duration', Number(e.target.value || 1))} className="font-num mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs" />
                                 </div>
                                 <div>
-                                    <label className="text-xs font-semibold text-slate-700">Tarif (Rp)</label>
-                                    <input type="number" min={0} required value={createForm.data.unit_rate} onChange={(e) => createForm.setData('unit_rate', Number(e.target.value || 0))} className="font-num mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs font-bold" />
+                                    <label className="text-xs font-semibold text-slate-700">Tarif</label>
+                                    <RupiahInput min={0} required value={createForm.data.unit_rate} onValueChange={(val) => createForm.setData('unit_rate', val)} className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs font-bold" />
                                 </div>
                             </div>
 

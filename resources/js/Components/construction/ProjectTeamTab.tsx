@@ -19,6 +19,7 @@ import {
     Wallet,
     X,
 } from 'lucide-react';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import {
     EMPLOYMENT_TYPE_LABELS,
     formatRp,
@@ -922,26 +923,24 @@ export function ProjectTeamTab({
 
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label className="text-xs font-semibold text-slate-700">Tarif Harian Proyek (Rp) *</label>
-                                    <input
-                                        type="number"
+                                    <label className="text-xs font-semibold text-slate-700">Tarif Harian Proyek *</label>
+                                    <RupiahInput
                                         min={0}
                                         required
                                         value={addForm.data.daily_rate}
-                                        onChange={(e) => addForm.setData('daily_rate', Number(e.target.value || 0))}
-                                        className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                        onValueChange={(val) => addForm.setData('daily_rate', val)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
                                     />
                                 </div>
                                 <div>
-                                    <label className="text-xs font-semibold text-slate-700">Tarif Lembur / Jam (Rp)</label>
-                                    <input
-                                        type="number"
+                                    <label className="text-xs font-semibold text-slate-700">Tarif Lembur / Jam</label>
+                                    <RupiahInput
                                         min={0}
                                         value={addForm.data.overtime_hourly_rate}
-                                        onChange={(e) =>
-                                            addForm.setData('overtime_hourly_rate', Number(e.target.value || 0))
+                                        onValueChange={(val) =>
+                                            addForm.setData('overtime_hourly_rate', val)
                                         }
-                                        className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
                                     />
                                 </div>
                             </div>
@@ -995,26 +994,24 @@ export function ProjectTeamTab({
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label className="text-xs font-semibold text-slate-700">Tarif Harian (Rp)</label>
-                                    <input
-                                        type="number"
+                                    <label className="text-xs font-semibold text-slate-700">Tarif Harian</label>
+                                    <RupiahInput
                                         min={0}
                                         required
                                         value={editForm.data.daily_rate}
-                                        onChange={(e) => editForm.setData('daily_rate', Number(e.target.value || 0))}
-                                        className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                        onValueChange={(val) => editForm.setData('daily_rate', val)}
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
                                     />
                                 </div>
                                 <div>
-                                    <label className="text-xs font-semibold text-slate-700">Lembur / Jam (Rp)</label>
-                                    <input
-                                        type="number"
+                                    <label className="text-xs font-semibold text-slate-700">Lembur / Jam</label>
+                                    <RupiahInput
                                         min={0}
                                         value={editForm.data.overtime_hourly_rate}
-                                        onChange={(e) =>
-                                            editForm.setData('overtime_hourly_rate', Number(e.target.value || 0))
+                                        onValueChange={(val) =>
+                                            editForm.setData('overtime_hourly_rate', val)
                                         }
-                                        className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
                                     />
                                 </div>
                             </div>

@@ -29,6 +29,7 @@ import {
     ProjectDirectoryItem,
     ProjectEditModal,
 } from '@/Components/construction/ProjectQuickModals';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { MemberAvatar } from '@/Components/dashboard/member-avatar';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { formatCompactRp, formatRp, PROJECT_STATUS_META } from '@/lib/construction';
@@ -1172,17 +1173,16 @@ export default function ConstructionProjectsIndex({
                                 </div>
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">
-                                        Nilai Kontrak (Rp) *
+                                        Nilai Kontrak *
                                     </label>
-                                    <input
-                                        type="number"
+                                    <RupiahInput
                                         min={0}
                                         required
                                         value={form.data.estimated_budget}
-                                        onChange={(e) =>
-                                            form.setData('estimated_budget', Number(e.target.value || 0))
+                                        onValueChange={(val) =>
+                                            form.setData('estimated_budget', val)
                                         }
-                                        className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold outline-none focus:border-[#1B3158]"
+                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold outline-none focus:border-[#1B3158]"
                                     />
                                 </div>
                                 <div>
@@ -1262,15 +1262,14 @@ export default function ConstructionProjectsIndex({
                                                     placeholder="%"
                                                     className="font-num col-span-2 h-8 rounded-lg border border-slate-200 px-2 text-right text-xs"
                                                 />
-                                                <input
-                                                    type="number"
+                                                <RupiahInput
                                                     min={0}
                                                     value={t.amount}
-                                                    onChange={(e) =>
-                                                        updateTerm(idx, { amount: Number(e.target.value || 0) })
+                                                    onValueChange={(val) =>
+                                                        updateTerm(idx, { amount: val })
                                                     }
                                                     placeholder="Nominal"
-                                                    className="font-num col-span-3 h-8 rounded-lg border border-slate-200 px-2 text-right text-xs font-semibold"
+                                                    className="col-span-3 h-8 rounded-lg border border-slate-200 px-2 text-right text-xs font-semibold"
                                                 />
                                                 <input
                                                     type="date"

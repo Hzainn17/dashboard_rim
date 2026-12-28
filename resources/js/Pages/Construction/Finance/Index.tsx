@@ -19,6 +19,7 @@ import {
     Wallet,
     X,
 } from 'lucide-react';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { AccountCardModal } from '@/Components/construction/AccountCardModal';
 import {
     BankCardAccount,
@@ -1133,14 +1134,13 @@ export default function ConstructionFinanceIndex({
                             </div>
 
                             <div>
-                                <label className="text-xs font-semibold text-slate-700">Nominal (Rp) *</label>
-                                <input
-                                    type="number"
+                                <label className="text-xs font-semibold text-slate-700">Nominal *</label>
+                                <RupiahInput
                                     min={1}
                                     required
                                     value={txForm.data.amount}
-                                    onChange={(e) => txForm.setData('amount', Number(e.target.value || 0))}
-                                    className="font-num mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm font-bold"
+                                    onValueChange={(val) => txForm.setData('amount', val)}
+                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-sm font-bold"
                                 />
                             </div>
                             <div>

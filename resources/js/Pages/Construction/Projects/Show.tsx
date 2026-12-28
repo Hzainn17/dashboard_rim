@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { AccountCardModal } from '@/Components/construction/AccountCardModal';
 import { BankCardAccount } from '@/Components/construction/BankCardWallet';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { ProjectAttendanceTab } from '@/Components/construction/ProjectAttendanceTab';
 import { ProjectDailyReportsTab } from '@/Components/construction/ProjectDailyReportsTab';
@@ -70,7 +71,6 @@ import {
 import {
     formatCompactRp,
     formatRp,
-    PROJECT_STATUS_META,
 } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
@@ -118,6 +118,7 @@ interface ProjectMetrics {
     retention_amount: number;
     scheduled_terms_total: number;
     unscheduled_contract_diff: number;
+    over_scheduled_diff?: number;
     client_paid: number;
     billing_percent: number;
     client_receivable: number;
@@ -265,14 +266,11 @@ export default function ConstructionProjectShow({
         }
     };
     const [termsModal, setTermsModal] = useState(false);
-    const [clientPayModal, setClientPayModal] = useState(false);
     const [txModal, setTxModal] = useState(false);
     const [cardModal, setCardModal] = useState(false);
     const [editingCard, setEditingCard] = useState<BankCardAccount | null>(null);
     const [payDebtTarget, setPayDebtTarget] = useState<DebtRow | null>(null);
     const [hubPillarFilter, setHubPillarFilter] = useState<string>('all');
-
-    const statusMeta = PROJECT_STATUS_META[project.status] ?? PROJECT_STATUS_META.ongoing;
 
     // 1. Settings Form
     const settingsForm = useForm({
@@ -307,22 +305,7 @@ export default function ConstructionProjectShow({
               ]),
     });
 
-    // 3. Client Payment Form
-    const clientPayForm = useForm({
-        term_id: terms.find((t) => t.remaining_amount > 0)?.id
-            ? String(terms.find((t) => t.remaining_amount > 0)!.id)
-            : terms[0]?.id
-              ? String(terms[0].id)
-              : '',
-        account_id: accounts[0]?.id ? String(accounts[0].id) : '',
-        payment_date: todayIso,
-        amount: terms.find((t) => t.remaining_amount > 0)?.remaining_amount ?? 0,
-        reference_number: '',
-        notes: '',
-        proof: null as File | null,
-    });
-
-    // 4. Project Transaction Form
+    // 3. Project Transaction Form
     const txForm = useForm({
         type: 'expense' as 'income' | 'expense' | 'transfer',
         account_id: accounts[0]?.id ? String(accounts[0].id) : '',
@@ -374,20 +357,6 @@ export default function ConstructionProjectShow({
             description: '',
         });
         setTxModal(true);
-    };
-
-    const openClientPayForTerm = (term?: TermRow) => {
-        const chosen = term ?? terms.find((t) => t.remaining_amount > 0) ?? terms[0];
-        clientPayForm.setData({
-            term_id: chosen ? String(chosen.id) : '',
-            account_id: accounts[0]?.id ? String(accounts[0].id) : '',
-            payment_date: todayIso,
-            amount: chosen ? chosen.remaining_amount : 0,
-            reference_number: '',
-            notes: '',
-            proof: null,
-        });
-        setClientPayModal(true);
     };
 
     const handleAutoGenTerms = () => {
@@ -680,34 +649,7 @@ export default function ConstructionProjectShow({
                                     )}
 
                                     <div className="min-w-0 flex-1">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <span className="rounded-md bg-amber-400/20 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-300 ring-1 ring-amber-300/30">
-                                                {project.project_code}
-                                            </span>
-                                            <span className="rounded-md bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-slate-100 ring-1 ring-white/15">
-                                                {project.construction_type}
-                                            </span>
-                                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200 ring-1 ring-emerald-300/30">
-                                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_8px_rgba(110,231,183,0.9)]" />
-                                                {statusMeta.label}
-                                            </span>
-                                            {canViewFinancials && metrics && (
-                                                <span
-                                                    className={cn(
-                                                        'rounded-full px-2.5 py-0.5 text-[11px] font-bold ring-1',
-                                                        metrics.health === 'Defisit'
-                                                            ? 'bg-rose-400/20 text-rose-200 ring-rose-300/30'
-                                                            : metrics.health === 'Waspada'
-                                                              ? 'bg-amber-400/20 text-amber-200 ring-amber-300/30'
-                                                              : 'bg-sky-400/20 text-sky-200 ring-sky-300/30',
-                                                    )}
-                                                >
-                                                    Keuangan: {metrics.health}
-                                                </span>
-                                            )}
-                                        </div>
-
-                                        <h1 className="mt-2 truncate text-xl font-bold tracking-tight text-white sm:text-2xl">
+                                        <h1 className="truncate text-xl font-bold tracking-tight text-white sm:text-2xl">
                                             {project.name}
                                         </h1>
 
@@ -981,6 +923,7 @@ export default function ConstructionProjectShow({
                     <ProjectOverviewTab
                         project={project}
                         metrics={metrics}
+                        todayIso={todayIso}
                         canViewFinancials={canViewFinancials}
                         overviewMeta={overviewMeta}
                         debts={debts}
@@ -1024,12 +967,17 @@ export default function ConstructionProjectShow({
                 {tab === 'payments' && canViewFinancials && metrics && (
                     <ProjectPaymentsTab
                         projectId={project.id}
+                        projectCode={project.project_code}
                         projectName={project.name}
+                        clientName={project.client_name}
+                        todayIso={todayIso}
+                        accounts={accounts}
                         metrics={{
                             contract_value: metrics.contract_value,
                             client_receivable: metrics.client_receivable,
                             client_paid: metrics.client_paid,
                             unscheduled_contract_diff: metrics.unscheduled_contract_diff,
+                            over_scheduled_diff: metrics.over_scheduled_diff ?? 0,
                             retention_percent: metrics.retention_percent,
                             retention_amount: metrics.retention_amount,
                         }}
@@ -1037,7 +985,6 @@ export default function ConstructionProjectShow({
                         clientPayments={clientPayments}
                         onBackToHub={() => openModule('hub')}
                         onOpenManageTerms={() => setTermsModal(true)}
-                        onOpenRecordPayment={(t) => openClientPayForTerm(t)}
                     />
                 )}
 
@@ -1216,14 +1163,13 @@ export default function ConstructionProjectShow({
                             className="space-y-3.5 p-5"
                         >
                             <div>
-                                <label className="text-xs font-semibold text-slate-700">Nilai Kontrak (Rp)</label>
-                                <input
-                                    type="number"
+                                <label className="text-xs font-semibold text-slate-700">Nilai Kontrak</label>
+                                <RupiahInput
                                     min={0}
                                     required
                                     value={settingsForm.data.estimated_budget}
-                                    onChange={(e) => settingsForm.setData('estimated_budget', Number(e.target.value || 0))}
-                                    className="font-num mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
+                                    onValueChange={(val) => settingsForm.setData('estimated_budget', val)}
+                                    className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
                                 />
                             </div>
                             <div className="grid grid-cols-2 gap-3">
@@ -1381,21 +1327,20 @@ export default function ConstructionProjectShow({
                                             placeholder="%"
                                             className="font-num col-span-2 h-8 rounded-lg border px-2 text-right text-xs"
                                         />
-                                        <input
-                                            type="number"
+                                        <RupiahInput
                                             min={1}
                                             required
                                             value={t.amount}
-                                            onChange={(e) =>
+                                            onValueChange={(val) =>
                                                 termsForm.setData(
                                                     'terms',
                                                     termsForm.data.terms.map((x, i) =>
-                                                        i === idx ? { ...x, amount: Number(e.target.value || 0) } : x,
+                                                        i === idx ? { ...x, amount: val } : x,
                                                     ),
                                                 )
                                             }
                                             placeholder="Nominal"
-                                            className="font-num col-span-3 h-8 rounded-lg border px-2 text-right text-xs font-bold"
+                                            className="col-span-3 h-8 rounded-lg border px-2 text-right text-xs font-bold"
                                         />
                                         <input
                                             type="date"
@@ -1432,117 +1377,6 @@ export default function ConstructionProjectShow({
                                 </button>
                                 <button type="submit" disabled={termsForm.processing} className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white">
                                     Simpan Jadwal Termin
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
-
-            {/* MODAL: CATAT PENERIMAAN DANA KLIEN */}
-            {clientPayModal && (
-                <div
-                    onClick={() => setClientPayModal(false)}
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
-                >
-                    <div
-                        onClick={(e) => e.stopPropagation()}
-                        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl"
-                    >
-                        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                            <h2 className="text-sm font-bold text-slate-900">Catat Penerimaan Dana Klien</h2>
-                            <button type="button" onClick={() => setClientPayModal(false)} className="text-slate-400">
-                                <X className="h-4 w-4" />
-                            </button>
-                        </div>
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                clientPayForm.post(route('construction.projects.payments.store', project.id), {
-                                    forceFormData: true,
-                                    preserveScroll: true,
-                                    onSuccess: () => setClientPayModal(false),
-                                });
-                            }}
-                            className="space-y-3.5 p-5"
-                        >
-                            <div>
-                                <label className="text-xs font-semibold text-slate-700">Pilih Termin *</label>
-                                <select
-                                    required
-                                    value={clientPayForm.data.term_id}
-                                    onChange={(e) => {
-                                        const tid = e.target.value;
-                                        const found = terms.find((t) => String(t.id) === tid);
-                                        clientPayForm.setData((prev) => ({
-                                            ...prev,
-                                            term_id: tid,
-                                            amount: found ? found.remaining_amount : prev.amount,
-                                        }));
-                                    }}
-                                    className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
-                                >
-                                    {terms.map((t) => (
-                                        <option key={t.id} value={t.id}>
-                                            {t.name} (Sisa {formatRp(t.remaining_amount)})
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Nominal Diterima *</label>
-                                    <input
-                                        type="number"
-                                        min={1}
-                                        required
-                                        value={clientPayForm.data.amount}
-                                        onChange={(e) => clientPayForm.setData('amount', Number(e.target.value || 0))}
-                                        className="font-num mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs font-bold"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Tanggal Diterima *</label>
-                                    <input
-                                        type="date"
-                                        required
-                                        value={clientPayForm.data.payment_date}
-                                        onChange={(e) => clientPayForm.setData('payment_date', e.target.value)}
-                                        className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
-                                    />
-                                </div>
-                            </div>
-                            <div>
-                                <label className="text-xs font-semibold text-slate-700">Rekening Penerimaan *</label>
-                                <select
-                                    required
-                                    value={clientPayForm.data.account_id}
-                                    onChange={(e) => clientPayForm.setData('account_id', e.target.value)}
-                                    className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
-                                >
-                                    {accounts.map((a) => (
-                                        <option key={a.id} value={a.id}>
-                                            {a.code} · {a.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div>
-                                <label className="text-xs font-semibold text-slate-700">Catatan / Ref Transfer</label>
-                                <input
-                                    type="text"
-                                    value={clientPayForm.data.notes}
-                                    onChange={(e) => clientPayForm.setData('notes', e.target.value)}
-                                    placeholder="Cicilan 1 DP / Transfer BCA..."
-                                    className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                />
-                            </div>
-                            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-                                <button type="button" onClick={() => setClientPayModal(false)} className="rounded-full border px-4 py-2 text-xs">
-                                    Batal
-                                </button>
-                                <button type="submit" disabled={clientPayForm.processing} className="rounded-full bg-emerald-600 px-5 py-2 text-xs font-semibold text-white">
-                                    Simpan &amp; Terbitkan Kwitansi
                                 </button>
                             </div>
                         </form>
@@ -1653,14 +1487,13 @@ export default function ConstructionProjectShow({
                                 )}
                             </div>
                             <div>
-                                <label className="text-xs font-semibold text-slate-700">Nominal (Rp)</label>
-                                <input
-                                    type="number"
+                                <label className="text-xs font-semibold text-slate-700">Nominal</label>
+                                <RupiahInput
                                     min={1}
                                     required
                                     value={txForm.data.amount}
-                                    onChange={(e) => txForm.setData('amount', Number(e.target.value || 0))}
-                                    className="font-num mt-1 h-9 w-full rounded-xl border px-3 text-xs font-bold"
+                                    onValueChange={(val) => txForm.setData('amount', val)}
+                                    className="mt-1 h-9 w-full rounded-xl border px-3 text-xs font-bold"
                                 />
                             </div>
                             <div>
@@ -1736,14 +1569,13 @@ export default function ConstructionProjectShow({
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className="text-xs font-semibold text-slate-700">Nominal *</label>
-                                    <input
-                                        type="number"
+                                    <RupiahInput
                                         min={1}
                                         max={payDebtTarget.remaining_amount}
                                         required
                                         value={debtPayForm.data.amount}
-                                        onChange={(e) => debtPayForm.setData('amount', Number(e.target.value || 0))}
-                                        className="font-num mt-1 h-9 w-full rounded-xl border px-2.5 text-xs font-bold"
+                                        onValueChange={(val) => debtPayForm.setData('amount', val)}
+                                        className="mt-1 h-9 w-full rounded-xl border px-2.5 text-xs font-bold"
                                     />
                                 </div>
                                 <div>

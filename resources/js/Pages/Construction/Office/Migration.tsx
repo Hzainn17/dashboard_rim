@@ -19,6 +19,7 @@ import {
     Upload,
     X,
 } from 'lucide-react';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -396,13 +397,12 @@ export default function ConstructionOfficeMigration({
                                 <div className="mt-4 space-y-4 rounded-xl border border-slate-200/80 bg-slate-50/60 p-4">
                                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                         <div>
-                                            <label className="text-xs font-semibold text-slate-700">Nilai Kontrak (Rp)</label>
-                                            <input
-                                                type="number"
+                                            <label className="text-xs font-semibold text-slate-700">Nilai Kontrak</label>
+                                            <RupiahInput
                                                 min={0}
                                                 value={estimatedBudget}
-                                                onChange={(e) => setEstimatedBudget(Number(e.target.value || 0))}
-                                                className="font-num mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold"
+                                                onValueChange={setEstimatedBudget}
+                                                className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold"
                                             />
                                         </div>
                                         <div>
@@ -446,19 +446,18 @@ export default function ConstructionOfficeMigration({
                                                     placeholder="Nama Termin"
                                                     className="col-span-5 h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                                                 />
-                                                <input
-                                                    type="number"
+                                                <RupiahInput
                                                     min={0}
                                                     value={t.amount}
-                                                    onChange={(e) =>
+                                                    onValueChange={(val) =>
                                                         setTerms((prev) =>
                                                             prev.map((x, i) =>
-                                                                i === idx ? { ...x, amount: Number(e.target.value || 0) } : x,
+                                                                i === idx ? { ...x, amount: val } : x,
                                                             ),
                                                         )
                                                     }
                                                     placeholder="Nominal"
-                                                    className="font-num col-span-4 h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-right text-xs font-semibold"
+                                                    className="col-span-4 h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-right text-xs font-semibold"
                                                 />
                                                 <input
                                                     type="date"

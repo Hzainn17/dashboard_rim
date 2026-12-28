@@ -10,6 +10,7 @@ import {
     Trash2,
     Upload,
 } from 'lucide-react';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { formatRp, PAYMENT_STATUS_META } from '@/lib/construction';
 import { cn } from '@/lib/utils';
@@ -552,16 +553,15 @@ export default function ConstructionPurchasesIndex({
                                                 placeholder="Satuan"
                                                 className="col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-xs sm:col-span-1"
                                             />
-                                            <input
-                                                type="number"
+                                            <RupiahInput
                                                 min={0}
                                                 required
                                                 value={item.unit_price}
-                                                onChange={(e) =>
-                                                    updatePosItem(idx, { unit_price: Number(e.target.value || 0) })
+                                                onValueChange={(val) =>
+                                                    updatePosItem(idx, { unit_price: val })
                                                 }
                                                 placeholder="Harga Satuan"
-                                                className="font-num col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-right text-xs sm:col-span-2"
+                                                className="col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-right text-xs sm:col-span-2"
                                             />
                                             <div className="font-num col-span-10 text-right text-xs font-bold text-slate-900 sm:col-span-2">
                                                 {formatRp(lineTotal)}
@@ -600,15 +600,26 @@ export default function ConstructionPurchasesIndex({
                                             <option value="fixed">Rp</option>
                                             <option value="percent">%</option>
                                         </select>
-                                        <input
-                                            type="number"
-                                            min={0}
-                                            value={posForm.data.discount_value}
-                                            onChange={(e) =>
-                                                posForm.setData('discount_value', Number(e.target.value || 0))
-                                            }
-                                            className="font-num h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
-                                        />
+                                        {posForm.data.discount_type === 'fixed' ? (
+                                            <RupiahInput
+                                                min={0}
+                                                value={posForm.data.discount_value}
+                                                onValueChange={(val) =>
+                                                    posForm.setData('discount_value', val)
+                                                }
+                                                className="h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
+                                            />
+                                        ) : (
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                value={posForm.data.discount_value}
+                                                onChange={(e) =>
+                                                    posForm.setData('discount_value', Number(e.target.value || 0))
+                                                }
+                                                className="font-num h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
+                                            />
+                                        )}
                                     </div>
                                 </div>
                                 <div className="sm:col-span-2">
@@ -778,16 +789,15 @@ export default function ConstructionPurchasesIndex({
                                                 )}
                                             </td>
                                             <td className="px-2 py-2 align-top">
-                                                <input
-                                                    type="number"
+                                                <RupiahInput
                                                     min={0}
                                                     value={row.total_amount}
-                                                    onChange={(e) =>
+                                                    onValueChange={(val) =>
                                                         updateBulkRow(idx, {
-                                                            total_amount: Number(e.target.value || 0),
+                                                            total_amount: val,
                                                         })
                                                     }
-                                                    className="font-num h-8 w-32 rounded-lg border border-slate-200 px-2 text-right text-xs font-bold"
+                                                    className="h-8 w-36 rounded-lg border border-slate-200 px-2 text-right text-xs font-bold"
                                                 />
                                             </td>
                                             <td className="px-2 py-2 align-top">

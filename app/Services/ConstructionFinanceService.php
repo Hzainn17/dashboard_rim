@@ -319,6 +319,78 @@ class ConstructionFinanceService
     }
 
     /**
+     * Update an existing client payment and atomically sync/rollback its linked bank ledger transaction.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateClientPayment(ConstructionClientPayment $payment, array $data, ?int $userId = null): ConstructionClientPayment
+    {
+        return DB::transaction(function () use ($payment, $data, $userId): ConstructionClientPayment {
+            $term = ConstructionClientTerm::query()
+                ->with('project')
+                ->where('project_id', $payment->project_id)
+                ->findOrFail((int) $data['term_id']);
+
+            $date = Carbon::parse((string) $data['payment_date']);
+            $amount = (int) $data['amount'];
+            $accountId = (int) $data['account_id'];
+
+            if (! empty($data['proof_url'])) {
+                $proofUrl = (string) $data['proof_url'];
+            } elseif (! empty($data['remove_proof'])) {
+                $proofUrl = null;
+            } else {
+                $proofUrl = $payment->proof_url;
+            }
+
+            $description = "Pembayaran Klien — {$term->name} ({$term->project->client_name})";
+
+            $tx = $payment->transaction_id
+                ? ConstructionTransaction::query()->find($payment->transaction_id)
+                : null;
+
+            if ($tx) {
+                $tx->update([
+                    'account_id' => $accountId,
+                    'transaction_date' => $date->format('Y-m-d'),
+                    'amount' => $amount,
+                    'description' => $description,
+                    'receipt_url' => $proofUrl,
+                ]);
+                $txId = $tx->id;
+            } else {
+                $newTx = $this->recordTransaction([
+                    'ref_no' => $payment->ref_no,
+                    'account_id' => $accountId,
+                    'project_id' => $payment->project_id,
+                    'transaction_date' => $date->format('Y-m-d'),
+                    'type' => 'income',
+                    'category' => 'pembayaran_klien',
+                    'amount' => $amount,
+                    'description' => $description,
+                    'receipt_url' => $proofUrl,
+                    'source_type' => 'client_payment',
+                    'source_id' => $payment->id,
+                ], $userId);
+                $txId = $newTx->id;
+            }
+
+            $payment->update([
+                'term_id' => $term->id,
+                'account_id' => $accountId,
+                'payment_date' => $date->format('Y-m-d'),
+                'amount' => $amount,
+                'reference_number' => ! empty($data['reference_number']) ? trim((string) $data['reference_number']) : null,
+                'notes' => ! empty($data['notes']) ? trim((string) $data['notes']) : null,
+                'proof_url' => $proofUrl,
+                'transaction_id' => $txId,
+            ]);
+
+            return $payment->fresh(['term', 'account', 'transaction']);
+        });
+    }
+
+    /**
      * Delete a client payment and reverse its linked bank income transaction.
      */
     public function deleteClientPayment(ConstructionClientPayment $payment): void
@@ -741,6 +813,7 @@ class ConstructionFinanceService
             'retention_amount' => $retentionAmount,
             'scheduled_terms_total' => $scheduledTermsTotal,
             'unscheduled_contract_diff' => max(0, ($contractValue - $retentionAmount) - $scheduledTermsTotal),
+            'over_scheduled_diff' => max(0, $scheduledTermsTotal - max(0, $contractValue - $retentionAmount)),
             'client_paid' => $clientPaid,
             'billing_percent' => $billingPercent,
             'client_receivable' => $clientReceivable,
