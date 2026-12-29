@@ -16,6 +16,7 @@ use App\Models\Project;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ConstructionPhase2Service
 {
@@ -398,6 +399,76 @@ class ConstructionPhase2Service
             ]);
 
             return $payroll->load(['items', 'account', 'transaction']);
+        });
+    }
+
+    /**
+     * Update a single worker line item inside a recorded wage payroll and keep totals + ledger synced.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateWagePayrollItem(
+        ConstructionWagePayroll $payroll,
+        ConstructionWagePayrollItem $item,
+        array $data,
+    ): ConstructionWagePayrollItem {
+        return DB::transaction(function () use ($payroll, $item, $data): ConstructionWagePayrollItem {
+            $daysWorked = max(0.0, round((float) ($data['days_worked'] ?? $item->days_worked), 2));
+            $overtimeHours = max(0.0, round((float) ($data['overtime_hours'] ?? $item->overtime_hours), 2));
+            $baseWage = max(0, (int) round((float) ($data['base_wage'] ?? $item->base_wage)));
+            $overtimeWage = max(0, (int) round((float) ($data['overtime_wage'] ?? $item->overtime_wage)));
+            $bonusAmount = max(0, (int) round((float) ($data['bonus_amount'] ?? $item->bonus_amount)));
+            $grossWage = $baseWage + $overtimeWage + $bonusAmount;
+            $pph21Amount = min($grossWage, max(0, (int) round((float) ($data['pph21_amount'] ?? $item->pph21_amount))));
+            $otherDeduction = min(max(0, $grossWage - $pph21Amount), max(0, (int) round((float) ($data['other_deduction'] ?? $item->other_deduction))));
+            $afterTax = max(0, $grossWage - $pph21Amount - $otherDeduction);
+            $kasbon = (int) $item->kasbon_deduction;
+
+            if ($afterTax < $kasbon) {
+                throw ValidationException::withMessages([
+                    'base_wage' => 'Upah setelah PPh/potongan tidak boleh lebih kecil dari potongan kasbon yang sudah tercatat (Rp '.number_format($kasbon, 0, ',', '.').').',
+                ]);
+            }
+
+            $netWage = max(0, $afterTax - $kasbon);
+
+            $item->update([
+                'days_worked' => $daysWorked,
+                'overtime_hours' => $overtimeHours,
+                'base_wage' => $baseWage,
+                'overtime_wage' => $overtimeWage,
+                'bonus_amount' => $bonusAmount,
+                'gross_wage' => $grossWage,
+                'pph21_amount' => $pph21Amount,
+                'other_deduction' => $otherDeduction,
+                'net_wage' => $netWage,
+                'notes' => array_key_exists('notes', $data)
+                    ? (trim((string) ($data['notes'] ?? '')) !== '' ? trim((string) $data['notes']) : null)
+                    : $item->notes,
+            ]);
+
+            $items = $payroll->items()->get();
+            $grossTotal = (int) $items->sum('gross_wage');
+            $pph21Total = (int) $items->sum('pph21_amount');
+            $otherDeductionTotal = (int) $items->sum('other_deduction');
+            $kasbonDeductionTotal = (int) $items->sum('kasbon_deduction');
+            $netPaidTotal = (int) $items->sum('net_wage');
+
+            $payroll->update([
+                'gross_total' => $grossTotal,
+                'pph21_total' => $pph21Total,
+                'other_deduction_total' => $otherDeductionTotal,
+                'kasbon_deduction_total' => $kasbonDeductionTotal,
+                'net_paid_total' => $netPaidTotal,
+            ]);
+
+            if ($payroll->transaction_id) {
+                ConstructionTransaction::query()
+                    ->whereKey($payroll->transaction_id)
+                    ->update(['amount' => $netPaidTotal]);
+            }
+
+            return $item->fresh() ?? $item;
         });
     }
 

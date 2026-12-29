@@ -1045,6 +1045,7 @@ export default function ConstructionProjectShow({
                 {tab === 'attendance' && (
                     <ProjectAttendanceTab
                         projectId={project.id}
+                        projectCode={project.project_code}
                         projectName={project.name}
                         todayIso={todayIso}
                         projectWorkers={projectWorkers}

@@ -6,11 +6,14 @@ import {
     ArrowRight,
     Banknote,
     Calendar,
+    Check,
     Clock,
     Database,
     Download,
     Eye,
     FileText,
+    Pencil,
+    Receipt,
     Search,
     Trash2,
     Wallet,
@@ -95,8 +98,62 @@ export function ProjectPayrollTab({
     const [payrollNotes, setPayrollNotes] = useState('');
     const [kasbonSearch, setKasbonSearch] = useState('');
     const [kasbonModalOpen, setKasbonModalOpen] = useState(false);
-    const [detailPayroll, setDetailPayroll] = useState<WagePayrollRow | null>(null);
+    const [detailPayrollId, setDetailPayrollId] = useState<number | null>(null);
+    const [editingItem, setEditingItem] = useState<WagePayrollRow['items'][number] | null>(null);
     const [submittingPayroll, setSubmittingPayroll] = useState(false);
+
+    const detailPayroll = useMemo(
+        () => wagePayrolls.find((p) => p.id === detailPayrollId) ?? null,
+        [wagePayrolls, detailPayrollId],
+    );
+
+    const itemEditForm = useForm({
+        days_worked: 0,
+        overtime_hours: 0,
+        base_wage: 0,
+        overtime_wage: 0,
+        bonus_amount: 0,
+        pph21_amount: 0,
+        other_deduction: 0,
+        notes: '',
+    });
+
+    const openEditPayrollItem = (item: WagePayrollRow['items'][number]) => {
+        itemEditForm.clearErrors();
+        itemEditForm.setData({
+            days_worked: Number(item.days_worked || 0),
+            overtime_hours: Number(item.overtime_hours || 0),
+            base_wage: Number(item.base_wage || 0),
+            overtime_wage: Number(item.overtime_wage || 0),
+            bonus_amount: Number(item.bonus_amount || 0),
+            pph21_amount: Number(item.pph21_amount ?? 0),
+            other_deduction: Number(item.other_deduction ?? 0),
+            notes: item.notes ?? '',
+        });
+        setEditingItem(item);
+    };
+
+    const submitEditPayrollItem = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!detailPayroll || !editingItem) return;
+        itemEditForm.put(
+            route('construction.projects.payrolls.items.update', [projectId, detailPayroll.id, editingItem.id]),
+            {
+                preserveScroll: true,
+                onSuccess: () => setEditingItem(null),
+            },
+        );
+    };
+
+    const editItemGross =
+        (Number(itemEditForm.data.base_wage) || 0) +
+        (Number(itemEditForm.data.overtime_wage) || 0) +
+        (Number(itemEditForm.data.bonus_amount) || 0);
+    const editItemNet =
+        editItemGross -
+        (Number(itemEditForm.data.pph21_amount) || 0) -
+        (Number(itemEditForm.data.other_deduction) || 0) -
+        (editingItem ? Number(editingItem.kasbon_deduction || 0) : 0);
 
     const buildDrafts = (startIso: string, endIso: string): PayoutDraftItem[] => {
         const grouped = new Map<
@@ -970,7 +1027,7 @@ export function ProjectPayrollTab({
                                                 <div className="inline-flex items-center gap-1">
                                                     <button
                                                         type="button"
-                                                        onClick={() => setDetailPayroll(pay)}
+                                                        onClick={() => setDetailPayrollId(pay.id)}
                                                         title="Lihat Rincian"
                                                         className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
                                                     >
@@ -1026,107 +1083,364 @@ export function ProjectPayrollTab({
                 </div>
             )}
 
-            {/* MODAL: DETAIL VOUCHER PAYROLL */}
+            {/* MODAL: DETAIL VOUCHER PAYROLL (Redesigned + Edit per Pekerja) */}
             {detailPayroll && (
                 <div
-                    onClick={() => setDetailPayroll(null)}
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                    onClick={() => setDetailPayrollId(null)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
-                        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                        className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-[#EDF1F7] shadow-2xl"
                     >
-                        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-                            <div>
-                                <h3 className="text-sm font-bold text-slate-900">
-                                    Rincian Pembayaran Gaji — {detailPayroll.ref_no}
-                                </h3>
-                                <p className="text-[11px] text-slate-500">
-                                    Periode {detailPayroll.period_label} · Dibayar {detailPayroll.payment_date_formatted} ·{' '}
-                                    {detailPayroll.account_name}
-                                </p>
+                        {/* Header */}
+                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-4">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-slate-200/80 bg-white text-emerald-600 shadow-2xs">
+                                    <Banknote className="h-5 w-5" />
+                                </span>
+                                <div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">
+                                            Rincian Pembayaran Gaji
+                                        </h3>
+                                        <span className="rounded-[6px] border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-[#0F3278]">
+                                            {detailPayroll.ref_no}
+                                        </span>
+                                    </div>
+                                    <p className="mt-0.5 text-[11.5px] text-slate-500">
+                                        Periode {detailPayroll.period_label} &middot; Dibayar {detailPayroll.payment_date_formatted} &middot; {detailPayroll.account_name}
+                                    </p>
+                                </div>
                             </div>
-                            <button type="button" onClick={() => setDetailPayroll(null)} className="text-slate-400 hover:text-slate-600">
+                            <button
+                                type="button"
+                                onClick={() => setDetailPayrollId(null)}
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-slate-200/80 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
+                            >
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
-                        <div className="overflow-y-auto p-6">
-                            <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                                <div className="rounded-xl bg-slate-50 p-3">
-                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Upah Kotor</p>
-                                    <p className="font-num mt-0.5 text-sm font-bold text-slate-900">
+
+                        {/* Body */}
+                        <div className="flex-1 space-y-3.5 overflow-y-auto px-6 pb-4">
+                            {/* 4 Gradient KPI Cards */}
+                            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                                <div className="rounded-[12px] border border-slate-200/80 bg-white p-3.5 shadow-2xs">
+                                    <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                                        <Wallet className="h-3.5 w-3.5 text-blue-500" />
+                                        Upah Kotor
+                                    </div>
+                                    <p className="font-num mt-1.5 text-base font-bold text-slate-900">
                                         {formatRp(detailPayroll.gross_total)}
                                     </p>
                                 </div>
-                                <div className="rounded-xl bg-slate-50 p-3">
-                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">PPh 21 &amp; Lain</p>
-                                    <p className="font-num mt-0.5 text-sm font-bold text-slate-700">
+                                <div className="rounded-[12px] border border-slate-200/80 bg-white p-3.5 shadow-2xs">
+                                    <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                                        <Receipt className="h-3.5 w-3.5 text-amber-500" />
+                                        PPh 21 &amp; Lain
+                                    </div>
+                                    <p className="font-num mt-1.5 text-base font-bold text-slate-700">
                                         {formatRp((detailPayroll.pph21_total ?? 0) + (detailPayroll.other_deduction_total ?? 0))}
                                     </p>
                                 </div>
-                                <div className="rounded-xl bg-rose-50 p-3">
-                                    <p className="text-[10px] font-semibold text-rose-700 uppercase">Pot. Kasbon</p>
-                                    <p className="font-num mt-0.5 text-sm font-bold text-rose-800">
-                                        -{formatRp(detailPayroll.kasbon_deduction_total)}
+                                <div className="rounded-[12px] border border-rose-200/75 bg-gradient-to-b from-rose-50/80 to-white p-3.5 shadow-2xs">
+                                    <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-rose-600 uppercase">
+                                        Pot. Kasbon
+                                    </div>
+                                    <p className="font-num mt-1.5 text-base font-bold text-rose-700">
+                                        {detailPayroll.kasbon_deduction_total > 0
+                                            ? `-${formatRp(detailPayroll.kasbon_deduction_total)}`
+                                            : 'Rp 0'}
                                     </p>
                                 </div>
-                                <div className="rounded-xl bg-emerald-50 p-3">
-                                    <p className="text-[10px] font-semibold text-emerald-700 uppercase">Upah Bersih</p>
-                                    <p className="font-num mt-0.5 text-sm font-bold text-emerald-900">
+                                <div className="rounded-[12px] border border-emerald-200/80 bg-gradient-to-b from-emerald-50/85 to-white p-3.5 shadow-2xs">
+                                    <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-emerald-700 uppercase">
+                                        Upah Bersih
+                                    </div>
+                                    <p className="font-num mt-1.5 text-base font-bold text-emerald-900">
                                         {formatRp(detailPayroll.net_paid_total)}
                                     </p>
                                 </div>
                             </div>
 
-                            <div className="overflow-x-auto rounded-xl border border-slate-200">
-                                <table className="w-full text-left text-xs">
-                                    <thead className="border-b border-slate-100 bg-slate-50 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
-                                        <tr>
-                                            <th className="px-4 py-2.5">Pekerja</th>
-                                            <th className="px-2 py-2.5 text-right">Pokok</th>
-                                            <th className="px-2 py-2.5 text-right">Lembur</th>
-                                            <th className="px-2 py-2.5 text-right">Bonus</th>
-                                            <th className="px-2 py-2.5 text-right">PPh/Lain</th>
-                                            <th className="px-2 py-2.5 text-right">Kasbon</th>
-                                            <th className="px-4 py-2.5 text-right">Bersih</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-100">
-                                        {detailPayroll.items.map((it) => (
-                                            <tr key={it.id}>
-                                                <td className="px-4 py-2.5">
-                                                    <p className="font-semibold text-slate-900">{it.worker_name}</p>
-                                                    <p className="text-[10px] text-slate-400">
-                                                        {it.role_label} · {it.days_worked} hr · {it.overtime_hours}j lmb
-                                                    </p>
-                                                </td>
-                                                <td className="font-num px-2 py-2.5 text-right">{formatRp(it.base_wage)}</td>
-                                                <td className="font-num px-2 py-2.5 text-right">{formatRp(it.overtime_wage)}</td>
-                                                <td className="font-num px-2 py-2.5 text-right">{formatRp(it.bonus_amount)}</td>
-                                                <td className="font-num px-2 py-2.5 text-right text-slate-600">
-                                                    {formatRp((it.pph21_amount ?? 0) + (it.other_deduction ?? 0))}
-                                                </td>
-                                                <td className="font-num px-2 py-2.5 text-right text-rose-600">
-                                                    {it.kasbon_deduction > 0 ? `-${formatRp(it.kasbon_deduction)}` : '0'}
-                                                </td>
-                                                <td className="font-num px-4 py-2.5 text-right font-bold text-slate-900">
-                                                    {formatRp(it.net_wage)}
-                                                </td>
+                            {/* Worker Breakdown Table */}
+                            <div className="overflow-hidden rounded-[14px] border border-slate-200/75 bg-white shadow-2xs">
+                                <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
+                                    <h4 className="text-[12.5px] font-bold text-slate-800">
+                                        Rincian Slip per Pekerja ({detailPayroll.items.length})
+                                    </h4>
+                                    <span className="text-[11px] text-slate-400">
+                                        Klik ikon pensil untuk menyesuaikan nominal per orang
+                                    </span>
+                                </div>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left text-xs">
+                                        <thead className="border-b border-slate-100 bg-[#F4F6F9] text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                            <tr>
+                                                <th className="px-5 py-2.5">Pekerja</th>
+                                                <th className="px-3 py-2.5 text-right">Pokok</th>
+                                                <th className="px-3 py-2.5 text-right">Lembur</th>
+                                                <th className="px-3 py-2.5 text-right">Bonus</th>
+                                                <th className="px-3 py-2.5 text-right">PPh/Lain</th>
+                                                <th className="px-3 py-2.5 text-right">Kasbon</th>
+                                                <th className="px-3 py-2.5 text-right">Bersih</th>
+                                                <th className="px-4 py-2.5 text-center">Aksi</th>
                                             </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-100">
+                                            {detailPayroll.items.map((it) => {
+                                                const initial = (it.worker_name || 'P').trim().charAt(0).toUpperCase();
+                                                return (
+                                                    <tr key={it.id} className="transition hover:bg-slate-50/70">
+                                                        <td className="px-5 py-3">
+                                                            <div className="flex items-center gap-2.5">
+                                                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sky-50 text-[11px] font-bold text-blue-700 ring-1 ring-sky-100">
+                                                                    {initial}
+                                                                </span>
+                                                                <div>
+                                                                    <p className="font-semibold text-slate-900">{it.worker_name}</p>
+                                                                    <p className="mt-0.5 text-[10.5px] text-slate-400">
+                                                                        {it.role_label} &middot; {it.days_worked} hr &middot; {it.overtime_hours}j lmb
+                                                                    </p>
+                                                                </div>
+                                                            </div>
+                                                        </td>
+                                                        <td className="font-num px-3 py-3 text-right whitespace-nowrap text-slate-700">
+                                                            {formatRp(it.base_wage)}
+                                                        </td>
+                                                        <td className="font-num px-3 py-3 text-right whitespace-nowrap text-slate-600">
+                                                            {formatRp(it.overtime_wage)}
+                                                        </td>
+                                                        <td className="font-num px-3 py-3 text-right whitespace-nowrap text-emerald-700">
+                                                            {formatRp(it.bonus_amount)}
+                                                        </td>
+                                                        <td className="font-num px-3 py-3 text-right whitespace-nowrap text-slate-600">
+                                                            {formatRp((it.pph21_amount ?? 0) + (it.other_deduction ?? 0))}
+                                                        </td>
+                                                        <td className="font-num px-3 py-3 text-right whitespace-nowrap text-rose-600">
+                                                            {it.kasbon_deduction > 0 ? `-${formatRp(it.kasbon_deduction)}` : 'Rp 0'}
+                                                        </td>
+                                                        <td className="font-num px-3 py-3 text-right font-bold whitespace-nowrap text-slate-900">
+                                                            {formatRp(it.net_wage)}
+                                                        </td>
+                                                        <td className="px-4 py-3 text-center">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEditPayrollItem(it)}
+                                                                title={`Edit gaji ${it.worker_name}`}
+                                                                className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] border border-slate-200 bg-white text-slate-500 transition hover:border-blue-300 hover:text-blue-600"
+                                                            >
+                                                                <Pencil className="h-3.5 w-3.5" />
+                                                            </button>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
                             </div>
                         </div>
-                        <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-3.5">
-                            <a
-                                href={route('construction.projects.payrolls.pdf', [projectId, detailPayroll.id])}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white"
-                            >
-                                <Download className="h-3.5 w-3.5" />
-                                Unduh PDF Slip
-                            </a>
+
+                        {/* Footer */}
+                        <div className="mx-6 mt-1 mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-slate-200/75 bg-white/90 px-4 py-2.5 shadow-2xs">
+                            <span className="text-[11.5px] font-medium text-slate-500">
+                                Total <strong className="text-slate-800">{detailPayroll.items.length} pekerja</strong> &middot; Bersih{' '}
+                                <strong className="font-num text-emerald-700">{formatRp(detailPayroll.net_paid_total)}</strong>
+                            </span>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setDetailPayrollId(null)}
+                                    className="h-9 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                    Tutup
+                                </button>
+                                <a
+                                    href={route('construction.projects.payrolls.pdf', [projectId, detailPayroll.id])}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white shadow-sm hover:brightness-105"
+                                >
+                                    <Download className="h-3.5 w-3.5" />
+                                    Unduh PDF Slip
+                                </a>
+                            </div>
                         </div>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: EDIT RINCIAN GAJI PER PEKERJA */}
+            {detailPayroll && editingItem && (
+                <div
+                    onClick={() => setEditingItem(null)}
+                    className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-[#EDF1F7] shadow-2xl"
+                    >
+                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-4">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
+                                    <Pencil className="h-4 w-4" />
+                                </span>
+                                <div>
+                                    <h3 className="text-[16px] font-semibold tracking-tight text-slate-900">
+                                        Edit Gaji — {editingItem.worker_name}
+                                    </h3>
+                                    <p className="text-[11px] text-slate-500">
+                                        {detailPayroll.ref_no} &middot; {editingItem.role_label}
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setEditingItem(null)}
+                                className="flex h-8 w-8 items-center justify-center rounded-[8px] text-slate-400 hover:bg-white hover:text-slate-700"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={submitEditPayrollItem} className="flex min-h-0 flex-1 flex-col">
+                            <div className="flex-1 overflow-y-auto px-6 pb-4">
+                                <div className="space-y-4 rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    {itemEditForm.errors.base_wage && (
+                                        <div className="rounded-[8px] border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700">
+                                            {itemEditForm.errors.base_wage}
+                                        </div>
+                                    )}
+
+                                    <div className="grid grid-cols-2 gap-3.5">
+                                        <div>
+                                            <label className="mb-1.5 block text-[12px] font-semibold text-slate-700">Hari Hadir</label>
+                                            <input
+                                                type="number"
+                                                step="0.5"
+                                                min="0"
+                                                required
+                                                value={itemEditForm.data.days_worked}
+                                                onChange={(e) => itemEditForm.setData('days_worked', Number(e.target.value) || 0)}
+                                                className="font-num h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-3 text-[12.5px] font-medium text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="mb-1.5 block text-[12px] font-semibold text-slate-700">Jam Lembur</label>
+                                            <input
+                                                type="number"
+                                                step="0.5"
+                                                min="0"
+                                                required
+                                                value={itemEditForm.data.overtime_hours}
+                                                onChange={(e) => itemEditForm.setData('overtime_hours', Number(e.target.value) || 0)}
+                                                className="font-num h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-3 text-[12.5px] font-medium text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-2 gap-3.5">
+                                        <div>
+                                            <label className="mb-1.5 block text-[12px] font-semibold text-slate-700">Upah Pokok</label>
+                                            <RupiahInput
+                                                min={0}
+                                                required
+                                                value={itemEditForm.data.base_wage}
+                                                onValueChange={(val) => itemEditForm.setData('base_wage', val)}
+                                                className="h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-3 text-[12.5px] font-semibold text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="mb-1.5 block text-[12px] font-semibold text-slate-700">Upah Lembur</label>
+                                            <RupiahInput
+                                                min={0}
+                                                required
+                                                value={itemEditForm.data.overtime_wage}
+                                                onValueChange={(val) => itemEditForm.setData('overtime_wage', val)}
+                                                className="h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-3 text-[12.5px] font-semibold text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-3 gap-3">
+                                        <div>
+                                            <label className="mb-1.5 block text-[12px] font-semibold text-slate-700">Bonus</label>
+                                            <RupiahInput
+                                                min={0}
+                                                required
+                                                value={itemEditForm.data.bonus_amount}
+                                                onValueChange={(val) => itemEditForm.setData('bonus_amount', val)}
+                                                className="h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-2.5 text-[12px] font-semibold text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="mb-1.5 block text-[12px] font-semibold text-slate-700">PPh 21</label>
+                                            <RupiahInput
+                                                min={0}
+                                                required
+                                                value={itemEditForm.data.pph21_amount}
+                                                onValueChange={(val) => itemEditForm.setData('pph21_amount', val)}
+                                                className="h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-2.5 text-[12px] font-semibold text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="mb-1.5 block text-[12px] font-semibold text-slate-700">Pot. Lain</label>
+                                            <RupiahInput
+                                                min={0}
+                                                required
+                                                value={itemEditForm.data.other_deduction}
+                                                onValueChange={(val) => itemEditForm.setData('other_deduction', val)}
+                                                className="h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-2.5 text-[12px] font-semibold text-slate-900 outline-none focus:border-blue-500 focus:bg-white"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="mb-1.5 block text-[12px] font-semibold text-slate-700">Catatan (Opsional)</label>
+                                        <input
+                                            type="text"
+                                            value={itemEditForm.data.notes}
+                                            onChange={(e) => itemEditForm.setData('notes', e.target.value)}
+                                            placeholder="Catatan penyesuaian upah..."
+                                            className="h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-3 text-[12px] text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
+                                        />
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-emerald-200/80 bg-emerald-50/70 px-3.5 py-2.5 text-xs">
+                                        <span className="text-slate-600">
+                                            Kotor: <strong className="font-num text-slate-900">{formatRp(editItemGross)}</strong>
+                                            {editingItem.kasbon_deduction > 0 && (
+                                                <span className="ml-2 text-rose-600">
+                                                    Kasbon: -{formatRp(editingItem.kasbon_deduction)}
+                                                </span>
+                                            )}
+                                        </span>
+                                        <span className="font-num font-bold text-emerald-800">
+                                            Bersih: {formatRp(Math.max(0, editItemNet))}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="mx-6 mb-5 flex items-center justify-end gap-2 rounded-[12px] border border-slate-200/75 bg-white/90 px-4 py-2.5 shadow-2xs">
+                                <button
+                                    type="button"
+                                    onClick={() => setEditingItem(null)}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                    <X className="h-3.5 w-3.5 text-rose-500" />
+                                    Batal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={itemEditForm.processing}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white shadow-sm hover:brightness-105 disabled:opacity-60"
+                                >
+                                    <Check className="h-3.5 w-3.5" />
+                                    Simpan
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}

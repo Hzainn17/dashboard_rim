@@ -6,6 +6,7 @@ use App\Models\ActivityLog;
 use App\Models\ConstructionDailyReport;
 use App\Models\ConstructionProjectWorker;
 use App\Models\ConstructionWagePayroll;
+use App\Models\ConstructionWagePayrollItem;
 use App\Models\ConstructionWorker;
 use App\Models\ConstructionWorkerAdvance;
 use App\Models\ConstructionWorkerAttendance;
@@ -55,12 +56,20 @@ class ConstructionProjectPhase2Controller extends Controller
             'role_type' => ['nullable', Rule::in(array_keys(ConstructionWorker::ROLE_TYPES))],
             'specialty' => ['nullable', 'string', 'max:100'],
             'phone' => ['nullable', 'string', 'max:64'],
+            'pay_cycle' => ['nullable', Rule::in(array_keys(ConstructionWorker::PAY_CYCLES))],
+            'employment_type' => ['nullable', Rule::in(array_keys(ConstructionWorker::EMPLOYMENT_TYPES))],
+            'ptkp_status' => ['nullable', Rule::in(ConstructionWorker::PTKP_OPTIONS)],
+            'bank_name' => ['nullable', 'string', 'max:100'],
+            'bank_account' => ['nullable', 'string', 'max:64'],
             'role_in_project' => ['nullable', 'string', 'max:64'],
-            'daily_rate' => ['required', 'integer', 'min:0'],
+            'daily_rate' => ['nullable', 'integer', 'min:0'],
             'overtime_hourly_rate' => ['nullable', 'integer', 'min:0'],
             'joined_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:255'],
         ]);
+
+        $dailyRate = (int) ($validated['daily_rate'] ?? 0);
+        $overtimeRate = (int) ($validated['overtime_hourly_rate'] ?? 0);
 
         if (! empty($validated['create_new'])) {
             $code = $this->finance->nextCode('construction_workers', 'code', 'WRK', 3);
@@ -70,8 +79,13 @@ class ConstructionProjectPhase2Controller extends Controller
                 'role_type' => $validated['role_type'] ?? 'tukang',
                 'specialty' => isset($validated['specialty']) ? trim((string) $validated['specialty']) : null,
                 'phone' => $validated['phone'] ?? null,
-                'daily_rate' => (int) $validated['daily_rate'],
-                'overtime_hourly_rate' => (int) ($validated['overtime_hourly_rate'] ?? 0),
+                'pay_cycle' => $validated['pay_cycle'] ?? 'daily',
+                'employment_type' => $validated['employment_type'] ?? 'harian',
+                'ptkp_status' => $validated['ptkp_status'] ?? 'TK/0',
+                'bank_name' => ! empty($validated['bank_name']) ? trim((string) $validated['bank_name']) : null,
+                'bank_account' => ! empty($validated['bank_account']) ? trim((string) $validated['bank_account']) : null,
+                'daily_rate' => $dailyRate,
+                'overtime_hourly_rate' => $overtimeRate,
                 'is_active' => true,
             ]);
         } else {
@@ -89,8 +103,8 @@ class ConstructionProjectPhase2Controller extends Controller
             ],
             [
                 'role_in_project' => $roleLabel,
-                'daily_rate' => (int) $validated['daily_rate'],
-                'overtime_hourly_rate' => (int) ($validated['overtime_hourly_rate'] ?? $worker->overtime_hourly_rate),
+                'daily_rate' => $dailyRate > 0 ? $dailyRate : (int) $worker->daily_rate,
+                'overtime_hourly_rate' => $overtimeRate > 0 ? $overtimeRate : (int) $worker->overtime_hourly_rate,
                 'joined_at' => $validated['joined_at'] ?? now()->format('Y-m-d'),
                 'is_active' => true,
                 'notes' => ! empty($validated['notes']) ? trim((string) $validated['notes']) : null,
@@ -156,6 +170,68 @@ class ConstructionProjectPhase2Controller extends Controller
     }
 
     /**
+     * Detach multiple selected workers from this project in one action.
+     */
+    public function bulkDestroyTeamMembers(Request $request, Project $project): RedirectResponse
+    {
+        $user = $this->authorizeProject($request, $project);
+
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $deleted = ConstructionProjectWorker::query()
+            ->where('project_id', $project->id)
+            ->whereIn('id', $validated['ids'])
+            ->delete();
+
+        ActivityLog::record(
+            action: 'construction_team_bulk_detached',
+            description: "{$user->name} melepas {$deleted} pekerja dari proyek {$project->resolvedProjectCode()}",
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "{$deleted} pekerja berhasil dilepas dari proyek.");
+    }
+
+    /**
+     * Update a single worker line item inside a wage payroll and keep totals synced.
+     */
+    public function updatePayrollItem(
+        Request $request,
+        Project $project,
+        ConstructionWagePayroll $payroll,
+        ConstructionWagePayrollItem $item,
+    ): RedirectResponse {
+        $user = $this->authorizeProject($request, $project);
+        abort_unless($payroll->project_id === $project->id && $item->payroll_id === $payroll->id, 404);
+
+        $validated = $request->validate([
+            'days_worked' => ['required', 'numeric', 'min:0'],
+            'overtime_hours' => ['required', 'numeric', 'min:0'],
+            'base_wage' => ['required', 'integer', 'min:0'],
+            'overtime_wage' => ['required', 'integer', 'min:0'],
+            'bonus_amount' => ['required', 'integer', 'min:0'],
+            'pph21_amount' => ['required', 'integer', 'min:0'],
+            'other_deduction' => ['required', 'integer', 'min:0'],
+            'notes' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $updated = $this->phase2->updateWagePayrollItem($payroll, $item, $validated);
+
+        ActivityLog::record(
+            action: 'construction_payroll_item_updated',
+            description: "{$user->name} memperbarui rincian gaji {$updated->worker_name} pada voucher {$payroll->ref_no}",
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Rincian gaji {$updated->worker_name} berhasil diperbarui.");
+    }
+
+    /**
      * Save daily attendance workstation entries for a project.
      */
     public function saveAttendance(Request $request, Project $project): RedirectResponse
@@ -209,18 +285,30 @@ class ConstructionProjectPhase2Controller extends Controller
         $this->authorizeProject($request, $project);
 
         $date = $request->query('date');
+        $from = $request->query('from');
+        $to = $request->query('to');
+        $customName = Str::slug((string) $request->query('filename', ''));
+
         $query = $project->constructionWorkerAttendances()
             ->with('worker:id,code,name,role_type')
             ->orderByDesc('attendance_date')
             ->orderBy('worker_id');
 
-        if (is_string($date) && $date !== '') {
+        if (is_string($from) && $from !== '') {
+            $query->whereDate('attendance_date', '>=', $from);
+        }
+        if (is_string($to) && $to !== '') {
+            $query->whereDate('attendance_date', '<=', $to);
+        }
+        if ((! is_string($from) || $from === '') && (! is_string($to) || $to === '') && is_string($date) && $date !== '') {
             $query->whereDate('attendance_date', $date);
         }
 
         $rows = $query->get();
-        $suffix = is_string($date) && $date !== '' ? $date : 'semua';
-        $filename = 'Rekap-Absensi-'.Str::slug($project->resolvedProjectCode()).'-'.$suffix.'.csv';
+        $suffix = (is_string($from) && $from !== '' && is_string($to) && $to !== '')
+            ? "{$from}-sd-{$to}"
+            : (is_string($date) && $date !== '' ? $date : 'semua');
+        $filename = ($customName !== '' ? $customName : 'Rekap-Absensi-'.Str::slug($project->resolvedProjectCode()).'-'.$suffix).'.csv';
 
         return response()->streamDownload(function () use ($rows): void {
             $out = fopen('php://output', 'w');
@@ -253,6 +341,69 @@ class ConstructionProjectPhase2Controller extends Controller
         }, $filename, [
             'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
+    }
+
+    /**
+     * Export project worker attendance recap as PDF with custom date range and paper options.
+     */
+    public function exportAttendancePdf(Request $request, Project $project): HttpResponse
+    {
+        $this->authorizeProject($request, $project);
+
+        $from = is_string($request->query('from')) && $request->query('from') !== '' ? (string) $request->query('from') : null;
+        $to = is_string($request->query('to')) && $request->query('to') !== '' ? (string) $request->query('to') : null;
+        $orientation = $request->query('orientation') === 'portrait' ? 'portrait' : 'landscape';
+        $paperQuery = strtolower((string) $request->query('paper', 'a4'));
+        $paper = in_array($paperQuery, ['a4', 'letter', 'legal'], true) ? $paperQuery : 'a4';
+        $customName = Str::slug((string) $request->query('filename', ''));
+        $projectCode = $project->resolvedProjectCode();
+
+        $query = $project->constructionWorkerAttendances()
+            ->with('worker:id,code,name,role_type')
+            ->orderBy('attendance_date')
+            ->orderBy('worker_id');
+
+        if ($from) {
+            $query->whereDate('attendance_date', '>=', $from);
+        }
+        if ($to) {
+            $query->whereDate('attendance_date', '<=', $to);
+        }
+
+        $rows = $query->get();
+
+        $totals = [
+            'present' => $rows->where('status', 'present')->count(),
+            'half_day' => $rows->where('status', 'half_day')->count(),
+            'sick' => $rows->where('status', 'sick')->count(),
+            'permit' => $rows->where('status', 'permit')->count(),
+            'absent' => $rows->where('status', 'absent')->count(),
+            'overtime_hours' => round((float) $rows->sum('overtime_hours'), 1),
+            'deduction_amount' => (int) $rows->sum('deduction_amount'),
+            'total_wage' => (int) $rows->sum('total_wage'),
+        ];
+
+        $office = OfficeSetting::current();
+        $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
+
+        $suffix = ($from && $to) ? "{$from}-sd-{$to}" : 'semua';
+        $filename = ($customName !== '' ? $customName : 'rekap-absensi-'.Str::slug($projectCode).'-'.$suffix).'.pdf';
+
+        $pdf = Pdf::loadView('construction.project-attendance-pdf', [
+            'project' => $project,
+            'projectCode' => $projectCode,
+            'rows' => $rows,
+            'from' => $from,
+            'to' => $to,
+            'totals' => $totals,
+            'logoDataUri' => $logoDataUri,
+        ])
+            ->setPaper($paper, $orientation)
+            ->setOption('isPhpEnabled', true);
+
+        return $request->boolean('inline')
+            ? $pdf->stream($filename)
+            : $pdf->download($filename);
     }
 
     /**

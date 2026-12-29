@@ -704,4 +704,154 @@ class ConstructionPhase2Test extends TestCase
             }
         }
     }
+
+    public function test_team_new_worker_bulk_detach_attendance_pdf_range_and_payroll_item_edit(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $this->actingAs($admin)->post(route('construction.master-data.seed'))->assertRedirect();
+
+        $bank = ConstructionAccount::query()->where('account_type', 'bank')->firstOrFail();
+        $bank->update(['opening_balance' => 50_000_000]);
+
+        $project = Project::factory()->create([
+            'project_code' => 'PRJ-088',
+            'name' => 'Rumah Tim Test',
+            'project_type' => 'pembangunan',
+            'estimated_budget' => 300_000_000,
+            'owner_id' => $admin->id,
+        ]);
+
+        // 1. Add new worker with extended Holsite fields
+        $this->actingAs($admin)->post(route('construction.projects.team.store', $project), [
+            'create_new' => true,
+            'name' => 'Ahmad Subarjo',
+            'role_type' => 'tukang',
+            'pay_cycle' => 'daily',
+            'employment_type' => 'harian',
+            'bank_name' => 'BCA',
+            'bank_account' => '1234567890',
+            'ptkp_status' => 'K/1',
+            'daily_rate' => 150_000,
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $newWorker = ConstructionWorker::query()->where('name', 'Ahmad Subarjo')->firstOrFail();
+        $this->assertSame('daily', $newWorker->pay_cycle);
+        $this->assertSame('harian', $newWorker->employment_type);
+        $this->assertSame('BCA', $newWorker->bank_name);
+        $this->assertSame('1234567890', $newWorker->bank_account);
+        $this->assertSame('K/1', $newWorker->ptkp_status);
+
+        // Assign a second worker then bulk detach both
+        $existingWorker = ConstructionWorker::query()->where('code', 'WRK-001')->firstOrFail();
+        $this->actingAs($admin)->post(route('construction.projects.team.store', $project), [
+            'worker_id' => $existingWorker->id,
+            'daily_rate' => 160_000,
+        ])->assertRedirect();
+
+        $assignIds = ConstructionProjectWorker::query()
+            ->where('project_id', $project->id)
+            ->pluck('id')
+            ->all();
+        $this->assertCount(2, $assignIds);
+
+        // 2. Seed attendance on two dates & verify PDF/CSV date-range export
+        $this->actingAs($admin)->post(route('construction.projects.attendance.save', $project), [
+            'attendance_date' => '2026-12-10',
+            'mode' => 'full',
+            'entries' => [[
+                'worker_id' => $newWorker->id,
+                'status' => 'present',
+                'clock_in' => '08:00',
+                'clock_out' => '17:00',
+                'overtime_hours' => 1,
+                'deduction_amount' => 0,
+            ]],
+        ])->assertRedirect();
+
+        $this->actingAs($admin)->post(route('construction.projects.attendance.save', $project), [
+            'attendance_date' => '2026-12-20',
+            'mode' => 'full',
+            'entries' => [[
+                'worker_id' => $newWorker->id,
+                'status' => 'present',
+                'clock_in' => '08:00',
+                'clock_out' => '17:00',
+                'overtime_hours' => 0,
+                'deduction_amount' => 0,
+            ]],
+        ])->assertRedirect();
+
+        $csvResp = $this->actingAs($admin)->get(route('construction.projects.attendance.export', [
+            'project' => $project->id,
+            'from' => '2026-12-01',
+            'to' => '2026-12-15',
+        ]));
+        $csvResp->assertOk();
+        $csvBody = $csvResp->streamedContent();
+        $this->assertStringContainsString('2026-12-10', $csvBody);
+        $this->assertStringNotContainsString('2026-12-20', $csvBody);
+
+        $pdfResp = $this->actingAs($admin)->get(route('construction.projects.attendance.export-pdf', [
+            'project' => $project->id,
+            'from' => '2026-12-01',
+            'to' => '2026-12-31',
+            'orientation' => 'landscape',
+            'paper' => 'a4',
+        ]));
+        $pdfResp->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $pdfResp->headers->get('Content-Type'));
+
+        // 3. Create payroll & edit a single worker's payroll item -> totals & linked tx update
+        $this->actingAs($admin)->post(route('construction.projects.payrolls.store', $project), [
+            'period_start' => '2026-12-10',
+            'period_end' => '2026-12-20',
+            'payment_date' => '2026-12-21',
+            'cycle_type' => 'weekly',
+            'account_id' => $bank->id,
+            'items' => [[
+                'worker_id' => $newWorker->id,
+                'days_worked' => 2,
+                'overtime_hours' => 1,
+                'base_wage' => 300_000,
+                'overtime_wage' => 25_000,
+                'bonus_amount' => 0,
+                'pph21_amount' => 0,
+                'other_deduction' => 0,
+                'kasbon_deduction' => 0,
+            ]],
+        ])->assertRedirect();
+
+        $payroll = ConstructionWagePayroll::query()->where('project_id', $project->id)->firstOrFail();
+        $item = $payroll->items()->firstOrFail();
+
+        $this->actingAs($admin)->put(route('construction.projects.payrolls.items.update', [$project->id, $payroll->id, $item->id]), [
+            'days_worked' => 3,
+            'overtime_hours' => 2,
+            'base_wage' => 450_000,
+            'overtime_wage' => 50_000,
+            'bonus_amount' => 100_000,
+            'pph21_amount' => 10_000,
+            'other_deduction' => 0,
+            'notes' => 'Tambahan bonus lembur',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $item->refresh();
+        $payroll->refresh();
+        $this->assertSame(600_000, $item->gross_wage);
+        $this->assertSame(590_000, $item->net_wage);
+        $this->assertSame(600_000, $payroll->gross_total);
+        $this->assertSame(590_000, $payroll->net_paid_total);
+        $this->assertDatabaseHas('construction_transactions', [
+            'id' => $payroll->transaction_id,
+            'amount' => 590_000,
+        ]);
+
+        // Bulk detach both workers
+        $this->actingAs($admin)
+            ->post(route('construction.projects.team.bulk-destroy', $project), ['ids' => $assignIds])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame(0, ConstructionProjectWorker::query()->where('project_id', $project->id)->count());
+    }
 }

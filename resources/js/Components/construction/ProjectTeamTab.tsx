@@ -4,12 +4,20 @@ import { router, useForm } from '@inertiajs/react';
 import {
     ArrowLeft,
     ArrowLeftRight,
+    Check,
     CheckCircle2,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
     Eye,
+    FileText,
     HardHat,
+    IdCard,
+    Info,
+    LogOut,
+    PieChart,
     Plus,
+    Receipt,
     Search,
     Trash2,
     TrendingUp,
@@ -41,6 +49,33 @@ interface ProjectTeamTabProps {
 
 type TeamSubTab = 'team' | 'allocation' | 'recap';
 
+const FORM_LABEL_CLASS = 'mb-1.5 block text-[12px] font-semibold text-slate-700';
+const FORM_CONTROL_CLASS =
+    'h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-3.5 text-[12.5px] font-medium text-slate-800 placeholder:font-normal placeholder:text-slate-400 transition hover:border-slate-300/80 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15 focus:outline-none';
+const FORM_SELECT_CLASS = `${FORM_CONTROL_CLASS} appearance-none pr-9 cursor-pointer`;
+const FORM_DISABLED_CLASS =
+    'h-10 w-full truncate rounded-[8px] border border-slate-200/60 bg-[#EEF2F6]/85 px-3.5 text-[12.5px] font-medium text-slate-600 cursor-not-allowed';
+
+const PTKP_LABELS: Record<string, string> = {
+    'TK/0': 'TK/0 - Tidak Kawin, Tanpa Tanggungan',
+    'TK/1': 'TK/1 - Tidak Kawin, 1 Tanggungan',
+    'TK/2': 'TK/2 - Tidak Kawin, 2 Tanggungan',
+    'TK/3': 'TK/3 - Tidak Kawin, 3 Tanggungan',
+    'K/0': 'K/0 - Kawin, Tanpa Tanggungan',
+    'K/1': 'K/1 - Kawin, 1 Tanggungan',
+    'K/2': 'K/2 - Kawin, 2 Tanggungan',
+    'K/3': 'K/3 - Kawin, 3 Tanggungan',
+};
+
+const ROLE_SEGMENT_COLORS = [
+    { bar: 'from-amber-400 to-orange-500', dot: 'bg-orange-500' },
+    { bar: 'from-emerald-400 to-emerald-500', dot: 'bg-emerald-500' },
+    { bar: 'from-blue-400 to-blue-600', dot: 'bg-blue-500' },
+    { bar: 'from-violet-400 to-violet-600', dot: 'bg-violet-500' },
+    { bar: 'from-rose-400 to-rose-500', dot: 'bg-rose-500' },
+    { bar: 'from-cyan-400 to-teal-500', dot: 'bg-teal-500' },
+];
+
 function getRoleBadgeClass(roleType: string): string {
     switch (roleType) {
         case 'tukang':
@@ -59,6 +94,30 @@ function getRoleBadgeClass(roleType: string): string {
     }
 }
 
+function ProgressRing({ done, total }: { done: number; total: number }) {
+    const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+    const r = 9;
+    const circ = 2 * Math.PI * r;
+    const dashOffset = circ - (pct / 100) * circ;
+    return (
+        <svg className="h-6 w-6 -rotate-90" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r={r} fill="none" stroke="#E2E8F0" strokeWidth="2.5" />
+            <circle
+                cx="12"
+                cy="12"
+                r={r}
+                fill="none"
+                stroke="#10B981"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeDasharray={circ}
+                strokeDashoffset={dashOffset}
+                className="transition-all duration-300"
+            />
+        </svg>
+    );
+}
+
 export function ProjectTeamTab({
     projectId,
     projectName,
@@ -74,8 +133,11 @@ export function ProjectTeamTab({
     const [perPage, setPerPage] = useState(10);
     const [page, setPage] = useState(1);
     const [selectedIds, setSelectedIds] = useState<number[]>([]);
+    const [bulkDetaching, setBulkDetaching] = useState(false);
     const [addOpen, setAddOpen] = useState(false);
+    const [assignMode, setAssignMode] = useState<'new' | 'existing'>('new');
     const [editing, setEditing] = useState<ProjectWorkerRow | null>(null);
+    const [hoveredRole, setHoveredRole] = useState<string | null>(null);
 
     const assignedIds = useMemo(() => new Set(projectWorkers.map((pw) => pw.worker_id)), [projectWorkers]);
     const availableMasterWorkers = useMemo(
@@ -83,18 +145,34 @@ export function ProjectTeamTab({
         [masterWorkers, assignedIds],
     );
 
+    const nextWorkerCode = useMemo(() => {
+        let maxNum = 0;
+        const scan = (code: string) => {
+            const m = code.match(/WRK-(\d+)/i);
+            if (m) {
+                maxNum = Math.max(maxNum, Number(m[1]));
+            }
+        };
+        masterWorkers.forEach((w) => scan(w.code));
+        projectWorkers.forEach((pw) => scan(pw.code));
+        return `WRK-${String(maxNum + 1).padStart(3, '0')}`;
+    }, [masterWorkers, projectWorkers]);
+
     const addForm = useForm({
-        create_new: availableMasterWorkers.length === 0,
-        worker_id: availableMasterWorkers[0]?.id ? String(availableMasterWorkers[0].id) : '',
+        create_new: true,
+        worker_id: '',
         name: '',
         role_type: 'tukang',
         specialty: '',
         phone: '',
-        role_in_project: availableMasterWorkers[0]
-            ? (WORKER_ROLE_LABELS[availableMasterWorkers[0].role_type] ?? 'Tukang')
-            : 'Tukang',
-        daily_rate: availableMasterWorkers[0]?.daily_rate ?? 175000,
-        overtime_hourly_rate: availableMasterWorkers[0]?.overtime_hourly_rate ?? 25000,
+        pay_cycle: '' as '' | 'daily' | 'monthly',
+        employment_type: 'harian' as 'harian' | 'tetap' | 'kontrak',
+        bank_name: '',
+        bank_account: '',
+        ptkp_status: 'TK/0',
+        role_in_project: 'Tukang',
+        daily_rate: 150000,
+        overtime_hourly_rate: 0,
         joined_at: todayIso,
         notes: '',
     });
@@ -108,34 +186,52 @@ export function ProjectTeamTab({
         notes: '',
     });
 
-    const openAddModal = (presetWorker?: MasterWorkerRow) => {
-        const target = presetWorker ?? availableMasterWorkers[0];
+    const openNewWorkerModal = () => {
+        setAssignMode('new');
         addForm.clearErrors();
         addForm.setData({
-            create_new: !target,
-            worker_id: target ? String(target.id) : '',
+            create_new: true,
+            worker_id: '',
             name: '',
             role_type: 'tukang',
             specialty: '',
             phone: '',
-            role_in_project: target ? (WORKER_ROLE_LABELS[target.role_type] ?? 'Tukang') : 'Tukang',
-            daily_rate: target?.daily_rate ?? 175000,
-            overtime_hourly_rate: target?.overtime_hourly_rate ?? 25000,
+            pay_cycle: '',
+            employment_type: 'harian',
+            bank_name: '',
+            bank_account: '',
+            ptkp_status: 'TK/0',
+            role_in_project: 'Tukang',
+            daily_rate: 150000,
+            overtime_hourly_rate: 0,
             joined_at: todayIso,
             notes: '',
         });
         setAddOpen(true);
     };
 
-    const handleSelectMasterWorker = (idStr: string) => {
-        const found = masterWorkers.find((w) => String(w.id) === idStr);
-        addForm.setData((prev) => ({
-            ...prev,
-            worker_id: idStr,
-            role_in_project: found ? (WORKER_ROLE_LABELS[found.role_type] ?? 'Tukang') : prev.role_in_project,
-            daily_rate: found ? found.daily_rate : prev.daily_rate,
-            overtime_hourly_rate: found ? found.overtime_hourly_rate : prev.overtime_hourly_rate,
-        }));
+    const openExistingAssignModal = (presetWorker: MasterWorkerRow) => {
+        setAssignMode('existing');
+        addForm.clearErrors();
+        addForm.setData({
+            create_new: false,
+            worker_id: String(presetWorker.id),
+            name: '',
+            role_type: presetWorker.role_type,
+            specialty: '',
+            phone: '',
+            pay_cycle: (presetWorker.pay_cycle === 'monthly' ? 'monthly' : 'daily'),
+            employment_type: 'harian',
+            bank_name: '',
+            bank_account: '',
+            ptkp_status: 'TK/0',
+            role_in_project: WORKER_ROLE_LABELS[presetWorker.role_type] ?? 'Tukang',
+            daily_rate: presetWorker.daily_rate,
+            overtime_hourly_rate: presetWorker.overtime_hourly_rate,
+            joined_at: todayIso,
+            notes: '',
+        });
+        setAddOpen(true);
     };
 
     const openEditModal = (pw: ProjectWorkerRow) => {
@@ -167,6 +263,15 @@ export function ProjectTeamTab({
 
     const submitAdd = (e: React.FormEvent) => {
         e.preventDefault();
+        if (assignMode === 'new' && !addForm.data.pay_cycle) {
+            addForm.setError('pay_cycle', 'Tipe gaji wajib dipilih.');
+            return;
+        }
+        addForm.transform((data) => ({
+            ...data,
+            create_new: assignMode === 'new',
+            pay_cycle: data.pay_cycle || 'daily',
+        }));
         addForm.post(route('construction.projects.team.store', projectId), {
             preserveScroll: true,
             onSuccess: () => setAddOpen(false),
@@ -182,6 +287,23 @@ export function ProjectTeamTab({
             preserveScroll: true,
             onSuccess: () => setEditing(null),
         });
+    };
+
+    const handleBulkDetach = () => {
+        if (selectedIds.length === 0) return;
+        if (!confirm(`Lepas ${selectedIds.length} pekerja yang dipilih dari proyek ${projectName}?`)) {
+            return;
+        }
+        setBulkDetaching(true);
+        router.post(
+            route('construction.projects.team.bulk-destroy', projectId),
+            { ids: selectedIds },
+            {
+                preserveScroll: true,
+                onSuccess: () => setSelectedIds([]),
+                onFinish: () => setBulkDetaching(false),
+            },
+        );
     };
 
     const activeWorkers = useMemo(() => projectWorkers.filter((pw) => pw.is_active), [projectWorkers]);
@@ -208,9 +330,12 @@ export function ProjectTeamTab({
     const currentPage = Math.min(page, totalPages);
     const pagedTeam = filteredTeam.slice((currentPage - 1) * perPage, currentPage * perPage);
 
+    const allFilteredSelected =
+        filteredTeam.length > 0 && filteredTeam.every((pw) => selectedIds.includes(pw.id));
+
     const toggleSelectAll = (checked: boolean) => {
         if (checked) {
-            setSelectedIds(pagedTeam.map((pw) => pw.id));
+            setSelectedIds(filteredTeam.map((pw) => pw.id));
         } else {
             setSelectedIds([]);
         }
@@ -248,7 +373,14 @@ export function ProjectTeamTab({
             cur.dailyCost += pw.daily_rate;
             map.set(label, cur);
         });
-        return Array.from(map.values()).sort((a, b) => b.dailyCost - a.dailyCost);
+        const totalPeople = activeWorkers.length;
+        return Array.from(map.values())
+            .sort((a, b) => b.count - a.count || b.dailyCost - a.dailyCost)
+            .map((r, idx) => ({
+                ...r,
+                pct: totalPeople > 0 ? Math.round((r.count / totalPeople) * 1000) / 10 : 0,
+                colors: ROLE_SEGMENT_COLORS[idx % ROLE_SEGMENT_COLORS.length],
+            }));
     }, [activeWorkers]);
 
     const contractBreakdown = useMemo(() => {
@@ -262,6 +394,13 @@ export function ProjectTeamTab({
             count,
         }));
     }, [activeWorkers]);
+
+    // Required field counter for Gambar 1 modal (Nama Lengkap, Role Pekerjaan, Tipe Gaji)
+    const addReqFilled =
+        (addForm.data.name.trim() ? 1 : 0) +
+        (addForm.data.role_type ? 1 : 0) +
+        (addForm.data.pay_cycle ? 1 : 0);
+    const addReqMissing = 3 - addReqFilled;
 
     return (
         <div className="space-y-5">
@@ -388,8 +527,8 @@ export function ProjectTeamTab({
 
                 <button
                     type="button"
-                    onClick={() => openAddModal()}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
+                    onClick={openNewWorkerModal}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
                 >
                     <Plus className="h-3.5 w-3.5" />
                     Tambah Pekerja Baru
@@ -411,22 +550,26 @@ export function ProjectTeamTab({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                            <select
-                                value={roleFilter}
-                                onChange={(e) => {
-                                    setRoleFilter(e.target.value);
-                                    setPage(1);
-                                }}
-                                aria-label="Filter role pekerja"
-                                className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
-                            >
-                                <option value="all">Semua Role</option>
-                                {Object.entries(WORKER_ROLE_LABELS).map(([k, label]) => (
-                                    <option key={k} value={k}>
-                                        {label}
-                                    </option>
-                                ))}
-                            </select>
+                            <div className="relative">
+                                <select
+                                    value={roleFilter}
+                                    onChange={(e) => {
+                                        setRoleFilter(e.target.value);
+                                        setPage(1);
+                                        setSelectedIds([]);
+                                    }}
+                                    aria-label="Filter role pekerja"
+                                    className="h-9 cursor-pointer appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pr-8 pl-3 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                >
+                                    <option value="all">Semua Role</option>
+                                    {Object.entries(WORKER_ROLE_LABELS).map(([k, label]) => (
+                                        <option key={k} value={k}>
+                                            {label}
+                                        </option>
+                                    ))}
+                                </select>
+                                <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            </div>
                             <div className="relative">
                                 <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                                 <input
@@ -437,7 +580,7 @@ export function ProjectTeamTab({
                                         setPage(1);
                                     }}
                                     placeholder="Cari nama..."
-                                    className="h-9 w-48 rounded-xl border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                    className="h-9 w-48 rounded-[8px] border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
                                 />
                             </div>
                         </div>
@@ -451,9 +594,9 @@ export function ProjectTeamTab({
                                         <input
                                             type="checkbox"
                                             aria-label="Pilih semua pekerja"
-                                            checked={pagedTeam.length > 0 && pagedTeam.every((pw) => selectedIds.includes(pw.id))}
+                                            checked={allFilteredSelected}
                                             onChange={(e) => toggleSelectAll(e.target.checked)}
-                                            className="rounded border-slate-300 text-blue-600"
+                                            className="h-4 w-4 cursor-pointer rounded border-slate-300 text-blue-600 focus:ring-blue-500/20"
                                         />
                                     </th>
                                     <th className="px-3 py-3">Kode</th>
@@ -474,75 +617,84 @@ export function ProjectTeamTab({
                                         </td>
                                     </tr>
                                 ) : (
-                                    pagedTeam.map((pw) => (
-                                        <tr key={pw.id} className="transition hover:bg-slate-50/60">
-                                            <td className="px-5 py-3.5">
-                                                <input
-                                                    type="checkbox"
-                                                    aria-label={`Pilih ${pw.name}`}
-                                                    checked={selectedIds.includes(pw.id)}
-                                                    onChange={() => toggleSelectRow(pw.id)}
-                                                    className="rounded border-slate-300 text-blue-600"
-                                                />
-                                            </td>
-                                            <td className="px-3 py-3.5">
-                                                <span className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
-                                                    {pw.code}
-                                                </span>
-                                            </td>
-                                            <td className="px-4 py-3.5">
-                                                <p className="font-semibold text-slate-900">{pw.name}</p>
-                                                {pw.unpaid_kasbon > 0 && canViewFinancials && (
-                                                    <p className="mt-0.5 text-[10.5px] font-medium text-amber-700">
-                                                        Kasbon aktif: {formatRp(pw.unpaid_kasbon)}
-                                                    </p>
+                                    pagedTeam.map((pw) => {
+                                        const isSelected = selectedIds.includes(pw.id);
+                                        return (
+                                            <tr
+                                                key={pw.id}
+                                                className={cn(
+                                                    'transition',
+                                                    isSelected ? 'bg-blue-50/40' : 'hover:bg-slate-50/60',
                                                 )}
-                                            </td>
-                                            <td className="px-4 py-3.5">
-                                                <span
-                                                    className={cn(
-                                                        'inline-flex rounded-md border px-2.5 py-0.5 text-[10.5px] font-semibold',
-                                                        getRoleBadgeClass(pw.role_type),
+                                            >
+                                                <td className="px-5 py-3.5">
+                                                    <input
+                                                        type="checkbox"
+                                                        aria-label={`Pilih ${pw.name}`}
+                                                        checked={isSelected}
+                                                        onChange={() => toggleSelectRow(pw.id)}
+                                                        className="h-4 w-4 cursor-pointer rounded border-slate-300 text-blue-600 focus:ring-blue-500/20"
+                                                    />
+                                                </td>
+                                                <td className="px-3 py-3.5">
+                                                    <span className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                                                        {pw.code}
+                                                    </span>
+                                                </td>
+                                                <td className="px-4 py-3.5">
+                                                    <p className="font-semibold text-slate-900">{pw.name}</p>
+                                                    {pw.unpaid_kasbon > 0 && canViewFinancials && (
+                                                        <p className="mt-0.5 text-[10.5px] font-medium text-amber-700">
+                                                            Kasbon aktif: {formatRp(pw.unpaid_kasbon)}
+                                                        </p>
                                                     )}
-                                                >
-                                                    {pw.role_in_project || WORKER_ROLE_LABELS[pw.role_type] || pw.role_type}
-                                                </span>
-                                            </td>
-                                            <td className="font-num px-4 py-3.5 text-right">
-                                                <p className="font-bold text-slate-900">{formatRp(pw.daily_rate)}</p>
-                                                <p className="text-[10.5px] text-slate-400">
-                                                    /{pw.pay_cycle === 'monthly' ? 'bulan' : 'hari'}
-                                                </p>
-                                            </td>
-                                            <td className="px-5 py-3.5 text-right">
-                                                <div className="inline-flex items-center gap-1">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openEditModal(pw)}
-                                                        title="Lihat & Edit Tarif/Peran"
-                                                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                                                </td>
+                                                <td className="px-4 py-3.5">
+                                                    <span
+                                                        className={cn(
+                                                            'inline-flex rounded-[6px] border px-2.5 py-0.5 text-[10.5px] font-semibold',
+                                                            getRoleBadgeClass(pw.role_type),
+                                                        )}
                                                     >
-                                                        <Eye className="h-3.5 w-3.5" />
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            if (confirm(`Keluarkan ${pw.name} dari daftar kru proyek ini?`)) {
-                                                                router.delete(
-                                                                    route('construction.projects.team.destroy', [projectId, pw.id]),
-                                                                    { preserveScroll: true },
-                                                                );
-                                                            }
-                                                        }}
-                                                        title="Keluarkan dari proyek"
-                                                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                                                    >
-                                                        <Trash2 className="h-3.5 w-3.5" />
-                                                    </button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))
+                                                        {pw.role_in_project || WORKER_ROLE_LABELS[pw.role_type] || pw.role_type}
+                                                    </span>
+                                                </td>
+                                                <td className="font-num px-4 py-3.5 text-right" title={formatRp(pw.daily_rate)}>
+                                                    <p className="font-bold text-slate-900">{formatRp(pw.daily_rate)}</p>
+                                                    <p className="text-[10.5px] text-slate-400">
+                                                        /{pw.pay_cycle === 'monthly' ? 'bulan' : 'hari'}
+                                                    </p>
+                                                </td>
+                                                <td className="px-5 py-3.5 text-right">
+                                                    <div className="inline-flex items-center gap-1">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openEditModal(pw)}
+                                                            title="Lihat & Edit Tarif/Peran"
+                                                            className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                                                        >
+                                                            <Eye className="h-3.5 w-3.5" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                if (confirm(`Keluarkan ${pw.name} dari daftar kru proyek ini?`)) {
+                                                                    router.delete(
+                                                                        route('construction.projects.team.destroy', [projectId, pw.id]),
+                                                                        { preserveScroll: true },
+                                                                    );
+                                                                }
+                                                            }}
+                                                            title="Keluarkan dari proyek"
+                                                            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                                                        >
+                                                            <Trash2 className="h-3.5 w-3.5" />
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })
                                 )}
                             </tbody>
                         </table>
@@ -551,19 +703,22 @@ export function ProjectTeamTab({
                     {/* Pagination Footer */}
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
                         <div className="flex items-center gap-2.5">
-                            <select
-                                value={perPage}
-                                onChange={(e) => {
-                                    setPerPage(Number(e.target.value));
-                                    setPage(1);
-                                }}
-                                aria-label="Baris per halaman"
-                                className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700"
-                            >
-                                <option value={10}>10</option>
-                                <option value={25}>25</option>
-                                <option value={50}>50</option>
-                            </select>
+                            <div className="relative">
+                                <select
+                                    value={perPage}
+                                    onChange={(e) => {
+                                        setPerPage(Number(e.target.value));
+                                        setPage(1);
+                                    }}
+                                    aria-label="Baris per halaman"
+                                    className="h-8 cursor-pointer appearance-none rounded-[8px] border border-slate-200 bg-white pr-7 pl-2.5 text-xs font-semibold text-slate-700"
+                                >
+                                    <option value={10}>10</option>
+                                    <option value={25}>25</option>
+                                    <option value={50}>50</option>
+                                </select>
+                                <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            </div>
                             <span>
                                 Menampilkan {pagedTeam.length} dari {filteredTeam.length} data
                             </span>
@@ -573,23 +728,53 @@ export function ProjectTeamTab({
                                 type="button"
                                 disabled={currentPage <= 1}
                                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40"
+                                className="flex h-7 w-7 items-center justify-center rounded-[7px] border border-slate-200 bg-white text-slate-600 disabled:opacity-40"
                             >
                                 <ChevronLeft className="h-3.5 w-3.5" />
                             </button>
-                            <span className="flex h-7 min-w-7 items-center justify-center rounded-lg bg-[#1D4ED8] px-2 text-xs font-bold text-white">
+                            <span className="flex h-7 min-w-7 items-center justify-center rounded-[7px] bg-[#1D4ED8] px-2 text-xs font-bold text-white">
                                 {currentPage}
                             </span>
                             <button
                                 type="button"
                                 disabled={currentPage >= totalPages}
                                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                                className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 disabled:opacity-40"
+                                className="flex h-7 w-7 items-center justify-center rounded-[7px] border border-slate-200 bg-white text-slate-600 disabled:opacity-40"
                             >
                                 <ChevronRight className="h-3.5 w-3.5" />
                             </button>
                         </div>
                     </div>
+                </div>
+            )}
+
+            {/* Floating Bottom Bulk-Detach Capsule (Gambar Ref 2) */}
+            {subTab === 'team' && selectedIds.length > 0 && (
+                <div className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-2.5 shadow-[0_12px_40px_-8px_rgba(15,23,42,0.22)]">
+                    <div className="flex items-center gap-2">
+                        <span className="font-num flex h-6 min-w-6 items-center justify-center rounded-full bg-[#1D4ED8] px-1.5 text-[11px] font-bold text-white">
+                            {selectedIds.length}
+                        </span>
+                        <span className="text-xs font-bold text-slate-800">Telah Dipilih</span>
+                    </div>
+                    <span className="h-5 w-px bg-slate-200" />
+                    <button
+                        type="button"
+                        disabled={bulkDetaching}
+                        onClick={handleBulkDetach}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-rose-500 to-rose-600 px-3.5 text-xs font-semibold text-white shadow-xs transition hover:brightness-105 disabled:opacity-60"
+                    >
+                        <LogOut className="h-3.5 w-3.5" />
+                        {bulkDetaching ? 'Melepas...' : 'Lepas dari Proyek'}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setSelectedIds([])}
+                        aria-label="Batalkan pilihan"
+                        className="flex h-7 w-7 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                    >
+                        <X className="h-3.5 w-3.5" />
+                    </button>
                 </div>
             )}
 
@@ -609,18 +794,21 @@ export function ProjectTeamTab({
                             </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                            <select
-                                value={roleFilter}
-                                onChange={(e) => setRoleFilter(e.target.value)}
-                                className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700"
-                            >
-                                <option value="all">Semua Role</option>
-                                {Object.entries(WORKER_ROLE_LABELS).map(([k, label]) => (
-                                    <option key={k} value={k}>
-                                        {label}
-                                    </option>
-                                ))}
-                            </select>
+                            <div className="relative">
+                                <select
+                                    value={roleFilter}
+                                    onChange={(e) => setRoleFilter(e.target.value)}
+                                    className="h-9 cursor-pointer appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pr-8 pl-3 text-xs font-semibold text-slate-700"
+                                >
+                                    <option value="all">Semua Role</option>
+                                    {Object.entries(WORKER_ROLE_LABELS).map(([k, label]) => (
+                                        <option key={k} value={k}>
+                                            {label}
+                                        </option>
+                                    ))}
+                                </select>
+                                <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            </div>
                             <div className="relative">
                                 <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                                 <input
@@ -628,7 +816,7 @@ export function ProjectTeamTab({
                                     value={searchQuery}
                                     onChange={(e) => setSearchQuery(e.target.value)}
                                     placeholder="Cari pekerja..."
-                                    className="h-9 w-48 rounded-xl border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs"
+                                    className="h-9 w-48 rounded-[8px] border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs"
                                 />
                             </div>
                         </div>
@@ -667,7 +855,7 @@ export function ProjectTeamTab({
                                             <td className="px-4 py-3">
                                                 <span
                                                     className={cn(
-                                                        'inline-flex rounded-md border px-2.5 py-0.5 text-[10.5px] font-semibold',
+                                                        'inline-flex rounded-[6px] border px-2.5 py-0.5 text-[10.5px] font-semibold',
                                                         getRoleBadgeClass(w.role_type),
                                                     )}
                                                 >
@@ -692,15 +880,15 @@ export function ProjectTeamTab({
                                                 <div className="inline-flex items-center gap-1.5">
                                                     <button
                                                         type="button"
-                                                        onClick={() => openAddModal(w)}
-                                                        className="rounded-lg border border-slate-200 px-3 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                                        onClick={() => openExistingAssignModal(w)}
+                                                        className="rounded-[8px] border border-slate-200 px-3 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                                                     >
                                                         Atur Tarif
                                                     </button>
                                                     <button
                                                         type="button"
                                                         onClick={() => quickMobilize(w)}
-                                                        className="inline-flex items-center gap-1 rounded-lg bg-[#1D4ED8] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#1E40AF]"
+                                                        className="inline-flex items-center gap-1 rounded-[8px] bg-[#1D4ED8] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#1E40AF]"
                                                     >
                                                         <UserCheck className="h-3 w-3" />
                                                         Mobilisasi
@@ -716,250 +904,503 @@ export function ProjectTeamTab({
                 </div>
             )}
 
-            {/* TAB 3: REKAP & DASHBOARD */}
+            {/* TAB 3: REKAP & DASHBOARD (Gambar Ref 3) */}
             {subTab === 'recap' && (
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                    <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs lg:col-span-2">
-                        <h3 className="text-sm font-bold text-slate-900">Komposisi Peran &amp; Beban Upah Harian</h3>
-                        <p className="mt-0.5 text-[11px] text-slate-500">
-                            Persentase jumlah orang dan proporsi biaya harian berdasarkan jabatan.
-                        </p>
-                        <div className="mt-4 space-y-3.5">
-                            {roleComposition.length === 0 ? (
-                                <p className="py-8 text-center text-xs text-slate-400">Belum ada data kru aktif.</p>
-                            ) : (
-                                roleComposition.map((r) => {
-                                    const sharePct =
-                                        totalDailyBurn > 0 ? Math.round((r.dailyCost / totalDailyBurn) * 100) : 0;
-                                    return (
-                                        <div key={r.role} className="space-y-1.5">
-                                            <div className="flex items-center justify-between text-xs">
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                    {/* Left: Komposisi Peran */}
+                    <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs lg:col-span-8">
+                        <div className="flex items-center gap-3">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
+                                <PieChart className="h-4.5 w-4.5" />
+                            </span>
+                            <div>
+                                <h3 className="text-[15px] font-bold text-slate-900">Komposisi Peran</h3>
+                                <p className="text-[11.5px] text-slate-400">{projectName}</p>
+                            </div>
+                        </div>
+
+                        {roleComposition.length === 0 ? (
+                            <p className="py-12 text-center text-xs text-slate-400">
+                                Belum ada data kru aktif pada proyek ini.
+                            </p>
+                        ) : (
+                            <>
+                                {/* Segmented Multi-Color Gradient Bar */}
+                                <div className="mt-5 flex h-6 w-full overflow-hidden rounded-lg bg-slate-100">
+                                    {roleComposition.map((r) => (
+                                        <div
+                                            key={r.role}
+                                            onMouseEnter={() => setHoveredRole(r.role)}
+                                            onMouseLeave={() => setHoveredRole(null)}
+                                            style={{ width: `${r.pct}%` }}
+                                            className={cn(
+                                                'relative flex h-full cursor-pointer items-center justify-center bg-gradient-to-r text-[10.5px] font-bold text-white transition-all duration-200',
+                                                r.colors.bar,
+                                                hoveredRole && hoveredRole !== r.role ? 'opacity-45' : 'opacity-100',
+                                            )}
+                                            title={`${r.role}: ${r.count} Personel (${r.pct.toLocaleString('id-ID')}%) · ${formatRp(r.dailyCost)}/hari`}
+                                        >
+                                            {r.pct >= 10 && (
+                                                <span className="font-num drop-shadow-2xs">
+                                                    {r.pct.toLocaleString('id-ID')}%
+                                                </span>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+
+                                {/* Role List Cards */}
+                                <div className="mt-5 space-y-2.5">
+                                    {roleComposition.map((r) => (
+                                        <div
+                                            key={r.role}
+                                            onMouseEnter={() => setHoveredRole(r.role)}
+                                            onMouseLeave={() => setHoveredRole(null)}
+                                            className={cn(
+                                                'flex items-center justify-between rounded-xl border px-4 py-3.5 transition',
+                                                hoveredRole === r.role
+                                                    ? 'border-blue-300 bg-blue-50/30'
+                                                    : 'border-slate-200/75 bg-white hover:border-slate-300',
+                                            )}
+                                        >
+                                            <div className="flex items-center gap-3">
+                                                <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', r.colors.dot)} />
                                                 <div>
-                                                    <strong className="text-slate-900">{r.role}</strong>
-                                                    <span className="ml-2 text-slate-400">{r.count} orang</span>
-                                                </div>
-                                                <div className="font-num text-right">
-                                                    <strong className="text-slate-900">{formatRp(r.dailyCost)}/hr</strong>
-                                                    <span className="ml-2 text-[11px] text-slate-500">({sharePct}%)</span>
+                                                    <p className="text-[13px] font-bold text-slate-900">{r.role}</p>
+                                                    <p className="text-[11px] text-slate-400">{r.count} Personel</p>
                                                 </div>
                                             </div>
-                                            <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                                                <div
-                                                    className="h-full rounded-full bg-gradient-to-r from-[#0F3D91] to-[#1D63DC]"
-                                                    style={{ width: `${Math.max(4, sharePct)}%` }}
-                                                />
+                                            <div className="text-right">
+                                                <p className="font-num text-[14px] font-bold text-slate-900">
+                                                    {canViewFinancials ? formatRp(r.dailyCost) : `${r.pct.toLocaleString('id-ID')}%`}
+                                                </p>
+                                                <p className="text-[10.5px] text-slate-400">
+                                                    {canViewFinancials ? 'Total' : 'Proporsi'}
+                                                </p>
                                             </div>
                                         </div>
-                                    );
-                                })
-                            )}
-                        </div>
+                                    ))}
+                                </div>
+                            </>
+                        )}
                     </div>
 
-                    <div className="space-y-4">
+                    {/* Right Column: Status Kontrak + Informasi Operasional */}
+                    <div className="space-y-4 lg:col-span-4">
                         <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-                            <h3 className="text-sm font-bold text-slate-900">Status Kontrak Kru</h3>
-                            <div className="mt-3 space-y-2">
+                            <div className="flex items-center gap-2.5">
+                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                                    <FileText className="h-4 w-4" />
+                                </span>
+                                <h3 className="text-[14px] font-bold text-slate-900">Status Kontrak</h3>
+                            </div>
+
+                            <div className="mt-4 space-y-2.5">
                                 {contractBreakdown.length === 0 ? (
-                                    <p className="text-xs text-slate-400">Belum ada kru aktif.</p>
+                                    <p className="py-4 text-center text-xs text-slate-400">Belum ada kru aktif.</p>
                                 ) : (
                                     contractBreakdown.map((cb) => (
                                         <div
                                             key={cb.label}
-                                            className="flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs"
+                                            className="flex items-center justify-between rounded-xl border border-slate-200/75 bg-white px-3.5 py-3"
                                         >
-                                            <span className="font-medium text-slate-700">{cb.label}</span>
-                                            <span className="font-num font-bold text-slate-900">{cb.count} org</span>
+                                            <div className="flex items-center gap-2.5">
+                                                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-50 text-blue-600">
+                                                    <IdCard className="h-3.5 w-3.5" />
+                                                </span>
+                                                <span className="text-xs font-semibold text-slate-800">{cb.label}</span>
+                                            </div>
+                                            <span className="font-num rounded-[7px] bg-violet-50 px-2.5 py-1 text-[11px] font-bold text-violet-700">
+                                                {cb.count} Orang
+                                            </span>
                                         </div>
                                     ))
                                 )}
                             </div>
                         </div>
 
-                        <div className="rounded-2xl border border-emerald-200/70 bg-gradient-to-b from-emerald-50/80 to-white p-4 text-xs text-emerald-900">
-                            <p className="font-bold">Sinkronisasi Payroll Aktif</p>
-                            <p className="mt-1 text-[11px] leading-relaxed text-emerald-800">
-                                Setiap perubahan tarif harian atau lembur di sini langsung berlaku pada input absensi berikutnya tanpa mengubah riwayat upah yang sudah dibayar.
-                            </p>
+                        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+                            <div className="flex items-center gap-2.5">
+                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
+                                    <Info className="h-4 w-4" />
+                                </span>
+                                <h3 className="text-[14px] font-bold text-slate-900">Informasi Operasional</h3>
+                            </div>
+
+                            <div className="mt-4 rounded-xl border border-sky-200/80 bg-[#EBF5FF] p-4">
+                                <div className="flex items-start gap-2.5">
+                                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+                                    <div>
+                                        <p className="text-xs font-bold text-sky-800">Sinkronisasi Payroll Aktif</p>
+                                        <p className="mt-1 text-[11px] leading-relaxed text-sky-700/90">
+                                            Perubahan status dan role akan langsung memengaruhi perhitungan beban payroll harian. Pastikan data kehadiran telah divalidasi sebelum melakukan pencairan upah proyek.
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
             )}
 
-            {/* MODAL: TAMBAH KRU PROYEK */}
+            {/* ===================== MODAL: TAMBAH PEKERJA BARU KE PROYEK (Gambar Ref 1) ===================== */}
             {addOpen && (
                 <div
                     onClick={() => setAddOpen(false)}
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
-                        className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                        className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-[#EDF1F7] shadow-2xl"
                     >
-                        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-                            <h3 className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
-                                <UserPlus className="h-4 w-4 text-blue-600" />
-                                Tambah Kru ke Proyek
-                            </h3>
-                            <button type="button" onClick={() => setAddOpen(false)} className="text-slate-400 hover:text-slate-600">
+                        {/* Header */}
+                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-4">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
+                                    <UserPlus className="h-4.5 w-4.5" />
+                                </span>
+                                <div>
+                                    <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">
+                                        {assignMode === 'new' ? 'Tambah Pekerja Baru ke Proyek' : 'Atur Tarif & Penugasan Kru'}
+                                    </h3>
+                                    <p className="mt-0.5 text-[11.5px] text-slate-500">
+                                        {assignMode === 'new'
+                                            ? `Data pekerja akan tersimpan di Master Data dan otomatis dialokasikan ke proyek ${projectName}.`
+                                            : `Sesuaikan peran dan tarif pekerja untuk proyek ${projectName}.`}
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setAddOpen(false)}
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-slate-400 transition hover:bg-white hover:text-slate-700"
+                            >
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
 
-                        <form onSubmit={submitAdd} className="space-y-3.5 p-6">
-                            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
-                                <button
-                                    type="button"
-                                    disabled={availableMasterWorkers.length === 0}
-                                    onClick={() => addForm.setData('create_new', false)}
-                                    className={cn(
-                                        'rounded-lg py-1.5 text-xs font-semibold transition',
-                                        !addForm.data.create_new
-                                            ? 'bg-white text-slate-900 shadow-xs'
-                                            : 'text-slate-500 hover:text-slate-800 disabled:opacity-40',
-                                    )}
-                                >
-                                    Pilih dari Master ({availableMasterWorkers.length})
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => addForm.setData('create_new', true)}
-                                    className={cn(
-                                        'rounded-lg py-1.5 text-xs font-semibold transition',
-                                        addForm.data.create_new
-                                            ? 'bg-white text-slate-900 shadow-xs'
-                                            : 'text-slate-500 hover:text-slate-800',
-                                    )}
-                                >
-                                    + Buat Pekerja Baru
-                                </button>
+                        <form onSubmit={submitAdd} className="flex min-h-0 flex-1 flex-col">
+                            <div className="flex-1 space-y-3.5 overflow-y-auto px-6 pb-4">
+                                {assignMode === 'new' ? (
+                                    <>
+                                        {/* Card 1: Identitas Pekerja */}
+                                        <div className="space-y-4 rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                            <div className="flex items-center justify-between">
+                                                <span className="inline-flex items-center gap-2 text-[13px] font-bold text-slate-800">
+                                                    <IdCard className="h-4 w-4 text-violet-500" />
+                                                    Identitas Pekerja
+                                                </span>
+                                                <span
+                                                    className={cn(
+                                                        'rounded-[6px] px-2.5 py-0.5 text-[10.5px] font-semibold',
+                                                        addReqMissing === 0
+                                                            ? 'bg-emerald-50 text-emerald-700'
+                                                            : 'bg-violet-50 text-violet-700',
+                                                    )}
+                                                >
+                                                    {addReqMissing === 0 ? 'Lengkap' : `${addReqMissing} wajib diisi`}
+                                                </span>
+                                            </div>
+
+                                            <div>
+                                                <label className={FORM_LABEL_CLASS}>Kode / ID (Otomatis)</label>
+                                                <input
+                                                    type="text"
+                                                    disabled
+                                                    value={nextWorkerCode}
+                                                    className={cn(FORM_DISABLED_CLASS, 'font-mono text-slate-700')}
+                                                />
+                                                <p className="mt-1 text-[10.5px] text-slate-400">
+                                                    Format diatur di Pengaturan Master Data
+                                                </p>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                                <div>
+                                                    <label className={FORM_LABEL_CLASS}>
+                                                        Nama Lengkap <span className="text-rose-500">*</span>
+                                                    </label>
+                                                    <input
+                                                        type="text"
+                                                        required
+                                                        value={addForm.data.name}
+                                                        onChange={(e) => addForm.setData('name', e.target.value)}
+                                                        placeholder="Contoh: Ahmad Subarjo"
+                                                        className={FORM_CONTROL_CLASS}
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className={FORM_LABEL_CLASS}>Penempatan Proyek</label>
+                                                    <input
+                                                        type="text"
+                                                        disabled
+                                                        value={projectName}
+                                                        className={FORM_DISABLED_CLASS}
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                                <div>
+                                                    <label className={FORM_LABEL_CLASS}>
+                                                        Role Pekerjaan <span className="text-rose-500">*</span>
+                                                    </label>
+                                                    <div className="relative">
+                                                        <select
+                                                            required
+                                                            value={addForm.data.role_type}
+                                                            onChange={(e) => {
+                                                                const rt = e.target.value;
+                                                                addForm.setData((prev) => ({
+                                                                    ...prev,
+                                                                    role_type: rt,
+                                                                    role_in_project: WORKER_ROLE_LABELS[rt] ?? rt,
+                                                                }));
+                                                            }}
+                                                            className={FORM_SELECT_CLASS}
+                                                        >
+                                                            {Object.entries(WORKER_ROLE_LABELS).map(([k, label]) => (
+                                                                <option key={k} value={k}>
+                                                                    {label}
+                                                                </option>
+                                                            ))}
+                                                        </select>
+                                                        <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                                    </div>
+                                                </div>
+
+                                                <div>
+                                                    <label className={FORM_LABEL_CLASS}>
+                                                        Tipe Gaji <span className="text-rose-500">*</span>
+                                                    </label>
+                                                    <div className="relative">
+                                                        <select
+                                                            required
+                                                            value={addForm.data.pay_cycle}
+                                                            onChange={(e) => {
+                                                                addForm.clearErrors('pay_cycle');
+                                                                addForm.setData('pay_cycle', e.target.value as '' | 'daily' | 'monthly');
+                                                            }}
+                                                            className={FORM_SELECT_CLASS}
+                                                        >
+                                                            <option value="">Pilih tipe gaji...</option>
+                                                            <option value="daily">Mingguan (berdasarkan kehadiran)</option>
+                                                            <option value="monthly">Bulanan (tetap)</option>
+                                                        </select>
+                                                        <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                                    </div>
+                                                    {addForm.errors.pay_cycle && (
+                                                        <p className="mt-1 text-[10.5px] font-medium text-rose-600">
+                                                            {addForm.errors.pay_cycle}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            </div>
+
+                                            {addForm.data.pay_cycle !== '' && (
+                                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                                    <div>
+                                                        <label className={FORM_LABEL_CLASS}>
+                                                            {addForm.data.pay_cycle === 'monthly'
+                                                                ? 'Gaji Bulanan (Rp)'
+                                                                : 'Tarif Upah Harian (Rp)'}
+                                                        </label>
+                                                        <RupiahInput
+                                                            min={0}
+                                                            value={addForm.data.daily_rate}
+                                                            onValueChange={(val) => addForm.setData('daily_rate', val)}
+                                                            className={cn(FORM_CONTROL_CLASS, 'font-semibold text-slate-900')}
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label className={FORM_LABEL_CLASS}>Tarif Lembur / Jam (Rp)</label>
+                                                        <RupiahInput
+                                                            min={0}
+                                                            value={addForm.data.overtime_hourly_rate}
+                                                            onValueChange={(val) => addForm.setData('overtime_hourly_rate', val)}
+                                                            className={cn(FORM_CONTROL_CLASS, 'font-semibold text-slate-900')}
+                                                        />
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            <div>
+                                                <label className={FORM_LABEL_CLASS}>Status Kontrak</label>
+                                                <div className="relative">
+                                                    <select
+                                                        value={addForm.data.employment_type}
+                                                        onChange={(e) =>
+                                                            addForm.setData('employment_type', e.target.value as 'harian' | 'tetap' | 'kontrak')
+                                                        }
+                                                        className={FORM_SELECT_CLASS}
+                                                    >
+                                                        <option value="harian">Pekerja Tidak Tetap</option>
+                                                        <option value="tetap">Pekerja Tetap</option>
+                                                        <option value="kontrak">Kontrak Proyek</option>
+                                                    </select>
+                                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Card 2: Informasi Payroll & Pajak */}
+                                        <div className="space-y-4 rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                            <div className="flex items-center justify-between">
+                                                <span className="inline-flex items-center gap-2 text-[13px] font-bold text-slate-800">
+                                                    <Receipt className="h-4 w-4 text-emerald-600" />
+                                                    Informasi Payroll &amp; Pajak
+                                                </span>
+                                                <span className="rounded-[6px] bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-500">
+                                                    Opsional
+                                                </span>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                                <div>
+                                                    <label className={FORM_LABEL_CLASS}>Nama Bank</label>
+                                                    <input
+                                                        type="text"
+                                                        value={addForm.data.bank_name}
+                                                        onChange={(e) => addForm.setData('bank_name', e.target.value)}
+                                                        placeholder="Contoh: BCA / Mandiri"
+                                                        className={FORM_CONTROL_CLASS}
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className={FORM_LABEL_CLASS}>Nomor Rekening</label>
+                                                    <input
+                                                        type="text"
+                                                        value={addForm.data.bank_account}
+                                                        onChange={(e) => addForm.setData('bank_account', e.target.value)}
+                                                        placeholder="Masukkan nomor rekening"
+                                                        className={FORM_CONTROL_CLASS}
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <div>
+                                                <label className={cn(FORM_LABEL_CLASS, 'inline-flex items-center gap-1')}>
+                                                    Status PTKP (Kewajiban Pajak)
+                                                    <Info className="h-3.5 w-3.5 text-slate-400" />
+                                                </label>
+                                                <div className="relative">
+                                                    <select
+                                                        value={addForm.data.ptkp_status}
+                                                        onChange={(e) => addForm.setData('ptkp_status', e.target.value)}
+                                                        className={FORM_SELECT_CLASS}
+                                                    >
+                                                        {Object.entries(PTKP_LABELS).map(([code, label]) => (
+                                                            <option key={code} value={code}>
+                                                                {label}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <div className="space-y-4 rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>Pilih Pekerja *</label>
+                                            <div className="relative">
+                                                <select
+                                                    required
+                                                    value={addForm.data.worker_id}
+                                                    onChange={(e) => {
+                                                        const found = masterWorkers.find((w) => String(w.id) === e.target.value);
+                                                        addForm.setData((prev) => ({
+                                                            ...prev,
+                                                            worker_id: e.target.value,
+                                                            role_in_project: found ? (WORKER_ROLE_LABELS[found.role_type] ?? 'Tukang') : prev.role_in_project,
+                                                            daily_rate: found ? found.daily_rate : prev.daily_rate,
+                                                            overtime_hourly_rate: found ? found.overtime_hourly_rate : prev.overtime_hourly_rate,
+                                                        }));
+                                                    }}
+                                                    className={FORM_SELECT_CLASS}
+                                                >
+                                                    {availableMasterWorkers.map((w) => (
+                                                        <option key={w.id} value={w.id}>
+                                                            {w.code} · {w.name} ({WORKER_ROLE_LABELS[w.role_type] ?? w.role_type})
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                            <div>
+                                                <label className={FORM_LABEL_CLASS}>Peran di Proyek</label>
+                                                <input
+                                                    type="text"
+                                                    value={addForm.data.role_in_project}
+                                                    onChange={(e) => addForm.setData('role_in_project', e.target.value)}
+                                                    className={FORM_CONTROL_CLASS}
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className={FORM_LABEL_CLASS}>Tanggal Masuk</label>
+                                                <ConstructionDatePicker
+                                                    value={addForm.data.joined_at}
+                                                    onChange={(val) => addForm.setData('joined_at', val)}
+                                                    className={FORM_CONTROL_CLASS}
+                                                />
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                            <div>
+                                                <label className={FORM_LABEL_CLASS}>Tarif Harian Proyek</label>
+                                                <RupiahInput
+                                                    min={0}
+                                                    value={addForm.data.daily_rate}
+                                                    onValueChange={(val) => addForm.setData('daily_rate', val)}
+                                                    className={cn(FORM_CONTROL_CLASS, 'font-semibold text-slate-900')}
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className={FORM_LABEL_CLASS}>Tarif Lembur / Jam</label>
+                                                <RupiahInput
+                                                    min={0}
+                                                    value={addForm.data.overtime_hourly_rate}
+                                                    onValueChange={(val) => addForm.setData('overtime_hourly_rate', val)}
+                                                    className={cn(FORM_CONTROL_CLASS, 'font-semibold text-slate-900')}
+                                                />
+                                            </div>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
 
-                            {!addForm.data.create_new ? (
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Pilih Pekerja *</label>
-                                    <select
-                                        required
-                                        value={addForm.data.worker_id}
-                                        onChange={(e) => handleSelectMasterWorker(e.target.value)}
-                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
+                            {/* Footer */}
+                            <div className="mx-6 mt-1 mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-slate-200/75 bg-white/85 px-4 py-2.5 shadow-2xs">
+                                {assignMode === 'new' ? (
+                                    <div className="flex items-center gap-2.5 text-[12px] font-medium text-slate-600">
+                                        <ProgressRing done={addReqFilled} total={3} />
+                                        <span>
+                                            <strong className="text-slate-900">{addReqFilled} dari 3</strong> isian wajib terisi
+                                        </span>
+                                    </div>
+                                ) : (
+                                    <span className="text-[11.5px] text-slate-500">Alokasi kru dari Master Data</span>
+                                )}
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setAddOpen(false)}
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
                                     >
-                                        {availableMasterWorkers.map((w) => (
-                                            <option key={w.id} value={w.id}>
-                                                {w.code} · {w.name} ({WORKER_ROLE_LABELS[w.role_type] ?? w.role_type}) — {formatRp(w.daily_rate)}/hr
-                                            </option>
-                                        ))}
-                                    </select>
+                                        <X className="h-3.5 w-3.5 text-rose-500" />
+                                        Batal
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={addForm.processing}
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-60"
+                                    >
+                                        {assignMode === 'new' ? 'Daftarkan & Tempatkan' : 'Simpan Penugasan'}
+                                    </button>
                                 </div>
-                            ) : (
-                                <>
-                                    <div>
-                                        <label className="text-xs font-semibold text-slate-700">Nama Lengkap *</label>
-                                        <input
-                                            type="text"
-                                            required
-                                            value={addForm.data.name}
-                                            onChange={(e) => addForm.setData('name', e.target.value)}
-                                            placeholder="Contoh: Pak Asep Suryana"
-                                            className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                        />
-                                    </div>
-                                    <div className="grid grid-cols-2 gap-3">
-                                        <div>
-                                            <label className="text-xs font-semibold text-slate-700">Jabatan *</label>
-                                            <select
-                                                value={addForm.data.role_type}
-                                                onChange={(e) => {
-                                                    const rt = e.target.value;
-                                                    addForm.setData((prev) => ({
-                                                        ...prev,
-                                                        role_type: rt,
-                                                        role_in_project: WORKER_ROLE_LABELS[rt] ?? rt,
-                                                    }));
-                                                }}
-                                                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
-                                            >
-                                                {Object.entries(WORKER_ROLE_LABELS).map(([k, label]) => (
-                                                    <option key={k} value={k}>
-                                                        {label}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                        <div>
-                                            <label className="text-xs font-semibold text-slate-700">No. HP / WA</label>
-                                            <input
-                                                type="text"
-                                                value={addForm.data.phone}
-                                                onChange={(e) => addForm.setData('phone', e.target.value)}
-                                                placeholder="08xxxxxxxxxx"
-                                                className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                            />
-                                        </div>
-                                    </div>
-                                </>
-                            )}
-
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Peran di Proyek Ini</label>
-                                    <input
-                                        type="text"
-                                        value={addForm.data.role_in_project}
-                                        onChange={(e) => addForm.setData('role_in_project', e.target.value)}
-                                        placeholder="Misal: Tukang Keramik"
-                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Tanggal Masuk</label>
-                                    <ConstructionDatePicker
-                                        value={addForm.data.joined_at}
-                                        onChange={(val) => addForm.setData('joined_at', val)}
-                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Tarif Harian Proyek *</label>
-                                    <RupiahInput
-                                        min={0}
-                                        required
-                                        value={addForm.data.daily_rate}
-                                        onValueChange={(val) => addForm.setData('daily_rate', val)}
-                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Tarif Lembur / Jam</label>
-                                    <RupiahInput
-                                        min={0}
-                                        value={addForm.data.overtime_hourly_rate}
-                                        onValueChange={(val) =>
-                                            addForm.setData('overtime_hourly_rate', val)
-                                        }
-                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-                                <button
-                                    type="button"
-                                    onClick={() => setAddOpen(false)}
-                                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
-                                >
-                                    Batal
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={addForm.processing}
-                                    className="rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 py-2 text-xs font-semibold text-white"
-                                >
-                                    Simpan ke Tim Proyek
-                                </button>
                             </div>
                         </form>
                     </div>
@@ -970,82 +1411,92 @@ export function ProjectTeamTab({
             {editing && (
                 <div
                     onClick={() => setEditing(null)}
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
-                        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                        className="flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-[#EDF1F7] shadow-2xl"
                     >
-                        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-                            <h3 className="text-sm font-bold text-slate-900">Edit Kru — {editing.name}</h3>
-                            <button type="button" onClick={() => setEditing(null)} className="text-slate-400 hover:text-slate-600">
+                        <div className="flex items-center justify-between px-6 pt-5 pb-4">
+                            <h3 className="text-[16px] font-semibold tracking-tight text-slate-900">
+                                Edit Kru — {editing.name}
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={() => setEditing(null)}
+                                className="flex h-8 w-8 items-center justify-center rounded-[8px] text-slate-400 hover:bg-white hover:text-slate-700"
+                            >
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
-                        <form onSubmit={submitEdit} className="space-y-3.5 p-6">
-                            <div>
-                                <label className="text-xs font-semibold text-slate-700">Peran di Proyek</label>
-                                <input
-                                    type="text"
-                                    value={editForm.data.role_in_project}
-                                    onChange={(e) => editForm.setData('role_in_project', e.target.value)}
-                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                />
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Tarif Harian</label>
-                                    <RupiahInput
-                                        min={0}
-                                        required
-                                        value={editForm.data.daily_rate}
-                                        onValueChange={(val) => editForm.setData('daily_rate', val)}
-                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
-                                    />
+                        <form onSubmit={submitEdit}>
+                            <div className="px-6 pb-4">
+                                <div className="space-y-4 rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <div>
+                                        <label className={FORM_LABEL_CLASS}>Peran di Proyek</label>
+                                        <input
+                                            type="text"
+                                            value={editForm.data.role_in_project}
+                                            onChange={(e) => editForm.setData('role_in_project', e.target.value)}
+                                            className={FORM_CONTROL_CLASS}
+                                        />
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>Tarif Harian</label>
+                                            <RupiahInput
+                                                min={0}
+                                                required
+                                                value={editForm.data.daily_rate}
+                                                onValueChange={(val) => editForm.setData('daily_rate', val)}
+                                                className={cn(FORM_CONTROL_CLASS, 'font-semibold text-slate-900')}
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>Lembur / Jam</label>
+                                            <RupiahInput
+                                                min={0}
+                                                value={editForm.data.overtime_hourly_rate}
+                                                onValueChange={(val) => editForm.setData('overtime_hourly_rate', val)}
+                                                className={cn(FORM_CONTROL_CLASS, 'font-semibold text-slate-900')}
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center justify-between rounded-[8px] border border-slate-200/70 bg-[#EEF2F6]/70 px-3.5 py-2.5">
+                                        <span className="text-xs font-semibold text-slate-700">Status Aktif di Proyek</span>
+                                        <input
+                                            type="checkbox"
+                                            checked={editForm.data.is_active}
+                                            onChange={(e) => editForm.setData('is_active', e.target.checked)}
+                                            className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className={FORM_LABEL_CLASS}>Catatan</label>
+                                        <input
+                                            type="text"
+                                            value={editForm.data.notes}
+                                            onChange={(e) => editForm.setData('notes', e.target.value)}
+                                            className={FORM_CONTROL_CLASS}
+                                        />
+                                    </div>
                                 </div>
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Lembur / Jam</label>
-                                    <RupiahInput
-                                        min={0}
-                                        value={editForm.data.overtime_hourly_rate}
-                                        onValueChange={(val) =>
-                                            editForm.setData('overtime_hourly_rate', val)
-                                        }
-                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
-                                    />
-                                </div>
                             </div>
-                            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
-                                <span className="text-xs font-semibold text-slate-700">Status Aktif di Proyek</span>
-                                <input
-                                    type="checkbox"
-                                    checked={editForm.data.is_active}
-                                    onChange={(e) => editForm.setData('is_active', e.target.checked)}
-                                    className="h-4 w-4 rounded border-slate-300 text-blue-600"
-                                />
-                            </div>
-                            <div>
-                                <label className="text-xs font-semibold text-slate-700">Catatan</label>
-                                <input
-                                    type="text"
-                                    value={editForm.data.notes}
-                                    onChange={(e) => editForm.setData('notes', e.target.value)}
-                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                />
-                            </div>
-                            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                            <div className="mx-6 mb-5 flex items-center justify-end gap-2 rounded-[12px] border border-slate-200/75 bg-white/85 px-4 py-2.5 shadow-2xs">
                                 <button
                                     type="button"
                                     onClick={() => setEditing(null)}
-                                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600"
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                                 >
+                                    <X className="h-3.5 w-3.5 text-rose-500" />
                                     Batal
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={editForm.processing}
-                                    className="rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 py-2 text-xs font-semibold text-white"
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white shadow-sm hover:brightness-105"
                                 >
+                                    <Check className="h-3.5 w-3.5" />
                                     Simpan Perubahan
                                 </button>
                             </div>

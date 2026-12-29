@@ -10,14 +10,16 @@ import {
     Search,
     Users,
 } from 'lucide-react';
+import { ProjectAttendanceExportModal } from '@/Components/construction/ProjectAttendanceExportModal';
 import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
-import { ATTENDANCE_STATUS_META, formatCompactRp, formatRp } from '@/lib/construction';
+import { ATTENDANCE_STATUS_META, formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 import { ProjectWorkerRow, WorkerAttendanceRow } from './types';
 
 interface ProjectAttendanceTabProps {
     projectId: number;
+    projectCode?: string;
     projectName: string;
     todayIso: string;
     projectWorkers: ProjectWorkerRow[];
@@ -74,6 +76,7 @@ function getRoleBadgeClass(roleType: string): string {
 
 export function ProjectAttendanceTab({
     projectId,
+    projectCode = '',
     projectName,
     todayIso,
     projectWorkers,
@@ -86,6 +89,7 @@ export function ProjectAttendanceTab({
     const [searchQuery, setSearchQuery] = useState('');
     const [statusFilter, setStatusFilter] = useState<string>('all');
     const [saving, setSaving] = useState(false);
+    const [exportOpen, setExportOpen] = useState(false);
 
     const activeWorkers = useMemo(
         () => projectWorkers.filter((pw) => pw.is_active),
@@ -275,38 +279,6 @@ export function ProjectAttendanceTab({
             { otHours: 0, otWage: 0, deduction: 0, totalWage: 0 },
         );
     }, [existingForDate]);
-
-    const historyByDate = useMemo(() => {
-        const map = new Map<
-            string,
-            { date: string; label: string; h: number; s: number; i: number; a: number; ot: number; wage: number }
-        >();
-        workerAttendances.forEach((att) => {
-            const cur = map.get(att.attendance_date) ?? {
-                date: att.attendance_date,
-                label: att.attendance_date_formatted,
-                h: 0,
-                s: 0,
-                i: 0,
-                a: 0,
-                ot: 0,
-                wage: 0,
-            };
-            if (att.status === 'present' || att.status === 'half_day') {
-                cur.h++;
-            } else if (att.status === 'sick') {
-                cur.s++;
-            } else if (att.status === 'permit') {
-                cur.i++;
-            } else {
-                cur.a++;
-            }
-            cur.ot += att.overtime_hours;
-            cur.wage += att.total_wage;
-            map.set(att.attendance_date, cur);
-        });
-        return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
-    }, [workerAttendances]);
 
     const calcWorkingWage = (pw: ProjectWorkerRow, d?: DraftEntry) => {
         if (!d || ['absent', 'permit', 'sick'].includes(d.status)) {
@@ -741,16 +713,14 @@ export function ProjectAttendanceTab({
                                     ariaLabel="Tanggal rekap absensi"
                                     className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700"
                                 />
-                                <a
-                                    href={route('construction.projects.attendance.export', {
-                                        project: projectId,
-                                        date: selectedDate,
-                                    })}
-                                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                <button
+                                    type="button"
+                                    onClick={() => setExportOpen(true)}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:text-blue-700"
                                 >
                                     <Download className="h-3.5 w-3.5" />
-                                    Export CSV
-                                </a>
+                                    Ekspor
+                                </button>
                             </div>
                         </div>
                         <div className="overflow-x-auto">
@@ -828,55 +798,18 @@ export function ProjectAttendanceTab({
                             </table>
                         </div>
                     </div>
-
-                    {/* History by Date */}
-                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
-                        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
-                            <h3 className="text-sm font-bold text-slate-900">Riwayat Tanggal Absensi</h3>
-                            <a
-                                href={route('construction.projects.attendance.export', { project: projectId })}
-                                className="text-[11px] font-semibold text-blue-600 hover:underline"
-                            >
-                                Export Semua CSV
-                            </a>
-                        </div>
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-left text-xs">
-                                <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
-                                    <tr>
-                                        <th className="px-5 py-2.5">Tanggal</th>
-                                        <th className="px-4 py-2.5 text-right">H</th>
-                                        <th className="px-4 py-2.5 text-right">S</th>
-                                        <th className="px-4 py-2.5 text-right">I</th>
-                                        <th className="px-4 py-2.5 text-right">A</th>
-                                        <th className="px-4 py-2.5 text-right">Lembur</th>
-                                        <th className="px-5 py-2.5 text-right">Total Upah</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100">
-                                    {historyByDate.slice(0, 15).map((h) => (
-                                        <tr
-                                            key={h.date}
-                                            onClick={() => setSelectedDate(h.date)}
-                                            className="cursor-pointer transition hover:bg-slate-50/70"
-                                        >
-                                            <td className="px-5 py-2.5 font-semibold text-slate-900">{h.label}</td>
-                                            <td className="font-num px-4 py-2.5 text-right font-semibold text-emerald-700">{h.h}</td>
-                                            <td className="font-num px-4 py-2.5 text-right text-violet-700">{h.s}</td>
-                                            <td className="font-num px-4 py-2.5 text-right text-sky-700">{h.i}</td>
-                                            <td className="font-num px-4 py-2.5 text-right text-rose-600">{h.a}</td>
-                                            <td className="font-num px-4 py-2.5 text-right text-slate-700">{h.ot}j</td>
-                                            <td className="font-num px-5 py-2.5 text-right font-bold text-slate-900">
-                                                {formatCompactRp(h.wage)}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
                 </div>
             )}
+
+            <ProjectAttendanceExportModal
+                open={exportOpen}
+                projectId={projectId}
+                projectCode={projectCode}
+                projectName={projectName}
+                todayIso={todayIso}
+                attendances={workerAttendances}
+                onClose={() => setExportOpen(false)}
+            />
         </div>
     );
 }
