@@ -276,7 +276,7 @@ class ConstructionProjectPhase3Controller extends Controller
         $this->authorizeProject($request, $project);
 
         $from = (string) ($request->query('from') ?: Carbon::today()->startOfMonth()->format('Y-m-d'));
-        $to = (string) ($request->query('to') ?: Carbon::today()->format('Y-m-d'));
+        $to = (string) ($request->query('to') ?: Carbon::today()->endOfMonth()->format('Y-m-d'));
         $pphRate = (float) ($request->query('pph_rate', 0));
         $section = (string) ($request->query('section', 'overview'));
         $orientation = $request->query('orientation') === 'landscape' ? 'landscape' : 'portrait';
@@ -290,7 +290,7 @@ class ConstructionProjectPhase3Controller extends Controller
         $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
         $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
 
-        return Pdf::loadView('construction.project-report-pdf', [
+        $pdf = Pdf::loadView('construction.project-report-pdf', [
             'project' => $project,
             'report' => $report,
             'section' => $section,
@@ -298,9 +298,11 @@ class ConstructionProjectPhase3Controller extends Controller
             'logoDataUri' => $logoDataUri,
             'stampDataUri' => $stampDataUri,
             'signatureDataUri' => $signatureDataUri,
-        ])
-            ->setPaper($paper, $orientation)
-            ->download($filename);
+        ])->setPaper($paper, $orientation);
+
+        return $request->boolean('inline')
+            ? $pdf->stream($filename)
+            : $pdf->download($filename);
     }
 
     public function exportReportCsv(Request $request, Project $project): StreamedResponse
@@ -308,7 +310,7 @@ class ConstructionProjectPhase3Controller extends Controller
         $this->authorizeProject($request, $project);
 
         $from = (string) ($request->query('from') ?: Carbon::today()->startOfMonth()->format('Y-m-d'));
-        $to = (string) ($request->query('to') ?: Carbon::today()->format('Y-m-d'));
+        $to = (string) ($request->query('to') ?: Carbon::today()->endOfMonth()->format('Y-m-d'));
         $pphRate = (float) ($request->query('pph_rate', 0));
         $section = (string) ($request->query('section', 'pnl'));
         $customName = Str::slug((string) $request->query('filename', ''));
@@ -324,41 +326,115 @@ class ConstructionProjectPhase3Controller extends Controller
             fwrite($out, "\xEF\xBB\xBF");
 
             if ($section === 'purchases') {
-                fputcsv($out, ['Ref', 'Tanggal', 'Supplier', 'Tipe Bayar', 'Total']);
+                fputcsv($out, ['Tanggal', 'No. Invoice', 'Supplier', 'Subtotal', 'Diskon', 'PPN', 'Total', 'Terbayar', 'Sisa', 'Metode', 'Status']);
                 foreach ($report['slices']['purchases'] as $r) {
-                    fputcsv($out, [$r['ref_no'], $r['date'], $r['supplier_name'], $r['payment_type'], $r['total_amount']]);
+                    fputcsv($out, [
+                        $r['date'],
+                        $r['invoice_number'] ?? '-',
+                        $r['supplier_name'],
+                        $r['subtotal'] ?? $r['total_amount'],
+                        $r['discount_amount'] ?? 0,
+                        $r['tax_amount'] ?? 0,
+                        $r['total_amount'],
+                        $r['paid_amount'] ?? ($r['payment_type'] === 'cash' ? $r['total_amount'] : 0),
+                        $r['remaining_amount'] ?? 0,
+                        $r['account_name'] ?? $r['payment_type'],
+                        $r['status_label'] ?? ($r['payment_type'] === 'cash' ? 'Paid' : 'Unpaid'),
+                    ]);
                 }
             } elseif ($section === 'attendance') {
-                fputcsv($out, ['Kode', 'Nama Pekerja', 'H', 'S', 'I', 'A', 'Lembur (Jam)', 'Total Upah']);
+                fputcsv($out, ['Kode', 'Nama Pekerja', 'Jabatan', 'Hadir', 'Izin', 'Sakit', 'Alpa', 'Total Hari', 'Lembur (Jam)', 'Total Gaji']);
                 foreach ($report['slices']['attendance'] as $r) {
-                    fputcsv($out, [$r['worker_code'], $r['worker_name'], $r['h'], $r['s'], $r['i'], $r['a'], $r['overtime_hours'], $r['total_wage']]);
+                    fputcsv($out, [
+                        $r['worker_code'],
+                        $r['worker_name'],
+                        $r['role_label'] ?? '-',
+                        $r['h'],
+                        $r['i'],
+                        $r['s'],
+                        $r['a'],
+                        $r['total_days'] ?? ($r['h'] + $r['i'] + $r['s'] + $r['a']),
+                        $r['overtime_hours'],
+                        $r['total_wage'],
+                    ]);
                 }
             } elseif ($section === 'payroll') {
-                fputcsv($out, ['Ref', 'Tanggal Bayar', 'Periode', 'Kotor', 'Pot. Kasbon', 'Neto Dibayar']);
-                foreach ($report['slices']['payrolls'] as $r) {
-                    fputcsv($out, [$r['ref_no'], $r['date'], $r['period'], $r['gross_total'], $r['kasbon_deduction_total'], $r['net_paid_total']]);
+                $items = $report['slices']['payroll_items'] ?? [];
+                if (! empty($items)) {
+                    fputcsv($out, ['Periode', 'Pekerja', 'Jabatan', 'PTKP', 'Tipe', 'Gaji Bruto', 'Potongan Kasbon', 'Gaji Bersih', 'Status', 'Dibayar']);
+                    foreach ($items as $r) {
+                        fputcsv($out, [
+                            $r['period_end_formatted'],
+                            $r['worker_name'],
+                            $r['role_label'],
+                            $r['ptkp_status'],
+                            $r['cycle_label'],
+                            $r['gross_wage'],
+                            $r['kasbon_deduction'],
+                            $r['net_wage'],
+                            $r['status_label'],
+                            $r['payment_date_formatted'],
+                        ]);
+                    }
+                } else {
+                    fputcsv($out, ['Ref', 'Tanggal Bayar', 'Periode', 'Kotor', 'Pot. Kasbon', 'Neto Dibayar']);
+                    foreach ($report['slices']['payrolls'] as $r) {
+                        fputcsv($out, [$r['ref_no'], $r['date'], $r['period'], $r['gross_total'], $r['kasbon_deduction_total'], $r['net_paid_total']]);
+                    }
                 }
             } elseif ($section === 'payments') {
-                fputcsv($out, ['Ref', 'Tanggal', 'Termin', 'Rekening', 'Nominal']);
+                fputcsv($out, ['Tanggal', 'Klien', 'Kategori', 'Milestone', 'Jumlah', 'Metode', 'Referensi']);
                 foreach ($report['slices']['payments'] as $r) {
-                    fputcsv($out, [$r['ref_no'], $r['date'], $r['term_name'], $r['account_name'], $r['amount']]);
+                    fputcsv($out, [
+                        $r['date'],
+                        $r['client_name'] ?? '-',
+                        $r['category_label'] ?? 'Termin',
+                        $r['term_name'],
+                        $r['amount'],
+                        $r['account_name'],
+                        $r['reference_number'] ?? '-',
+                    ]);
                 }
             } elseif ($section === 'subcontracts') {
-                fputcsv($out, ['SPK', 'Vendor', 'Lingkup', 'Status', 'Progress %', 'Nilai Kontrak', 'Dibayar', 'Sisa']);
+                fputcsv($out, ['SPK', 'Subkontraktor', 'Lingkup', 'Mulai', 'Selesai', 'Nilai Kontrak', 'Terbayar (Periode)', 'Sisa Hutang', 'Retensi', 'Progress %', 'Status']);
                 foreach ($report['slices']['subcontracts'] as $r) {
-                    fputcsv($out, [$r['ref_no'], $r['vendor_name'], $r['scope_title'], $r['status'], $r['progress_percent'], $r['contract_value'], $r['paid_amount'], $r['remaining_amount']]);
+                    fputcsv($out, [
+                        $r['ref_no'],
+                        $r['vendor_name'],
+                        $r['scope_title'],
+                        $r['start_date'] ?? '-',
+                        $r['end_date'] ?? '-',
+                        $r['contract_value'],
+                        $r['paid_in_period'] ?? 0,
+                        $r['remaining_amount'],
+                        $r['retention_amount'] ?? 0,
+                        $r['progress_percent'],
+                        $r['status_label'] ?? $r['status'],
+                    ]);
                 }
             } elseif ($section === 'equipment') {
-                fputcsv($out, ['Ref', 'Alat', 'Vendor', 'Periode', 'Status', 'Total Biaya']);
+                fputcsv($out, ['Ref', 'Alat', 'Vendor', 'Qty', 'Tarif', 'Mulai', 'Selesai', 'Estimasi', 'Dibayar (Periode)', 'Sisa Tagihan', 'Status']);
                 foreach ($report['slices']['equipments'] as $r) {
-                    fputcsv($out, [$r['ref_no'], $r['equipment_name'], $r['vendor_name'], $r['period'], $r['status'], $r['total_cost']]);
+                    fputcsv($out, [
+                        $r['ref_no'],
+                        $r['equipment_name'],
+                        $r['vendor_name'],
+                        $r['quantity'] ?? 1,
+                        $r['unit_rate'] ?? $r['total_cost'],
+                        $r['start_date'] ?? '-',
+                        $r['end_date'] ?? '-',
+                        $r['total_cost'],
+                        $r['paid_in_period'] ?? 0,
+                        $r['remaining_amount'] ?? 0,
+                        $r['status_label'] ?? $r['status'],
+                    ]);
                 }
             } else {
                 fputcsv($out, ['Keterangan', 'Periode Ini', 'Periode Lalu', 'Perubahan (%)']);
                 $rows = [
                     ['Total Pendapatan', 'total_revenue'],
                     ['Pembelian Material', 'pembelian_material'],
-                    ['Gaji & Upah (incl. Kasbon)', 'gaji_upah'],
+                    ['Gaji & Upah', 'gaji_upah'],
                     ['Subkontraktor', 'subkon'],
                     ['Sewa Alat', 'sewa_alat'],
                     ['Operasional & Lainnya', 'operasional'],

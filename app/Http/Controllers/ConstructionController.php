@@ -8,6 +8,7 @@ use App\Models\CalendarEvent;
 use App\Models\ConstructionAccount;
 use App\Models\ConstructionClientTerm;
 use App\Models\ConstructionDebt;
+use App\Models\ConstructionDebtPayment;
 use App\Models\ConstructionEquipment;
 use App\Models\ConstructionMaterial;
 use App\Models\ConstructionPurchase;
@@ -1014,6 +1015,8 @@ class ConstructionController extends Controller
             'project_id' => ['nullable', 'exists:projects,id'],
             'direction' => ['required', Rule::in(['payable', 'receivable'])],
             'category' => ['required', Rule::in(['supplier', 'subkon', 'sewa_alat', 'pinjaman', 'lainnya'])],
+            'record_mode' => ['nullable', Rule::in(['cash_in', 'opening'])],
+            'account_id' => ['required_if:record_mode,cash_in', 'nullable', 'exists:construction_accounts,id'],
             'supplier_id' => ['nullable', 'exists:construction_suppliers,id'],
             'counterparty_name' => ['nullable', 'string', 'max:255'],
             'reference_number' => ['nullable', 'string', 'max:100'],
@@ -1061,6 +1064,29 @@ class ConstructionController extends Controller
     }
 
     /**
+     * Delete a single installment payment from a debt and reverse its ledger transaction.
+     */
+    public function destroyDebtPayment(
+        Request $request,
+        ConstructionDebt $debt,
+        ConstructionDebtPayment $payment,
+    ): RedirectResponse {
+        $user = $this->authorizeWorkspace($request, true);
+        abort_unless($payment->debt_id === $debt->id, 404);
+
+        $amountFormatted = number_format((int) $payment->amount, 0, ',', '.');
+        $this->finance->deleteDebtPayment($debt, $payment);
+
+        ActivityLog::record(
+            action: 'construction_debt_payment_deleted',
+            description: "{$user->name} membatalkan cicilan {$debt->ref_no} sebesar Rp {$amountFormatted}",
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Riwayat pembayaran {$debt->ref_no} sebesar Rp {$amountFormatted} berhasil dihapus.");
+    }
+
+    /**
      * Delete a manual debt entry (only if no payments recorded and not auto-generated from purchase).
      */
     public function destroyDebt(Request $request, ConstructionDebt $debt): RedirectResponse
@@ -1080,7 +1106,13 @@ class ConstructionController extends Controller
         }
 
         $ref = $debt->ref_no;
-        $debt->delete();
+        DB::transaction(function () use ($debt): void {
+            ConstructionTransaction::query()
+                ->where('source_type', 'debt_loan')
+                ->where('source_id', $debt->id)
+                ->delete();
+            $debt->delete();
+        });
 
         return redirect()->back()->with('success', "Catatan {$ref} berhasil dihapus.");
     }

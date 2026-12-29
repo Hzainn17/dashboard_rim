@@ -1,24 +1,32 @@
 import * as React from 'react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { router, useForm } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowLeft,
     CalendarClock,
+    Check,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
     Eye,
     FileSpreadsheet,
+    FileText,
+    FolderOpen,
     Handshake,
     Info,
     Landmark,
+    Package,
+    Paperclip,
     Plus,
     Receipt,
     Scale,
     Search,
+    Store,
     Trash2,
     TrendingDown,
     TrendingUp,
+    UploadCloud,
     Wallet,
     Wrench,
     X,
@@ -46,24 +54,38 @@ export interface ProjectDebtRow {
     remaining_amount: number;
     status: string;
     notes: string | null;
+    source_items?: Array<{
+        title: string;
+        subtitle: string;
+        amount: number;
+    }>;
+    source_terms?: Array<{
+        id: number;
+        name: string;
+        amount: number;
+    }>;
     payments?: Array<{
         id: number;
         payment_date: string;
         amount: number;
         account_name: string | null;
         reference_number: string | null;
+        notes?: string | null;
+        proof_url?: string | null;
     }>;
 }
 
 interface ProjectDebtsTabProps {
     projectId: number;
+    projectCode?: string;
     projectName: string;
     todayIso: string;
     clientReceivable: number;
     debts: ProjectDebtRow[];
     suppliers: Array<{ id: number; code: string; name: string; category: string }>;
+    accounts?: Array<{ id: number; code: string; name: string; account_type: string }>;
     onBackToHub: () => void;
-    onOpenPayDebt: (debt: ProjectDebtRow) => void;
+    onOpenPayDebt?: (debt: ProjectDebtRow) => void;
 }
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -74,13 +96,50 @@ const SOURCE_LABELS: Record<string, string> = {
     manual: 'Manual',
 };
 
+const FORM_CONTROL_CLASS =
+    'h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-3.5 text-[12.5px] font-medium text-slate-800 placeholder:font-normal placeholder:text-slate-400 transition hover:border-slate-300/80 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15 focus:outline-none';
+const FORM_SELECT_CLASS = `${FORM_CONTROL_CLASS} appearance-none pr-9 cursor-pointer`;
+const FORM_DISABLED_CLASS =
+    'h-10 w-full truncate rounded-[8px] border border-slate-200/60 bg-[#EEF2F6]/80 px-3.5 text-[12.5px] font-medium text-slate-500 cursor-not-allowed';
+const FORM_DATE_CLASS =
+    'h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-3.5 text-[12.5px] font-medium text-slate-800 shadow-none hover:border-slate-300/80 focus:border-blue-500 focus:bg-white';
+const FORM_TEXTAREA_CLASS =
+    'min-h-[82px] w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-3.5 py-2.5 text-[12.5px] text-slate-800 placeholder:text-slate-400 transition hover:border-slate-300/80 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15 focus:outline-none';
+const FORM_LABEL_CLASS = 'mb-1.5 block text-[12px] font-semibold text-slate-700';
+
+function ProgressRing({ done, total }: { done: number; total: number }) {
+    const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+    const r = 9;
+    const circ = 2 * Math.PI * r;
+    const dashOffset = circ - (pct / 100) * circ;
+    return (
+        <svg className="h-6 w-6 -rotate-90" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r={r} fill="none" stroke="#E2E8F0" strokeWidth="2.5" />
+            <circle
+                cx="12"
+                cy="12"
+                r={r}
+                fill="none"
+                stroke="#10B981"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeDasharray={circ}
+                strokeDashoffset={dashOffset}
+                className="transition-all duration-300"
+            />
+        </svg>
+    );
+}
+
 export function ProjectDebtsTab({
     projectId,
+    projectCode = '',
     projectName,
     todayIso,
     clientReceivable,
     debts,
     suppliers,
+    accounts = [],
     onBackToHub,
     onOpenPayDebt,
 }: ProjectDebtsTabProps) {
@@ -90,13 +149,29 @@ export function ProjectDebtsTab({
     const [search, setSearch] = useState('');
     const [perPage, setPerPage] = useState(10);
     const [page, setPage] = useState(1);
-    const [detailDebt, setDetailDebt] = useState<ProjectDebtRow | null>(null);
+
+    // Modals
+    const [detailDebtId, setDetailDebtId] = useState<number | null>(null);
+    const [detailSubTab, setDetailSubTab] = useState<'items' | 'payments'>('items');
     const [createModal, setCreateModal] = useState(false);
+    const [payDebtId, setPayDebtId] = useState<number | null>(null);
+    const proofInputRef = useRef<HTMLInputElement>(null);
+
+    const detailDebt = useMemo(
+        () => debts.find((d) => d.id === detailDebtId) ?? null,
+        [debts, detailDebtId],
+    );
+    const payDebt = useMemo(
+        () => debts.find((d) => d.id === payDebtId) ?? null,
+        [debts, payDebtId],
+    );
 
     const createForm = useForm({
         project_id: String(projectId),
         direction: 'payable' as 'payable' | 'receivable',
-        category: 'supplier' as 'supplier' | 'subkon' | 'sewa_alat' | 'pinjaman' | 'lainnya',
+        category: 'pinjaman' as 'supplier' | 'subkon' | 'sewa_alat' | 'pinjaman' | 'lainnya',
+        record_mode: 'cash_in' as 'cash_in' | 'opening',
+        account_id: '',
         supplier_id: '',
         counterparty_name: '',
         reference_number: '',
@@ -104,6 +179,22 @@ export function ProjectDebtsTab({
         due_date: '',
         total_amount: 0,
         notes: '',
+    });
+
+    const payForm = useForm<{
+        term_label: string;
+        account_id: string;
+        payment_date: string;
+        amount: number;
+        notes: string;
+        proof: File | null;
+    }>({
+        term_label: '',
+        account_id: '',
+        payment_date: todayIso,
+        amount: 0,
+        notes: '',
+        proof: null,
     });
 
     const summary = useMemo(() => {
@@ -146,32 +237,20 @@ export function ProjectDebtsTab({
     const filteredRows = useMemo(() => {
         const q = search.trim().toLowerCase();
         return debts.filter((d) => {
-            if (subTab === 'payable' && d.direction !== 'payable') {
-                return false;
-            }
-            if (subTab === 'receivable' && d.direction !== 'receivable') {
-                return false;
-            }
-            if (subTab === 'history' && d.paid_amount <= 0) {
-                return false;
-            }
+            if (subTab === 'payable' && d.direction !== 'payable') return false;
+            if (subTab === 'receivable' && d.direction !== 'receivable') return false;
+            if (subTab === 'history' && d.paid_amount <= 0) return false;
             if (categoryFilter !== 'all') {
                 if (categoryFilter === 'pinjaman') {
-                    if (d.category !== 'pinjaman' && d.category !== 'lainnya') {
-                        return false;
-                    }
+                    if (d.category !== 'pinjaman' && d.category !== 'lainnya') return false;
                 } else if (d.category !== categoryFilter) {
                     return false;
                 }
             }
-            if (statusFilter !== 'all' && d.status !== statusFilter) {
-                return false;
-            }
+            if (statusFilter !== 'all' && d.status !== statusFilter) return false;
             if (q) {
                 const hay = `${d.ref_no} ${d.counterparty_name} ${d.notes ?? ''} ${d.reference_number ?? ''}`.toLowerCase();
-                if (!hay.includes(q)) {
-                    return false;
-                }
+                if (!hay.includes(q)) return false;
             }
             return true;
         });
@@ -187,6 +266,40 @@ export function ProjectDebtsTab({
         setCategoryFilter((prev) => (prev === cat ? 'all' : cat));
     };
 
+    const openCreateModal = () => {
+        createForm.setData({
+            project_id: String(projectId),
+            direction: subTab === 'receivable' ? 'receivable' : 'payable',
+            category: subTab === 'receivable' ? 'lainnya' : 'pinjaman',
+            record_mode: subTab === 'receivable' ? 'opening' : 'cash_in',
+            account_id: accounts[0]?.id ? String(accounts[0].id) : '',
+            supplier_id: '',
+            counterparty_name: '',
+            reference_number: '',
+            transaction_date: todayIso,
+            due_date: '',
+            total_amount: 0,
+            notes: '',
+        });
+        setCreateModal(true);
+    };
+
+    const openPayModal = (d: ProjectDebtRow) => {
+        if (onOpenPayDebt) {
+            onOpenPayDebt(d);
+            return;
+        }
+        payForm.setData({
+            term_label: '',
+            account_id: '',
+            payment_date: todayIso,
+            amount: 0,
+            notes: '',
+            proof: null,
+        });
+        setPayDebtId(d.id);
+    };
+
     const submitCreate = (e: React.FormEvent) => {
         e.preventDefault();
         createForm.post(route('construction.debts.store'), {
@@ -197,6 +310,49 @@ export function ProjectDebtsTab({
             },
         });
     };
+
+    const submitPay = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!payDebt) return;
+        const mergedNotes = [payForm.data.term_label, payForm.data.notes].filter((s) => s.trim() !== '').join(' · ');
+        payForm.transform((data) => ({
+            account_id: data.account_id,
+            payment_date: data.payment_date,
+            amount: data.amount,
+            notes: mergedNotes,
+            proof: data.proof,
+        }));
+        payForm.post(route('construction.debts.pay', payDebt.id), {
+            preserveScroll: true,
+            forceFormData: true,
+            onSuccess: () => {
+                setPayDebtId(null);
+                payForm.reset();
+            },
+        });
+    };
+
+    // Create form required progress metrics
+    const infoMissing =
+        (createForm.data.counterparty_name.trim() ? 0 : 1);
+    const infoFilled = 3 + (createForm.data.counterparty_name.trim() ? 1 : 0);
+    const finNeedsAccount = createForm.data.direction === 'payable' && createForm.data.record_mode === 'cash_in';
+    const finTotal = finNeedsAccount ? 4 : 3;
+    const finFilled =
+        (createForm.data.total_amount > 0 ? 1 : 0) +
+        (createForm.data.transaction_date ? 1 : 0) +
+        (createForm.data.due_date ? 1 : 0) +
+        (finNeedsAccount && createForm.data.account_id ? 1 : 0);
+    const finMissing = finTotal - finFilled;
+    const createTotalReq = 4 + finTotal;
+    const safeCreateFilled = Math.max(0, Math.min(createTotalReq, infoFilled + finFilled));
+
+    // Pay form required progress metrics
+    const payFilledReq =
+        (payForm.data.payment_date ? 1 : 0) +
+        (payForm.data.account_id ? 1 : 0) +
+        (payForm.data.amount > 0 ? 1 : 0);
+    const payMissingReq = 3 - payFilledReq;
 
     const cardTitle =
         subTab === 'payable'
@@ -376,10 +532,7 @@ export function ProjectDebtsTab({
 
                 <button
                     type="button"
-                    onClick={() => {
-                        createForm.setData('direction', subTab === 'receivable' ? 'receivable' : 'payable');
-                        setCreateModal(true);
-                    }}
+                    onClick={openCreateModal}
                     className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
                 >
                     <Plus className="h-3.5 w-3.5" />
@@ -542,16 +695,19 @@ export function ProjectDebtsTab({
                                                 <div className="inline-flex items-center gap-1.5">
                                                     <button
                                                         type="button"
-                                                        onClick={() => setDetailDebt(d)}
-                                                        title="Lihat Detail"
-                                                        className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                                                        onClick={() => {
+                                                            setDetailSubTab('items');
+                                                            setDetailDebtId(d.id);
+                                                        }}
+                                                        title="Lihat Rincian Dokumen"
+                                                        className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 transition hover:border-blue-300 hover:text-blue-600"
                                                     >
                                                         <Eye className="h-3.5 w-3.5" />
                                                     </button>
                                                     {d.remaining_amount > 0 && (
                                                         <button
                                                             type="button"
-                                                            onClick={() => onOpenPayDebt(d)}
+                                                            onClick={() => openPayModal(d)}
                                                             className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-emerald-700"
                                                         >
                                                             Bayar
@@ -627,215 +783,813 @@ export function ProjectDebtsTab({
                 </div>
             </div>
 
-            {/* Modal: Detail Hutang & Riwayat Cicilan */}
-            {detailDebt && (
+            {/* ===================== MODAL 1: RINCIAN DOKUMEN FINANSIAL (Holsite 1:1) ===================== */}
+            {detailDebt && (() => {
+                const paidPct = detailDebt.total_amount > 0
+                    ? Math.min(100, Math.round((detailDebt.paid_amount / detailDebt.total_amount) * 100))
+                    : 0;
+                const dueInfo =
+                    detailDebt.days_until_due === null || detailDebt.days_until_due === undefined
+                        ? 'Tidak ada jatuh tempo'
+                        : detailDebt.remaining_amount <= 0
+                          ? 'Sudah lunas'
+                          : detailDebt.days_until_due < 0
+                            ? `Lewat ${Math.abs(detailDebt.days_until_due)} hari`
+                            : detailDebt.days_until_due === 0
+                              ? 'Jatuh tempo hari ini'
+                              : `Jatuh tempo ${detailDebt.days_until_due} hari lagi`;
+
+                return (
+                    <div
+                        onClick={() => setDetailDebtId(null)}
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+                    >
+                        <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-[#EDF1F7] shadow-2xl"
+                        >
+                            {/* Header */}
+                            <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-4">
+                                <div className="flex items-center gap-3">
+                                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
+                                        <FileText className="h-4.5 w-4.5" />
+                                    </span>
+                                    <div>
+                                        <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">
+                                            Rincian Dokumen Finansial
+                                        </h3>
+                                        <p className="text-[11.5px] text-slate-500">
+                                            Arsip transaksi keuangan, rincian item pekerjaan, dan riwayat pembayaran dokumen ini.
+                                        </p>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setDetailDebtId(null)}
+                                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-slate-400 transition hover:bg-white hover:text-slate-700"
+                                >
+                                    <X className="h-4 w-4" />
+                                </button>
+                            </div>
+
+                            {/* Body */}
+                            <div className="flex-1 space-y-3.5 overflow-y-auto px-6 pb-4">
+                                {/* Card 1: Identitas Dokumen */}
+                                <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <div className="mb-3.5 flex items-center gap-2 text-xs font-bold text-slate-800">
+                                        <Receipt className="h-4 w-4 text-violet-500" />
+                                        Identitas Dokumen
+                                    </div>
+
+                                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                                        <div className="flex items-center gap-3.5">
+                                            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-sky-50 text-blue-600 ring-1 ring-sky-100">
+                                                <Store className="h-5 w-5" />
+                                            </span>
+                                            <div>
+                                                <p className="text-base font-bold text-slate-900">{detailDebt.counterparty_name}</p>
+                                                <p className="mt-0.5 text-[11.5px] text-slate-500">
+                                                    <span className="font-mono font-semibold text-slate-600">{detailDebt.ref_no}</span>
+                                                    {' '}&middot;{' '}
+                                                    {detailDebt.direction === 'receivable' ? 'Piutang' : 'Hutang'}
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-1.5 text-[11.5px] sm:min-w-[265px]">
+                                            <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-1.5">
+                                                <span className="text-slate-500">Total Nilai</span>
+                                                <strong className="font-num text-slate-900">{formatRp(detailDebt.total_amount)}</strong>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-1.5">
+                                                <div className="flex items-center justify-between rounded-lg bg-emerald-50/70 px-2.5 py-1.5">
+                                                    <span className="text-[10.5px] text-slate-500">Terbayar</span>
+                                                    <strong className="font-num text-[11px] text-emerald-700">{formatRp(detailDebt.paid_amount)}</strong>
+                                                </div>
+                                                <div className="flex items-center justify-between rounded-lg bg-amber-50/70 px-2.5 py-1.5">
+                                                    <span className="text-[10.5px] text-slate-500">Sisa Tagihan</span>
+                                                    <strong className="font-num text-[11px] text-amber-700">{formatRp(detailDebt.remaining_amount)}</strong>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Progress Bar */}
+                                    <div className="mt-4 flex items-center gap-3">
+                                        <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                                            <div
+                                                className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500"
+                                                style={{ width: `${paidPct}%` }}
+                                            />
+                                        </div>
+                                        <span className="font-num text-[11.5px] font-bold text-slate-700">{paidPct}%</span>
+                                    </div>
+
+                                    {/* 3 Info Fields */}
+                                    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                        <div>
+                                            <p className="mb-1.5 text-[11px] font-semibold text-slate-600">Tanggal Jatuh Tempo</p>
+                                            <div className="rounded-[8px] border border-slate-200/70 bg-[#EEF2F6] px-3.5 py-2.5 text-[12px] font-medium text-slate-800">
+                                                {detailDebt.due_date_formatted || '-'}
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <p className="mb-1.5 text-[11px] font-semibold text-slate-600">Proyek Terkait</p>
+                                            <div className="truncate rounded-[8px] border border-slate-200/70 bg-[#EEF2F6] px-3.5 py-2.5 text-[12px] font-medium text-slate-800">
+                                                {projectName}
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <p className="mb-1.5 text-[11px] font-semibold text-slate-600">Ref. Eksternal</p>
+                                            <div className="truncate rounded-[8px] border border-slate-200/70 bg-[#EEF2F6] px-3.5 py-2.5 text-[12px] font-medium text-slate-800">
+                                                {detailDebt.reference_number || '-'}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Card 2: Pill Tabs */}
+                                <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <div className="inline-flex rounded-full bg-slate-100 p-1 text-xs font-semibold">
+                                        <button
+                                            type="button"
+                                            onClick={() => setDetailSubTab('items')}
+                                            className={cn(
+                                                'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition',
+                                                detailSubTab === 'items'
+                                                    ? 'bg-white text-blue-700 shadow-2xs ring-1 ring-blue-500/40'
+                                                    : 'text-slate-600 hover:text-slate-900',
+                                            )}
+                                        >
+                                            <Package className="h-3.5 w-3.5 text-orange-500" />
+                                            Detail Kontrak &amp; Lingkup Kerja
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setDetailSubTab('payments')}
+                                            className={cn(
+                                                'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition',
+                                                detailSubTab === 'payments'
+                                                    ? 'bg-white text-blue-700 shadow-2xs ring-1 ring-blue-500/40'
+                                                    : 'text-slate-600 hover:text-slate-900',
+                                            )}
+                                        >
+                                            <Receipt className="h-3.5 w-3.5 text-emerald-600" />
+                                            Riwayat Pembayaran
+                                        </button>
+                                    </div>
+
+                                    {detailSubTab === 'items' ? (
+                                        <div className="mt-4">
+                                            {(detailDebt.source_items ?? []).length > 0 ? (
+                                                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
+                                                    {(detailDebt.source_items ?? []).map((it, idx) => (
+                                                        <div key={idx} className="flex items-center justify-between px-4 py-2.5 text-xs">
+                                                            <div>
+                                                                <p className="font-semibold text-slate-900">{it.title}</p>
+                                                                <p className="text-[10.5px] text-slate-500">{it.subtitle}</p>
+                                                            </div>
+                                                            <strong className="font-num text-slate-900">{formatRp(it.amount)}</strong>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            ) : (
+                                                <div className="flex items-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-3.5 text-xs text-slate-500">
+                                                    <Info className="h-4 w-4 shrink-0 text-slate-400" />
+                                                    <span>{detailDebt.notes || 'Tidak ada rincian item untuk dokumen ini.'}</span>
+                                                </div>
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <div className="mt-4 overflow-hidden rounded-xl border border-slate-200/80">
+                                            <table className="w-full text-left text-xs">
+                                                <thead className="border-b border-slate-100 bg-slate-50 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                                    <tr>
+                                                        <th className="px-3.5 py-2.5">Tgl. Bayar</th>
+                                                        <th className="px-3 py-2.5">Termin</th>
+                                                        <th className="px-3 py-2.5 text-right">Nominal</th>
+                                                        <th className="px-3 py-2.5">Rekening</th>
+                                                        <th className="px-3 py-2.5 text-center">Bukti</th>
+                                                        <th className="px-3 py-2.5 text-center">Aksi</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-100">
+                                                    {(detailDebt.payments ?? []).length === 0 ? (
+                                                        <tr>
+                                                            <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
+                                                                Belum ada riwayat pembayaran.
+                                                            </td>
+                                                        </tr>
+                                                    ) : (
+                                                        (detailDebt.payments ?? []).map((p) => (
+                                                            <tr key={p.id} className="hover:bg-slate-50/60">
+                                                                <td className="px-3.5 py-2.5 whitespace-nowrap text-slate-700">{p.payment_date}</td>
+                                                                <td className="max-w-[120px] truncate px-3 py-2.5 text-slate-600">
+                                                                    {p.notes || p.reference_number || 'Pelunasan / Cicilan'}
+                                                                </td>
+                                                                <td className="font-num px-3 py-2.5 text-right font-bold whitespace-nowrap text-slate-900">
+                                                                    {formatRp(p.amount)}
+                                                                </td>
+                                                                <td className="max-w-[130px] truncate px-3 py-2.5 text-slate-600">
+                                                                    {p.account_name || '-'}
+                                                                </td>
+                                                                <td className="px-3 py-2.5 text-center">
+                                                                    {p.proof_url ? (
+                                                                        <a
+                                                                            href={p.proof_url}
+                                                                            target="_blank"
+                                                                            rel="noreferrer"
+                                                                            title="Lihat bukti transfer"
+                                                                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-blue-600 hover:bg-blue-50"
+                                                                        >
+                                                                            <Paperclip className="h-3.5 w-3.5" />
+                                                                        </a>
+                                                                    ) : (
+                                                                        <span className="text-slate-300">—</span>
+                                                                    )}
+                                                                </td>
+                                                                <td className="px-3 py-2.5 text-center">
+                                                                    <button
+                                                                        type="button"
+                                                                        title="Hapus pembayaran"
+                                                                        onClick={() => {
+                                                                            if (confirm(`Hapus pembayaran sebesar ${formatRp(p.amount)} tanggal ${p.payment_date}?`)) {
+                                                                                router.delete(route('construction.debts.payments.destroy', [detailDebt.id, p.id]), {
+                                                                                    preserveScroll: true,
+                                                                                });
+                                                                            }
+                                                                        }}
+                                                                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                                                                    >
+                                                                        <Trash2 className="h-3.5 w-3.5" />
+                                                                    </button>
+                                                                </td>
+                                                            </tr>
+                                                        ))
+                                                    )}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Footer */}
+                            <div className="mx-6 mt-1 mb-5 flex items-center justify-between gap-3 rounded-[12px] border border-slate-200/75 bg-white/85 px-4 py-2.5 shadow-2xs">
+                                <span
+                                    className={cn(
+                                        'inline-flex items-center gap-1.5 rounded-[8px] border bg-[#EEF2F6]/70 px-3 py-1.5 text-[11px] font-medium',
+                                        detailDebt.is_overdue && detailDebt.remaining_amount > 0
+                                            ? 'border-rose-200 bg-rose-50/70 text-rose-600'
+                                            : 'border-slate-200/70 text-slate-600',
+                                    )}
+                                >
+                                    <CalendarClock className="h-3.5 w-3.5 text-sky-500" />
+                                    {dueInfo}
+                                </span>
+                                <div className="flex items-center gap-2">
+                                    {detailDebt.remaining_amount > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const target = detailDebt;
+                                                setDetailDebtId(null);
+                                                openPayModal(target);
+                                            }}
+                                            className="h-9 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm hover:brightness-105"
+                                        >
+                                            Bayar Sekarang
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => setDetailDebtId(null)}
+                                        className="h-9 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+                                    >
+                                        Tutup
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {/* ===================== MODAL 2: CATAT HUTANG BARU (Holsite 1:1) ===================== */}
+            {createModal && (
                 <div
-                    onClick={() => setDetailDebt(null)}
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                    onClick={() => setCreateModal(false)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
-                        className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                        className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-[#EDF1F7] shadow-2xl"
                     >
-                        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                            <div>
-                                <p className="font-mono text-[11px] font-bold text-blue-700">{detailDebt.ref_no}</p>
-                                <h3 className="text-sm font-bold text-slate-900">{detailDebt.counterparty_name}</h3>
+                        {/* Header */}
+                        <div className="flex items-center justify-between px-6 pt-5 pb-4">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
+                                    <Wallet className="h-4.5 w-4.5" />
+                                </span>
+                                <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">
+                                    {createForm.data.direction === 'receivable' ? 'Catat Piutang Baru' : 'Catat Hutang Baru'}
+                                </h3>
                             </div>
-                            <button type="button" onClick={() => setDetailDebt(null)} className="text-slate-400 hover:text-slate-600">
+                            <button
+                                type="button"
+                                onClick={() => setCreateModal(false)}
+                                className="flex h-8 w-8 items-center justify-center rounded-[8px] text-slate-400 transition hover:bg-white hover:text-slate-700"
+                            >
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
-                        <div className="space-y-4 p-5 text-xs">
-                            <div className="grid grid-cols-3 gap-2.5 rounded-xl bg-slate-50 p-3">
-                                <div>
-                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Total</p>
-                                    <p className="font-num mt-0.5 font-bold text-slate-900">{formatRp(detailDebt.total_amount)}</p>
-                                </div>
-                                <div>
-                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Dibayar</p>
-                                    <p className="font-num mt-0.5 font-bold text-emerald-700">{formatRp(detailDebt.paid_amount)}</p>
-                                </div>
-                                <div>
-                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Sisa</p>
-                                    <p className="font-num mt-0.5 font-bold text-rose-600">{formatRp(detailDebt.remaining_amount)}</p>
-                                </div>
-                            </div>
-                            {detailDebt.notes && (
-                                <p className="rounded-xl border border-slate-100 bg-slate-50/50 p-3 text-slate-600">
-                                    {detailDebt.notes}
-                                </p>
-                            )}
-                            <div>
-                                <p className="mb-2 text-[11px] font-bold text-slate-700 uppercase">Riwayat Pembayaran</p>
-                                {(detailDebt.payments ?? []).length === 0 ? (
-                                    <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-slate-400">
-                                        Belum ada riwayat cicilan.
-                                    </p>
-                                ) : (
-                                    <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                                        {(detailDebt.payments ?? []).map((p) => (
-                                            <div key={p.id} className="flex items-center justify-between px-3 py-2.5">
-                                                <div>
-                                                    <p className="font-semibold text-slate-800">{p.payment_date}</p>
-                                                    <p className="text-[10.5px] text-slate-500">{p.account_name || 'Rekening'}</p>
-                                                </div>
-                                                <span className="font-num font-bold text-emerald-700">{formatRp(p.amount)}</span>
-                                            </div>
-                                        ))}
+
+                        <form onSubmit={submitCreate} className="flex min-h-0 flex-1 flex-col">
+                            <div className="flex-1 space-y-3.5 overflow-y-auto px-6 pb-4 text-xs">
+                                {/* Card 1: Informasi Kewajiban */}
+                                <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <div className="mb-4 flex items-center justify-between">
+                                        <span className="inline-flex items-center gap-2 text-[13px] font-bold text-slate-800">
+                                            <Info className="h-4 w-4 text-violet-500" />
+                                            Informasi Kewajiban
+                                        </span>
+                                        <span
+                                            className={cn(
+                                                'rounded-[6px] px-2.5 py-0.5 text-[10.5px] font-semibold',
+                                                infoMissing === 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-violet-50 text-violet-700',
+                                            )}
+                                        >
+                                            {infoMissing === 0 ? 'Lengkap' : `${infoMissing} wajib diisi`}
+                                        </span>
                                     </div>
-                                )}
+
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>
+                                                Kategori / Jenis <span className="text-rose-500">*</span>
+                                            </label>
+                                            <div className="relative">
+                                                <select
+                                                    value={createForm.data.category}
+                                                    onChange={(e) => createForm.setData('category', e.target.value as 'supplier' | 'subkon' | 'sewa_alat' | 'pinjaman' | 'lainnya')}
+                                                    className={FORM_SELECT_CLASS}
+                                                >
+                                                    <option value="pinjaman">Pinjaman Pihak Ke-3 / Perorangan</option>
+                                                    <option value="supplier">Hutang Supplier</option>
+                                                    <option value="subkon">Hutang Subkontraktor</option>
+                                                    <option value="sewa_alat">Hutang Sewa Alat</option>
+                                                    <option value="lainnya">Lainnya</option>
+                                                </select>
+                                                <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>
+                                                Jenis Pencatatan <span className="text-rose-500">*</span>
+                                            </label>
+                                            <div className="relative">
+                                                <select
+                                                    value={createForm.data.record_mode}
+                                                    onChange={(e) => createForm.setData('record_mode', e.target.value as 'cash_in' | 'opening')}
+                                                    className={FORM_SELECT_CLASS}
+                                                >
+                                                    <option value="cash_in">Hutang baru — uang masuk ke rekening</option>
+                                                    <option value="opening">Saldo awal / catatan kewajiban saja</option>
+                                                </select>
+                                                <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>
+                                                Proyek Terkait <span className="text-rose-500">*</span>
+                                            </label>
+                                            <input
+                                                type="text"
+                                                disabled
+                                                value={`${projectCode ? `${projectCode} — ` : ''}${projectName}`}
+                                                className={FORM_DISABLED_CLASS}
+                                            />
+                                        </div>
+
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>
+                                                Nama Pihak Pemberi Pinjaman <span className="text-rose-500">*</span>
+                                            </label>
+                                            <input
+                                                type="text"
+                                                required
+                                                list="debt-suppliers-list"
+                                                value={createForm.data.counterparty_name}
+                                                onChange={(e) => {
+                                                    const val = e.target.value;
+                                                    const match = suppliers.find((s) => s.name === val);
+                                                    createForm.setData((prev) => ({
+                                                        ...prev,
+                                                        counterparty_name: val,
+                                                        supplier_id: match ? String(match.id) : '',
+                                                    }));
+                                                }}
+                                                placeholder="Ketik nama lengkap lembaga atau perorangan..."
+                                                className={FORM_CONTROL_CLASS}
+                                            />
+                                            <datalist id="debt-suppliers-list">
+                                                {suppliers.map((s) => (
+                                                    <option key={s.id} value={s.name} />
+                                                ))}
+                                            </datalist>
+                                        </div>
+                                    </div>
+
+                                    <p className="mt-3 text-[11px] text-slate-400">
+                                        Hutang ke supplier tercatat otomatis dari Pembelian dengan cara bayar Kredit / Hutang.
+                                    </p>
+
+                                    <div className="mt-3.5">
+                                        <label className={FORM_LABEL_CLASS}>
+                                            Nomor Referensi Toko / Eksternal (Opsional)
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={createForm.data.reference_number}
+                                            onChange={(e) => createForm.setData('reference_number', e.target.value)}
+                                            placeholder="Misal: Nomor Invoice Toko, Surat Jalan, dll."
+                                            className={FORM_CONTROL_CLASS}
+                                        />
+                                    </div>
+                                </div>
+
+                                {/* Card 2: Detail Finansial */}
+                                <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <div className="mb-4 flex items-center justify-between">
+                                        <span className="inline-flex items-center gap-2 text-[13px] font-bold text-slate-800">
+                                            <Receipt className="h-4 w-4 text-emerald-600" />
+                                            Detail Finansial
+                                        </span>
+                                        <span className="rounded-[6px] bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-700">
+                                            {finMissing === 0 ? 'Lengkap' : `${finMissing} wajib diisi`}
+                                        </span>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>
+                                                Nominal <span className="text-rose-500">*</span>
+                                            </label>
+                                            <RupiahInput
+                                                min={1}
+                                                required
+                                                value={createForm.data.total_amount}
+                                                onValueChange={(val) => createForm.setData('total_amount', val)}
+                                                className={cn(
+                                                    FORM_CONTROL_CLASS,
+                                                    'font-semibold',
+                                                    createForm.data.total_amount === 0 ? 'text-slate-500' : 'text-slate-900',
+                                                )}
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>
+                                                Tanggal Transaksi <span className="text-rose-500">*</span>
+                                            </label>
+                                            <ConstructionDatePicker
+                                                required
+                                                value={createForm.data.transaction_date}
+                                                onChange={(val) => createForm.setData('transaction_date', val)}
+                                                className={FORM_DATE_CLASS}
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>
+                                                Tanggal Jatuh Tempo <span className="text-rose-500">*</span>
+                                            </label>
+                                            <ConstructionDatePicker
+                                                required
+                                                value={createForm.data.due_date}
+                                                onChange={(val) => createForm.setData('due_date', val)}
+                                                placeholder="Pilih tanggal..."
+                                                className={FORM_DATE_CLASS}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {finNeedsAccount && (
+                                        <div className="mt-4 w-full">
+                                            <label className={FORM_LABEL_CLASS}>
+                                                Masuk ke Rekening <span className="text-rose-500">*</span>
+                                            </label>
+                                            <div className="relative">
+                                                <select
+                                                    required
+                                                    value={createForm.data.account_id}
+                                                    onChange={(e) => createForm.setData('account_id', e.target.value)}
+                                                    className={FORM_SELECT_CLASS}
+                                                >
+                                                    <option value="">Pilih rekening...</option>
+                                                    {accounts.map((a) => (
+                                                        <option key={a.id} value={a.id}>
+                                                            {a.code} · {a.name}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Card 3: Keterangan */}
+                                <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <div className="mb-3.5 flex items-center justify-between">
+                                        <span className="inline-flex items-center gap-2 text-[13px] font-bold text-slate-800">
+                                            <FileText className="h-4 w-4 text-blue-500" />
+                                            Keterangan
+                                        </span>
+                                        <span className="rounded-[6px] bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-500">
+                                            Opsional
+                                        </span>
+                                    </div>
+                                    <label className={FORM_LABEL_CLASS}>Catatan (Opsional)</label>
+                                    <textarea
+                                        rows={2}
+                                        value={createForm.data.notes}
+                                        onChange={(e) => createForm.setData('notes', e.target.value)}
+                                        placeholder="Misal: Pembelian material atau rincian pinjaman..."
+                                        className={FORM_TEXTAREA_CLASS}
+                                    />
+                                </div>
                             </div>
-                        </div>
-                        <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">
-                            <button type="button" onClick={() => setDetailDebt(null)} className="rounded-full border border-slate-200 bg-white px-4 py-1.5 text-xs font-semibold text-slate-600">
-                                Tutup
-                            </button>
-                            {detailDebt.remaining_amount > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        const target = detailDebt;
-                                        setDetailDebt(null);
-                                        onOpenPayDebt(target);
-                                    }}
-                                    className="rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                                >
-                                    Bayar Sekarang
-                                </button>
-                            )}
-                        </div>
+
+                            {/* Footer */}
+                            <div className="mx-6 mt-1 mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-slate-200/75 bg-white/85 px-4 py-2.5 shadow-2xs">
+                                <div className="flex items-center gap-2.5 text-[12px] font-medium text-slate-600">
+                                    <ProgressRing done={safeCreateFilled} total={createTotalReq} />
+                                    <span>
+                                        <strong className="text-slate-900">{safeCreateFilled} dari {createTotalReq}</strong> isian wajib terisi
+                                    </span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setCreateModal(false)}
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+                                    >
+                                        <X className="h-3.5 w-3.5 text-rose-500" />
+                                        Batal
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={createForm.processing}
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-60"
+                                    >
+                                        <Check className="h-3.5 w-3.5" />
+                                        Simpan
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}
 
-            {/* Modal: + Catat Hutang Baru */}
-            {createModal && (
+            {/* ===================== MODAL 3: INPUT PEMBAYARAN (Holsite 1:1) ===================== */}
+            {payDebt && (
                 <div
-                    onClick={() => setCreateModal(false)}
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+                    onClick={() => setPayDebtId(null)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
                 >
                     <div
                         onClick={(e) => e.stopPropagation()}
-                        className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                        className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-[#EDF1F7] shadow-2xl"
                     >
-                        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                            <h3 className="text-sm font-bold text-slate-900">Catat Hutang / Piutang Baru</h3>
-                            <button type="button" onClick={() => setCreateModal(false)} className="text-slate-400 hover:text-slate-600">
+                        {/* Header */}
+                        <div className="flex items-center justify-between px-6 pt-5 pb-4">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
+                                    <Wallet className="h-4.5 w-4.5" />
+                                </span>
+                                <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">
+                                    Input Pembayaran
+                                </h3>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setPayDebtId(null)}
+                                className="flex h-8 w-8 items-center justify-center rounded-[8px] text-slate-400 transition hover:bg-white hover:text-slate-700"
+                            >
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
-                        <form onSubmit={submitCreate} className="space-y-3.5 p-5 text-xs">
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="font-semibold text-slate-700">Jenis *</label>
-                                    <select
-                                        value={createForm.data.direction}
-                                        onChange={(e) => createForm.setData('direction', e.target.value as 'payable' | 'receivable')}
-                                        className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold"
+
+                        <form onSubmit={submitPay} className="flex min-h-0 flex-1 flex-col">
+                            <div className="flex-1 space-y-3.5 overflow-y-auto px-6 pb-4 text-xs">
+                                {/* Card 1: Input Pembayaran Hutang */}
+                                <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <div className="mb-4 flex items-center justify-between">
+                                        <span className="inline-flex items-center gap-2 text-[13px] font-bold text-slate-800">
+                                            <Receipt className="h-4 w-4 text-emerald-600" />
+                                            Input Pembayaran {payDebt.direction === 'receivable' ? 'Piutang' : 'Hutang'}
+                                        </span>
+                                        <span className="rounded-[6px] bg-emerald-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-700">
+                                            {payMissingReq === 0 ? 'Lengkap' : `${payMissingReq} wajib diisi`}
+                                        </span>
+                                    </div>
+
+                                    <div className="space-y-4">
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>Pilih Termin Pembayaran</label>
+                                            <div className="relative">
+                                                <select
+                                                    value={payForm.data.term_label}
+                                                    onChange={(e) => {
+                                                        const val = e.target.value;
+                                                        const matched = (payDebt.source_terms ?? []).find((t) => t.name === val);
+                                                        payForm.setData((prev) => ({
+                                                            ...prev,
+                                                            term_label: val,
+                                                            amount: matched && matched.amount <= payDebt.remaining_amount ? matched.amount : prev.amount,
+                                                        }));
+                                                    }}
+                                                    className={FORM_SELECT_CLASS}
+                                                >
+                                                    <option value="">-- Pilih Termin --</option>
+                                                    {(payDebt.source_terms ?? []).map((t) => (
+                                                        <option key={t.id} value={t.name}>
+                                                            {t.name} ({formatRp(t.amount)})
+                                                        </option>
+                                                    ))}
+                                                    <option value="Pelunasan / Cicilan">Pelunasan / Cicilan</option>
+                                                </select>
+                                                <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                            <div>
+                                                <label className={FORM_LABEL_CLASS}>
+                                                    Tanggal Transaksi <span className="text-rose-500">*</span>
+                                                </label>
+                                                <ConstructionDatePicker
+                                                    required
+                                                    value={payForm.data.payment_date}
+                                                    onChange={(val) => payForm.setData('payment_date', val)}
+                                                    className={FORM_DATE_CLASS}
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className={FORM_LABEL_CLASS}>
+                                                    Sumber Dana (Kas/Bank) <span className="text-rose-500">*</span>
+                                                </label>
+                                                <div className="relative">
+                                                    <select
+                                                        required
+                                                        value={payForm.data.account_id}
+                                                        onChange={(e) => payForm.setData('account_id', e.target.value)}
+                                                        className={FORM_SELECT_CLASS}
+                                                    >
+                                                        <option value="">Pilih rekening...</option>
+                                                        {accounts.map((a) => (
+                                                            <option key={a.id} value={a.id}>
+                                                                {a.code} · {a.name}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="sm:max-w-[50%]">
+                                            <label className={FORM_LABEL_CLASS}>
+                                                Nominal Pembayaran <span className="text-rose-500">*</span>
+                                            </label>
+                                            <div className="relative">
+                                                <RupiahInput
+                                                    min={1}
+                                                    max={payDebt.remaining_amount}
+                                                    required
+                                                    value={payForm.data.amount}
+                                                    onValueChange={(val) => payForm.setData('amount', val)}
+                                                    className={cn(
+                                                        FORM_CONTROL_CLASS,
+                                                        'pr-16 font-semibold',
+                                                        payForm.data.amount === 0 ? 'text-slate-500' : 'text-slate-900',
+                                                    )}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => payForm.setData('amount', payDebt.remaining_amount)}
+                                                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-[6px] px-2 py-1 text-[11px] font-bold text-blue-600 transition hover:bg-blue-50"
+                                                >
+                                                    Lunas
+                                                </button>
+                                            </div>
+                                            <p className="font-num mt-1.5 text-[11px] text-slate-400">
+                                                Maks: {formatRp(payDebt.remaining_amount)}
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Card 2: Dokumentasi */}
+                                <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <div className="mb-3.5 flex items-center justify-between">
+                                        <span className="inline-flex items-center gap-2 text-[13px] font-bold text-slate-800">
+                                            <UploadCloud className="h-4 w-4 text-blue-500" />
+                                            Dokumentasi
+                                        </span>
+                                        <span className="rounded-[6px] bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-500">
+                                            Opsional
+                                        </span>
+                                    </div>
+
+                                    <div>
+                                        <label className={FORM_LABEL_CLASS}>Catatan / Referensi (Opsional)</label>
+                                        <textarea
+                                            rows={2}
+                                            value={payForm.data.notes}
+                                            onChange={(e) => payForm.setData('notes', e.target.value)}
+                                            placeholder="Misal: Bukti transfer BCA no. 12938102, atau catatan tahap pembayaran..."
+                                            className={FORM_TEXTAREA_CLASS}
+                                        />
+                                    </div>
+
+                                    <div className="mt-4">
+                                        <label className={FORM_LABEL_CLASS}>Bukti Transfer (Opsional)</label>
+                                        <div
+                                            onDragOver={(e) => e.preventDefault()}
+                                            onDrop={(e) => {
+                                                e.preventDefault();
+                                                const f = e.dataTransfer.files?.[0];
+                                                if (f) payForm.setData('proof', f);
+                                            }}
+                                            className="flex flex-col items-center justify-center rounded-[10px] border border-dashed border-slate-200 bg-[#EEF2F6]/60 px-4 py-6 text-center"
+                                        >
+                                            <UploadCloud className="mb-2 h-6 w-6 text-slate-400" />
+                                            <p className="text-xs font-bold text-slate-700">
+                                                {payForm.data.proof ? payForm.data.proof.name : 'Tarik file ke sini'}
+                                            </p>
+                                            <p className="mt-0.5 text-[10.5px] text-slate-400">
+                                                PNG, JPG, PDF max 5MB
+                                            </p>
+                                            <input
+                                                ref={proofInputRef}
+                                                type="file"
+                                                accept=".png,.jpg,.jpeg,.webp,.pdf"
+                                                onChange={(e) => payForm.setData('proof', e.target.files?.[0] ?? null)}
+                                                className="hidden"
+                                            />
+                                            <div className="mt-3 flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => proofInputRef.current?.click()}
+                                                    className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-3 text-[11px] font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+                                                >
+                                                    <FolderOpen className="h-3.5 w-3.5 text-slate-500" />
+                                                    Pilih File
+                                                </button>
+                                                {payForm.data.proof && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => payForm.setData('proof', null)}
+                                                        className="text-[11px] font-semibold text-rose-600 hover:underline"
+                                                    >
+                                                        Hapus
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Footer */}
+                            <div className="mx-6 mt-1 mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-slate-200/75 bg-white/85 px-4 py-2.5 shadow-2xs">
+                                <div className="flex items-center gap-2.5 text-[12px] font-medium text-slate-600">
+                                    <ProgressRing done={payFilledReq} total={3} />
+                                    <span>
+                                        <strong className="text-slate-900">{payFilledReq} dari 3</strong> isian wajib terisi
+                                    </span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setPayDebtId(null)}
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
                                     >
-                                        <option value="payable">Hutang (Kewajiban)</option>
-                                        <option value="receivable">Piutang (Tagihan)</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="font-semibold text-slate-700">Kategori *</label>
-                                    <select
-                                        value={createForm.data.category}
-                                        onChange={(e) => createForm.setData('category', e.target.value as 'supplier' | 'subkon' | 'sewa_alat' | 'pinjaman' | 'lainnya')}
-                                        className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                                        <X className="h-3.5 w-3.5 text-rose-500" />
+                                        Batal
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={payForm.processing}
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-60"
                                     >
-                                        <option value="supplier">Hutang Supplier</option>
-                                        <option value="subkon">Hutang Subkontraktor</option>
-                                        <option value="sewa_alat">Hutang Sewa Alat</option>
-                                        <option value="pinjaman">Cicilan / Pinjaman</option>
-                                        <option value="lainnya">Lainnya</option>
-                                    </select>
+                                        <Check className="h-3.5 w-3.5" />
+                                        Simpan
+                                    </button>
                                 </div>
-                            </div>
-                            <div>
-                                <label className="font-semibold text-slate-700">Pemberi Hutang / Mitra *</label>
-                                <input
-                                    type="text"
-                                    required
-                                    list="debt-suppliers-list"
-                                    value={createForm.data.counterparty_name}
-                                    onChange={(e) => {
-                                        const val = e.target.value;
-                                        const match = suppliers.find((s) => s.name === val);
-                                        createForm.setData((prev) => ({
-                                            ...prev,
-                                            counterparty_name: val,
-                                            supplier_id: match ? String(match.id) : '',
-                                        }));
-                                    }}
-                                    placeholder="Nama supplier / vendor / pihak..."
-                                    className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                />
-                                <datalist id="debt-suppliers-list">
-                                    {suppliers.map((s) => (
-                                        <option key={s.id} value={s.name} />
-                                    ))}
-                                </datalist>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="font-semibold text-slate-700">Tanggal Transaksi *</label>
-                                    <ConstructionDatePicker
-                                        required
-                                        value={createForm.data.transaction_date}
-                                        onChange={(val) => createForm.setData('transaction_date', val)}
-                                        className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="font-semibold text-slate-700">Jatuh Tempo</label>
-                                    <ConstructionDatePicker
-                                        value={createForm.data.due_date}
-                                        onChange={(val) => createForm.setData('due_date', val)}
-                                        className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
-                                    />
-                                </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="font-semibold text-slate-700">Nominal Total *</label>
-                                    <RupiahInput
-                                        min={1}
-                                        required
-                                        value={createForm.data.total_amount}
-                                        onValueChange={(val) => createForm.setData('total_amount', val)}
-                                        className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="font-semibold text-slate-700">No. Referensi</label>
-                                    <input
-                                        type="text"
-                                        value={createForm.data.reference_number}
-                                        onChange={(e) => createForm.setData('reference_number', e.target.value)}
-                                        placeholder="Opsional..."
-                                        className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                    />
-                                </div>
-                            </div>
-                            <div>
-                                <label className="font-semibold text-slate-700">Keterangan</label>
-                                <textarea
-                                    rows={2}
-                                    value={createForm.data.notes}
-                                    onChange={(e) => createForm.setData('notes', e.target.value)}
-                                    placeholder="Catatan kewajiban..."
-                                    className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-xs"
-                                />
-                            </div>
-                            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-                                <button type="button" onClick={() => setCreateModal(false)} className="rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600">
-                                    Batal
-                                </button>
-                                <button type="submit" disabled={createForm.processing} className="rounded-full bg-[#1D4ED8] px-5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF]">
-                                    Simpan Catatan
-                                </button>
                             </div>
                         </form>
                     </div>

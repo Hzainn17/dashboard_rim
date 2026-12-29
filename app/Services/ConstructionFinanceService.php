@@ -410,32 +410,52 @@ class ConstructionFinanceService
      */
     public function recordDebt(array $data, ?int $userId = null): ConstructionDebt
     {
-        $date = Carbon::parse((string) $data['transaction_date']);
-        $direction = ($data['direction'] ?? 'payable') === 'receivable' ? 'receivable' : 'payable';
-        $prefix = $direction === 'receivable' ? 'PIU' : 'HUT';
+        return DB::transaction(function () use ($data, $userId): ConstructionDebt {
+            $date = Carbon::parse((string) $data['transaction_date']);
+            $direction = ($data['direction'] ?? 'payable') === 'receivable' ? 'receivable' : 'payable';
+            $prefix = $direction === 'receivable' ? 'PIU' : 'HUT';
+            $recordMode = ($data['record_mode'] ?? 'opening') === 'cash_in' ? 'cash_in' : 'opening';
 
-        $supplier = ! empty($data['supplier_id'])
-            ? ConstructionSupplier::query()->find((int) $data['supplier_id'])
-            : null;
-        $counterparty = trim((string) ($data['counterparty_name'] ?? $supplier?->name ?? 'Pihak Ketiga'));
+            $supplier = ! empty($data['supplier_id'])
+                ? ConstructionSupplier::query()->find((int) $data['supplier_id'])
+                : null;
+            $counterparty = trim((string) ($data['counterparty_name'] ?? $supplier?->name ?? 'Pihak Ketiga'));
 
-        return ConstructionDebt::query()->create([
-            'ref_no' => $this->nextMonthlyRef('construction_debts', $prefix, $date),
-            'project_id' => ! empty($data['project_id']) ? (int) $data['project_id'] : null,
-            'direction' => $direction,
-            'category' => (string) ($data['category'] ?? 'supplier'),
-            'supplier_id' => $supplier?->id,
-            'counterparty_name' => $counterparty !== '' ? $counterparty : 'Pihak Ketiga',
-            'reference_number' => ! empty($data['reference_number']) ? trim((string) $data['reference_number']) : null,
-            'transaction_date' => $date->format('Y-m-d'),
-            'due_date' => ! empty($data['due_date']) ? Carbon::parse((string) $data['due_date'])->format('Y-m-d') : null,
-            'total_amount' => (int) $data['total_amount'],
-            'paid_amount' => 0,
-            'notes' => ! empty($data['notes']) ? trim((string) $data['notes']) : null,
-            'source_type' => $data['source_type'] ?? 'manual',
-            'source_id' => $data['source_id'] ?? null,
-            'created_by' => $userId,
-        ]);
+            $debt = ConstructionDebt::query()->create([
+                'ref_no' => $this->nextMonthlyRef('construction_debts', $prefix, $date),
+                'project_id' => ! empty($data['project_id']) ? (int) $data['project_id'] : null,
+                'direction' => $direction,
+                'category' => (string) ($data['category'] ?? 'supplier'),
+                'supplier_id' => $supplier?->id,
+                'counterparty_name' => $counterparty !== '' ? $counterparty : 'Pihak Ketiga',
+                'reference_number' => ! empty($data['reference_number']) ? trim((string) $data['reference_number']) : null,
+                'transaction_date' => $date->format('Y-m-d'),
+                'due_date' => ! empty($data['due_date']) ? Carbon::parse((string) $data['due_date'])->format('Y-m-d') : null,
+                'total_amount' => (int) $data['total_amount'],
+                'paid_amount' => 0,
+                'notes' => ! empty($data['notes']) ? trim((string) $data['notes']) : null,
+                'source_type' => $data['source_type'] ?? 'manual',
+                'source_id' => $data['source_id'] ?? null,
+                'created_by' => $userId,
+            ]);
+
+            if ($recordMode === 'cash_in' && $direction === 'payable' && ! empty($data['account_id'])) {
+                $this->recordTransaction([
+                    'ref_no' => $debt->ref_no,
+                    'account_id' => (int) $data['account_id'],
+                    'project_id' => $debt->project_id,
+                    'transaction_date' => $date->format('Y-m-d'),
+                    'type' => 'income',
+                    'category' => 'lainnya',
+                    'amount' => (int) $debt->total_amount,
+                    'description' => "Pencairan Pinjaman / Hutang Baru ({$debt->ref_no}) — {$debt->counterparty_name}",
+                    'source_type' => 'debt_loan',
+                    'source_id' => $debt->id,
+                ], $userId);
+            }
+
+            return $debt;
+        });
     }
 
     /**
@@ -489,6 +509,23 @@ class ConstructionFinanceService
             ]);
 
             return $payment;
+        });
+    }
+
+    /**
+     * Delete a debt installment payment, remove its linked ledger transaction, and recalculate remaining balance.
+     */
+    public function deleteDebtPayment(ConstructionDebt $debt, ConstructionDebtPayment $payment): void
+    {
+        DB::transaction(function () use ($debt, $payment): void {
+            if ($payment->transaction_id) {
+                ConstructionTransaction::query()->where('id', $payment->transaction_id)->delete();
+            }
+
+            $payment->delete();
+
+            $newPaid = (int) $debt->payments()->sum('amount');
+            $debt->update(['paid_amount' => $newPaid]);
         });
     }
 

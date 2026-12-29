@@ -9,6 +9,7 @@ use App\Models\ConstructionEquipmentRental;
 use App\Models\ConstructionSubcontract;
 use App\Models\ConstructionSubcontractPayment;
 use App\Models\ConstructionTransaction;
+use App\Models\ConstructionWagePayroll;
 use App\Models\Employee;
 use App\Models\Project;
 use App\Models\User;
@@ -317,5 +318,179 @@ class ConstructionPhase3Test extends TestCase
         // Cross-project 404
         $this->actingAs($admin)->delete(route('construction.projects.subcontracts.destroy', [$projectB, $spkA]))->assertNotFound();
         $this->actingAs($admin)->delete(route('construction.projects.equipment.destroy', [$projectB, $rentalA]))->assertNotFound();
+    }
+
+    public function test_pnl_attributes_payroll_by_period_end_and_populates_all_section_kpis(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $phase3 = app(ConstructionPhase3Service::class);
+        $this->actingAs($admin)->post(route('construction.master-data.seed'))->assertRedirect();
+        $bank = ConstructionAccount::query()->where('account_type', 'bank')->firstOrFail();
+
+        $project = Project::factory()->create([
+            'project_code' => 'PRJ-099',
+            'name' => 'Proyek Akrual Gaji',
+            'project_type' => 'pembangunan',
+            'estimated_budget' => 500_000_000,
+            'owner_id' => $admin->id,
+        ]);
+
+        // Payroll for Nov 23-28, PAID in Dec 02 -> MUST count in November, NOT December
+        ConstructionWagePayroll::query()->create([
+            'ref_no' => 'PAY-1126-0001',
+            'project_id' => $project->id,
+            'period_start' => '2026-11-23',
+            'period_end' => '2026-11-28',
+            'payment_date' => '2026-12-02',
+            'cycle_type' => 'weekly',
+            'account_id' => $bank->id,
+            'gross_total' => 4_830_000,
+            'kasbon_deduction_total' => 0,
+            'net_paid_total' => 4_830_000,
+            'created_by' => $admin->id,
+        ]);
+        ConstructionTransaction::query()->create([
+            'ref_no' => 'PAY-1126-0001',
+            'account_id' => $bank->id,
+            'project_id' => $project->id,
+            'transaction_date' => '2026-12-02',
+            'type' => 'expense',
+            'category' => 'gaji_upah',
+            'amount' => 4_830_000,
+            'description' => 'Payroll Nov dibayar Des',
+            'source_type' => 'wage_payroll',
+        ]);
+
+        // Payroll for Dec 01-05, PAID in Dec 07 -> counts in December
+        ConstructionWagePayroll::query()->create([
+            'ref_no' => 'PAY-1226-0001',
+            'project_id' => $project->id,
+            'period_start' => '2026-12-01',
+            'period_end' => '2026-12-05',
+            'payment_date' => '2026-12-07',
+            'cycle_type' => 'weekly',
+            'account_id' => $bank->id,
+            'gross_total' => 13_785_000,
+            'kasbon_deduction_total' => 0,
+            'net_paid_total' => 13_785_000,
+            'created_by' => $admin->id,
+        ]);
+
+        $decReport = $phase3->buildProjectReportData($project, '2026-12-01', '2026-12-31', 0.0);
+        $this->assertSame(13_785_000, $decReport['current']['gaji_upah']);
+        $this->assertSame(4_830_000, $decReport['previous']['gaji_upah']);
+        $this->assertSame('2026-11-01', $decReport['prev_from']);
+        $this->assertSame('2026-11-30', $decReport['prev_to']);
+
+        // Confirm all 6 section_kpis keys exist
+        foreach (['purchases', 'attendance', 'payroll', 'payments', 'subcontracts', 'equipment'] as $key) {
+            $this->assertArrayHasKey($key, $decReport['section_kpis']);
+        }
+        $this->assertArrayHasKey('by_category', $decReport['outstanding_liabilities']);
+        $this->assertArrayHasKey('attendance_daily', $decReport['slices']);
+        $this->assertArrayHasKey('payroll_items', $decReport['slices']);
+    }
+
+    public function test_section_specific_report_pdf_csv_and_debt_loan_and_payment_delete(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $phase3 = app(ConstructionPhase3Service::class);
+        $this->actingAs($admin)->post(route('construction.master-data.seed'))->assertRedirect();
+        $bank = ConstructionAccount::query()->where('account_type', 'bank')->firstOrFail();
+
+        $project = Project::factory()->create([
+            'project_code' => 'PRJ-101',
+            'name' => 'Proyek Export & Hutang',
+            'project_type' => 'pembangunan',
+            'estimated_budget' => 250_000_000,
+            'owner_id' => $admin->id,
+        ]);
+
+        // 1. Verify tailored Blade PDF HTML per section
+        $reportData = $phase3->buildProjectReportData($project, '2026-12-01', '2026-12-31', 0.0);
+        $expectedHeadings = [
+            'purchases' => 'Riwayat Pembelian Material',
+            'attendance' => 'Rekapitulasi Absensi Per Pekerja',
+            'payroll' => 'Riwayat Penggajian Pekerja',
+            'payments' => 'Riwayat Pembayaran Klien',
+            'subcontracts' => 'Daftar Kontrak Subkontraktor (SPK)',
+            'equipment' => 'Daftar Sewa Alat Proyek',
+        ];
+        foreach ($expectedHeadings as $sec => $heading) {
+            $html = view('construction.project-report-pdf', [
+                'project' => $project,
+                'report' => $reportData,
+                'section' => $sec,
+                'office' => null,
+                'logoDataUri' => null,
+                'stampDataUri' => null,
+                'signatureDataUri' => null,
+            ])->render();
+            $this->assertStringContainsString($heading, $html, "PDF section {$sec} should render {$heading}");
+            $this->assertStringNotContainsString('Laporan Laba Rugi Komparatif', $html);
+        }
+
+        // Inline PDF streaming works
+        $inlinePdf = $this->actingAs($admin)->get(route('construction.projects.reports.pdf', [
+            'project' => $project->id,
+            'section' => 'attendance',
+            'from' => '2026-12-01',
+            'to' => '2026-12-31',
+            'inline' => 1,
+        ]));
+        $inlinePdf->assertOk();
+        $this->assertStringContainsString('inline;', (string) $inlinePdf->headers->get('content-disposition'));
+
+        // Section-specific CSV headers
+        $attCsv = $this->actingAs($admin)->get(route('construction.projects.reports.csv', [
+            'project' => $project->id,
+            'section' => 'attendance',
+            'from' => '2026-12-01',
+            'to' => '2026-12-31',
+        ]));
+        $attCsv->assertOk();
+        $this->assertStringContainsString('Total Hari', $attCsv->streamedContent());
+
+        // 2. Debt cash-in loan creates debt + income transaction
+        $this->actingAs($admin)->post(route('construction.debts.store'), [
+            'project_id' => $project->id,
+            'direction' => 'payable',
+            'category' => 'pinjaman',
+            'record_mode' => 'cash_in',
+            'account_id' => $bank->id,
+            'counterparty_name' => 'Pak Hendra',
+            'transaction_date' => '2026-12-10',
+            'due_date' => '2027-01-10',
+            'total_amount' => 25_000_000,
+            'notes' => 'Pinjaman modal kerja',
+        ])->assertRedirect();
+
+        $debt = ConstructionDebt::query()->where('counterparty_name', 'Pak Hendra')->firstOrFail();
+        $this->assertDatabaseHas('construction_transactions', [
+            'source_type' => 'debt_loan',
+            'source_id' => $debt->id,
+            'type' => 'income',
+            'amount' => 25_000_000,
+        ]);
+
+        // Record installment payment then delete it -> restores balance & removes tx
+        $this->actingAs($admin)->post(route('construction.debts.pay', $debt), [
+            'account_id' => $bank->id,
+            'payment_date' => '2026-12-15',
+            'amount' => 5_000_000,
+            'notes' => 'Cicilan 1',
+        ])->assertRedirect();
+
+        $debt->refresh();
+        $this->assertSame(20_000_000, $debt->remainingAmount());
+        $payment = $debt->payments()->firstOrFail();
+        $txId = $payment->transaction_id;
+
+        $this->actingAs($admin)
+            ->delete(route('construction.debts.payments.destroy', [$debt->id, $payment->id]))
+            ->assertRedirect();
+
+        $this->assertSame(25_000_000, $debt->fresh()->remainingAmount());
+        $this->assertDatabaseMissing('construction_transactions', ['id' => $txId]);
     }
 }

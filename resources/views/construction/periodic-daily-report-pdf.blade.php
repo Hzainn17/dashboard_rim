@@ -347,25 +347,24 @@
             color: #1e293b;
             white-space: nowrap;
         }
-        .status-check {
-            font-family: "DejaVu Sans", sans-serif;
-            font-size: 8.8px;
-            color: #475569;
+        .status-pill {
+            display: inline-block;
+            background: #ecfdf5;
+            border: 1px solid #a7f3d0;
+            border-radius: 10px;
+            padding: 3px 10px;
+            font-family: Helvetica, Arial, sans-serif;
+            font-size: 8.3px;
+            font-weight: bold;
+            color: #047857;
+            line-height: 1.2;
             white-space: nowrap;
         }
-        .check-ring {
-            display: inline-block;
+        .status-check-icon {
             font-family: "DejaVu Sans", sans-serif;
             font-size: 8px;
-            color: #0f766e;
-            border: 1px solid #64748b;
-            border-radius: 8px;
-            width: 11px;
-            height: 11px;
-            line-height: 10px;
-            text-align: center;
+            color: #059669;
             margin-right: 3px;
-            vertical-align: middle;
         }
 
         {{-- 3-Column Approval Signature Block --}}
@@ -762,9 +761,7 @@
                                     <td><span class="date-pill">{{ $entry['date_pill_en'] ?? $entry['date_short'] }}</span></td>
                                     <td>{{ $entry['weather_label_en'] ?? $entry['weather_label'] }}</td>
                                     <td>
-                                        <span class="status-check">
-                                            <span class="check-ring">&#10003;</span>Attached
-                                        </span>
+                                        <span class="status-pill"><span class="status-check-icon">&#10003;</span>Attached</span>
                                     </td>
                                     <td class="col-notes">{{ $entry['checklist_note'] ?? 'Exported from RIM Konstruksi' }}</td>
                                 </tr>

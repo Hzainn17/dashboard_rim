@@ -124,6 +124,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/hutang', [ConstructionController::class, 'debts'])->name('debts.index');
         Route::post('/hutang', [ConstructionController::class, 'storeDebt'])->name('debts.store');
         Route::post('/hutang/{debt}/bayar', [ConstructionController::class, 'storeDebtPayment'])->name('debts.pay');
+        Route::delete('/hutang/{debt}/bayar/{payment}', [ConstructionController::class, 'destroyDebtPayment'])->name('debts.payments.destroy');
         Route::delete('/hutang/{debt}', [ConstructionController::class, 'destroyDebt'])->name('debts.destroy');
 
         Route::get('/master-data', [ConstructionController::class, 'masterData'])->name('master-data.index');

@@ -270,7 +270,6 @@ export default function ConstructionProjectShow({
     const [txModal, setTxModal] = useState(false);
     const [cardModal, setCardModal] = useState(false);
     const [editingCard, setEditingCard] = useState<BankCardAccount | null>(null);
-    const [payDebtTarget, setPayDebtTarget] = useState<DebtRow | null>(null);
     const [hubPillarFilter, setHubPillarFilter] = useState<string>('all');
 
     // 1. Settings Form
@@ -317,14 +316,6 @@ export default function ConstructionProjectShow({
         category: 'operasional',
         amount: 0,
         description: '',
-    });
-
-    // 5. Pay Debt Form
-    const debtPayForm = useForm({
-        account_id: accounts[0]?.id ? String(accounts[0].id) : '',
-        payment_date: todayIso,
-        amount: 0,
-        notes: '',
     });
 
     const openPettyTopUpModal = () => {
@@ -415,7 +406,7 @@ export default function ConstructionProjectShow({
                 {
                     id: 'overview',
                     title: 'Overview Proyek',
-                    description: 'Ringkasan dana, Est. Margin, 7 pos pengeluaran, & aktivitas terbaru.',
+                    description: 'Ringkasan & margin',
                     stat:
                         canViewFinancials && metrics
                             ? `Est. Margin ${metrics.est_margin_percent}% · ${metrics.health}`
@@ -427,7 +418,7 @@ export default function ConstructionProjectShow({
                 {
                     id: 'daily-reports',
                     title: 'Laporan Harian (LHP)',
-                    description: 'Cuaca, pekerjaan harian + foto Sebelum/Sesudah, & auto-tarik absensi/belanja.',
+                    description: 'Laporan & foto harian',
                     stat: `${dailyReports.length} Laporan`,
                     icon: FileText,
                     iconBg: 'bg-cyan-50',
@@ -436,7 +427,7 @@ export default function ConstructionProjectShow({
                 {
                     id: 'reports',
                     title: 'Laporan & Export Proyek',
-                    description: 'Laba Rugi proyek, PPh 4(2) Final, rekap biaya per kategori & export PDF/Excel.',
+                    description: 'Laba rugi & ekspor',
                     stat: projectReport ? `Margin ${projectReport.margin_percent}%` : '8 Sub-Laporan',
                     icon: FileBarChart2,
                     iconBg: 'bg-violet-50',
@@ -452,7 +443,7 @@ export default function ConstructionProjectShow({
                 {
                     id: 'finance',
                     title: 'Keuangan Proyek',
-                    description: 'Mutasi Bank, Kas Lapangan (Petty Cash), Top-Up & saldo virtual proyek.',
+                    description: 'Kas, bank & mutasi',
                     stat: metrics ? `Saldo ${formatCompactRp(metrics.virtual_balance)}` : '0 Mutasi',
                     icon: Landmark,
                     iconBg: 'bg-emerald-50',
@@ -462,7 +453,7 @@ export default function ConstructionProjectShow({
                 {
                     id: 'payments',
                     title: 'Pembayaran Klien',
-                    description: 'Skema Termin, cicilan partial, Retensi %, & cetak Kwitansi PDF resmi.',
+                    description: 'Termin & kwitansi',
                     stat: metrics
                         ? `Masuk ${metrics.billing_percent}% · ${terms.length} Termin`
                         : `${terms.length} Termin`,
@@ -474,7 +465,7 @@ export default function ConstructionProjectShow({
                 {
                     id: 'debts',
                     title: 'Hutang & Piutang',
-                    description: 'Hutang supplier, subkon, sewa alat, jatuh tempo & bayar cicilan.',
+                    description: 'Kewajiban & jatuh tempo',
                     stat:
                         metrics && metrics.unpaid_payables > 0
                             ? `${activeDebtsCount} Aktif · ${formatCompactRp(metrics.unpaid_payables)}`
@@ -493,7 +484,7 @@ export default function ConstructionProjectShow({
                 {
                     id: 'purchases',
                     title: 'Pembelian Material',
-                    description: 'Input transaksi belanja (Lunas/Kredit), upload foto nota & riwayat.',
+                    description: 'Belanja & nota material',
                     stat: `${purchases.length} Nota · ${formatCompactRp(materialInventory.total_spend)}`,
                     icon: ShoppingCart,
                     iconBg: 'bg-amber-50',
@@ -502,7 +493,7 @@ export default function ConstructionProjectShow({
                 {
                     id: 'inventory',
                     title: 'Material Proyek',
-                    description: 'Rekap otomatis total volume masuk & harga rata-rata per jenis material.',
+                    description: 'Stok & volume masuk',
                     stat: `${materialInventory.item_types_count} Jenis · ${materialInventory.total_volume} unit`,
                     icon: Boxes,
                     iconBg: 'bg-indigo-50',
@@ -517,7 +508,7 @@ export default function ConstructionProjectShow({
                 {
                     id: 'team',
                     title: 'Tim Proyek (Tukang)',
-                    description: 'Daftar Mandor, Tukang, Kenek, alokasi kru & tarif upah harian proyek.',
+                    description: 'Daftar kru & tarif',
                     stat: `${projectWorkers.filter((w) => w.is_active).length} Kru Aktif`,
                     icon: HardHat,
                     iconBg: 'bg-orange-50',
@@ -526,7 +517,7 @@ export default function ConstructionProjectShow({
                 {
                     id: 'attendance',
                     title: 'Absensi Pekerja',
-                    description: 'Workstation harian Jam Masuk → Jam Pulang, lembur & potongan half-day.',
+                    description: 'Kehadiran & lembur',
                     stat: `${workerAttendances.length} Log Absensi`,
                     icon: ClipboardCheck,
                     iconBg: 'bg-sky-50',
@@ -535,7 +526,7 @@ export default function ConstructionProjectShow({
                 {
                     id: 'payroll',
                     title: 'Upah Pekerja & Kasbon',
-                    description: 'Rekap mingguan, pencairan kasbon & auto-potong kasbon saat gajian.',
+                    description: 'Gaji & potongan kasbon',
                     stat: `${wagePayrolls.length} Payroll · ${workerAdvances.filter((a) => a.remaining_amount > 0).length} Kasbon`,
                     icon: Banknote,
                     iconBg: 'bg-emerald-50',
@@ -545,7 +536,7 @@ export default function ConstructionProjectShow({
                 {
                     id: 'subcontractors',
                     title: 'Subkon & Borongan (SPK)',
-                    description: 'Kontrak borongan/volume, retensi & jadwal termin bersyarat progress %.',
+                    description: 'Kontrak SPK & progres',
                     stat: `${subcontracts.filter((s) => s.status === 'active').length} SPK Aktif`,
                     icon: Handshake,
                     iconBg: 'bg-amber-50',
@@ -561,7 +552,7 @@ export default function ConstructionProjectShow({
                 {
                     id: 'equipment',
                     title: 'Sewa Alat',
-                    description: 'Rental alat berat/mesin per jam/hari/minggu/bulan & jadwal pengembalian.',
+                    description: 'Rental & jadwal kembali',
                     stat: `${equipmentRentals.filter((e) => e.status === 'active').length} Aktif`,
                     icon: Wrench,
                     iconBg: 'bg-cyan-50',
@@ -859,7 +850,7 @@ export default function ConstructionProjectShow({
                                             }
                                         }}
                                         className={cn(
-                                            'group flex min-h-[176px] flex-col justify-between rounded-2xl border p-5 text-left transition-all duration-200',
+                                            'group flex min-h-[146px] flex-col justify-between rounded-2xl border p-4 text-left transition-all duration-200',
                                             isUpcoming
                                                 ? 'cursor-not-allowed border-dashed border-slate-200 bg-slate-50/70 opacity-75'
                                                 : cn(
@@ -872,15 +863,15 @@ export default function ConstructionProjectShow({
                                             <div className="flex items-start justify-between gap-2">
                                                 <span
                                                     className={cn(
-                                                        'flex h-10 w-10 items-center justify-center rounded-xl shadow-xs transition-transform duration-200 group-hover:scale-105',
+                                                        'flex h-9 w-9 items-center justify-center rounded-xl shadow-xs transition-transform duration-200 group-hover:scale-105',
                                                         theme.box,
                                                     )}
                                                 >
-                                                    <Icon className="h-5 w-5" />
+                                                    <Icon className="h-4.5 w-4.5" />
                                                 </span>
                                                 <span
                                                     className={cn(
-                                                        'rounded-md px-2 py-0.5 text-[9.5px] font-bold tracking-wider uppercase',
+                                                        'rounded-md px-2 py-0.5 text-[9px] font-bold tracking-wider uppercase',
                                                         isUpcoming
                                                             ? 'bg-slate-200/80 text-slate-600'
                                                             : pillarMeta.badge,
@@ -889,27 +880,25 @@ export default function ConstructionProjectShow({
                                                     {isUpcoming ? card.upcoming : card.pillar}
                                                 </span>
                                             </div>
-                                            <h3 className="mt-3.5 text-[14.5px] font-bold text-slate-900">
+                                            <h3 className="mt-3 text-[14px] font-bold tracking-tight text-slate-900">
                                                 {card.title}
                                             </h3>
-                                            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500">
+                                            <p className="mt-0.5 truncate text-[11.5px] text-slate-400">
                                                 {card.description}
                                             </p>
                                         </div>
 
-                                        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                                        <div className="mt-3.5 flex items-center justify-between border-t border-slate-100 pt-2.5">
                                             <span className="font-num truncate pr-2 text-[11.5px] font-semibold text-slate-700">
                                                 {card.stat}
                                             </span>
                                             {!isUpcoming && (
-                                                <span
+                                                <ArrowRight
                                                     className={cn(
-                                                        'inline-flex shrink-0 items-center gap-0.5 text-[11.5px] font-semibold text-slate-500 transition-transform group-hover:translate-x-0.5',
+                                                        'h-4 w-4 shrink-0 text-slate-300 transition-all duration-200 group-hover:translate-x-1',
                                                         theme.footer,
                                                     )}
-                                                >
-                                                    Buka <ArrowRight className="h-3.5 w-3.5" />
-                                                </span>
+                                                />
                                             )}
                                         </div>
                                     </button>
@@ -1018,21 +1007,14 @@ export default function ConstructionProjectShow({
                 {tab === 'debts' && canViewFinancials && (
                     <ProjectDebtsTab
                         projectId={project.id}
+                        projectCode={project.project_code}
                         projectName={project.name}
                         todayIso={todayIso}
                         clientReceivable={metrics?.client_receivable ?? 0}
                         debts={debts}
                         suppliers={suppliers}
+                        accounts={accounts}
                         onBackToHub={() => openModule('hub')}
-                        onOpenPayDebt={(d) => {
-                            setPayDebtTarget(d);
-                            debtPayForm.setData({
-                                account_id: accounts[0]?.id ? String(accounts[0].id) : '',
-                                payment_date: todayIso,
-                                amount: d.remaining_amount,
-                                notes: '',
-                            });
-                        }}
                     />
                 )}
 
@@ -1131,6 +1113,7 @@ export default function ConstructionProjectShow({
                         projectId={project.id}
                         projectCode={project.project_code}
                         projectName={project.name}
+                        clientName={project.client_name}
                         contractValue={metrics?.contract_value ?? project.estimated_budget ?? 0}
                         report={projectReport}
                         onBackToHub={() => openModule('hub')}
@@ -1513,88 +1496,6 @@ export default function ConstructionProjectShow({
                                 </button>
                                 <button type="submit" disabled={txForm.processing} className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white">
                                     Simpan Mutasi
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
-
-            {/* MODAL: BAYAR HUTANG */}
-            {payDebtTarget && (
-                <div
-                    onClick={() => setPayDebtTarget(null)}
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
-                >
-                    <div
-                        onClick={(e) => e.stopPropagation()}
-                        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl"
-                    >
-                        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                            <h2 className="text-sm font-bold text-slate-900">
-                                Bayar Hutang {payDebtTarget.ref_no}
-                            </h2>
-                            <button type="button" onClick={() => setPayDebtTarget(null)} className="text-slate-400">
-                                <X className="h-4 w-4" />
-                            </button>
-                        </div>
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                debtPayForm.post(route('construction.debts.pay', payDebtTarget.id), {
-                                    preserveScroll: true,
-                                    onSuccess: () => setPayDebtTarget(null),
-                                });
-                            }}
-                            className="space-y-3.5 p-5"
-                        >
-                            <p className="rounded-xl bg-slate-50 p-3 text-xs">
-                                {payDebtTarget.counterparty_name} · Sisa:{' '}
-                                <strong className="font-num text-rose-600">{formatRp(payDebtTarget.remaining_amount)}</strong>
-                            </p>
-                            <div>
-                                <label className="text-xs font-semibold text-slate-700">Rekening / Kas *</label>
-                                <select
-                                    required
-                                    value={debtPayForm.data.account_id}
-                                    onChange={(e) => debtPayForm.setData('account_id', e.target.value)}
-                                    className="mt-1 h-9 w-full rounded-xl border bg-white px-2.5 text-xs"
-                                >
-                                    {accounts.map((a) => (
-                                        <option key={a.id} value={a.id}>
-                                            {a.code} · {a.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Nominal *</label>
-                                    <RupiahInput
-                                        min={1}
-                                        max={payDebtTarget.remaining_amount}
-                                        required
-                                        value={debtPayForm.data.amount}
-                                        onValueChange={(val) => debtPayForm.setData('amount', val)}
-                                        className="mt-1 h-9 w-full rounded-xl border px-2.5 text-xs font-bold"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Tanggal *</label>
-                                    <ConstructionDatePicker
-                                        required
-                                        value={debtPayForm.data.payment_date}
-                                        onChange={(val) => debtPayForm.setData('payment_date', val)}
-                                        className="mt-1 h-9 w-full rounded-xl border px-2.5 text-xs"
-                                    />
-                                </div>
-                            </div>
-                            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-                                <button type="button" onClick={() => setPayDebtTarget(null)} className="rounded-full border px-4 py-2 text-xs">
-                                    Batal
-                                </button>
-                                <button type="submit" disabled={debtPayForm.processing} className="rounded-full bg-emerald-600 px-5 py-2 text-xs font-semibold text-white">
-                                    Konfirmasi Bayar
                                 </button>
                             </div>
                         </form>

@@ -322,6 +322,12 @@ export interface ProjectReportPnL {
     net_profit: number;
 }
 
+export interface ReportSparkPoint {
+    label: string;
+    range: string;
+    value: number;
+}
+
 export interface ProjectReportData {
     date_from: string;
     date_to: string;
@@ -334,7 +340,8 @@ export interface ProjectReportData {
     deltas: Record<string, number | null>;
     margin_percent: number;
     cost_to_contract_percent: number;
-    sparklines: Array<{ label: string; revenue: number; expenses: number; net_profit: number }>;
+    sparklines: Array<{ label: string; range?: string; revenue: number; expenses: number; net_profit: number }>;
+    bucket_ranges?: Array<{ label: string; range: string }>;
     outstanding_liabilities: {
         items: Array<{
             ref_no: string;
@@ -343,14 +350,182 @@ export interface ProjectReportData {
             due_date: string;
             remaining_amount: number;
         }>;
+        by_category?: Array<{ label: string; amount: number; count: number }>;
         total: number;
     };
+    section_kpis?: {
+        purchases: {
+            total_orders: number;
+            total_value: number;
+            total_tax: number;
+            unpaid_remaining: number;
+            sparkline_orders: ReportSparkPoint[];
+            sparkline_values: ReportSparkPoint[];
+        };
+        attendance: {
+            present_records: number;
+            absent_records: number;
+            total_overtime_hours: number;
+            registered_workers: number;
+            full_attendance_workers: number;
+            partial_attendance_workers: number;
+            zero_attendance_workers: number;
+            sparkline_present: ReportSparkPoint[];
+            sparkline_absent: ReportSparkPoint[];
+            sparkline_overtime: ReportSparkPoint[];
+        };
+        payroll: {
+            total_items: number;
+            gross_total: number;
+            deduction_total: number;
+            net_total: number;
+            with_deduction_count: number;
+            without_deduction_count: number;
+            sparkline_count: ReportSparkPoint[];
+            sparkline_gross: ReportSparkPoint[];
+            sparkline_net: ReportSparkPoint[];
+        };
+        payments: {
+            total_received: number;
+            tx_count: number;
+            termin_total: number;
+            termin_count: number;
+            termin_avg: number;
+            retention_total: number;
+            retention_count: number;
+            retention_avg: number;
+            other_total: number;
+            other_count: number;
+            other_avg: number;
+            sparkline_received: ReportSparkPoint[];
+        };
+        subcontracts: {
+            total_contracts: number;
+            completed_contracts: number;
+            total_value: number;
+            avg_value: number;
+            paid_in_period: number;
+            paid_percent: number;
+            fully_paid_count: number;
+            remaining_total: number;
+            remaining_percent: number;
+            unpaid_count: number;
+            sparkline_contracts: ReportSparkPoint[];
+        };
+        equipment: {
+            total_rentals: number;
+            total_estimate: number;
+            remaining_total: number;
+            paid_in_period: number;
+            sparkline_rentals: ReportSparkPoint[];
+        };
+    };
     slices: {
-        purchases: Array<{ ref_no: string; date: string; supplier_name: string; payment_type: string; total_amount: number }>;
-        attendance: Array<{ worker_code: string; worker_name: string; h: number; s: number; i: number; a: number; overtime_hours: number; total_wage: number }>;
-        payrolls: Array<{ ref_no: string; date: string; period: string; gross_total: number; kasbon_deduction_total: number; net_paid_total: number }>;
-        payments: Array<{ ref_no: string; date: string; term_name: string; account_name: string; amount: number }>;
-        subcontracts: Array<{ ref_no: string; vendor_name: string; scope_title: string; status: string; progress_percent: number; contract_value: number; paid_amount: number; remaining_amount: number }>;
-        equipments: Array<{ ref_no: string; equipment_name: string; vendor_name: string; period: string; status: string; total_cost: number }>;
+        purchases: Array<{
+            ref_no: string;
+            date: string;
+            invoice_number?: string;
+            supplier_name: string;
+            subtotal?: number;
+            discount_amount?: number;
+            tax_amount?: number;
+            total_amount: number;
+            paid_amount?: number;
+            remaining_amount?: number;
+            account_name?: string;
+            payment_type: string;
+            status_label?: string;
+        }>;
+        attendance: Array<{
+            worker_code: string;
+            worker_name: string;
+            role_label?: string;
+            h: number;
+            s: number;
+            i: number;
+            a: number;
+            total_days?: number;
+            overtime_hours: number;
+            total_wage: number;
+        }>;
+        attendance_daily?: Array<{
+            id: number;
+            date: string;
+            worker_name: string;
+            role_label: string;
+            status: string;
+            status_label: string;
+            clock_in: string;
+            clock_out: string;
+            overtime_hours: number;
+            overtime_wage: number;
+            total_wage: number;
+        }>;
+        payrolls: Array<{
+            ref_no: string;
+            date: string;
+            period: string;
+            gross_total: number;
+            kasbon_deduction_total: number;
+            net_paid_total: number;
+        }>;
+        payroll_items?: Array<{
+            id: number;
+            period_end: string;
+            period_end_formatted: string;
+            worker_name: string;
+            role_label: string;
+            ptkp_status: string;
+            cycle_label: string;
+            gross_wage: number;
+            kasbon_deduction: number;
+            net_wage: number;
+            status_label: string;
+            payment_date_formatted: string;
+        }>;
+        payments: Array<{
+            ref_no: string;
+            date: string;
+            client_name?: string;
+            category_label?: string;
+            term_name: string;
+            account_name: string;
+            reference_number?: string;
+            amount: number;
+        }>;
+        subcontracts: Array<{
+            ref_no: string;
+            vendor_name: string;
+            scope_title: string;
+            start_date?: string;
+            end_date?: string;
+            status: string;
+            status_label?: string;
+            progress_percent: number;
+            contract_value: number;
+            paid_amount: number;
+            paid_in_period?: number;
+            remaining_amount: number;
+            retention_percent?: number;
+            retention_amount?: number;
+            terms_paid_count?: number;
+            terms_total_count?: number;
+        }>;
+        equipments: Array<{
+            ref_no: string;
+            equipment_name: string;
+            vendor_name: string;
+            quantity?: number;
+            unit_rate?: number;
+            rental_unit_label?: string;
+            start_date?: string;
+            end_date?: string;
+            period: string;
+            status: string;
+            status_label?: string;
+            total_cost: number;
+            paid_in_period?: number;
+            remaining_amount?: number;
+        }>;
     };
 }

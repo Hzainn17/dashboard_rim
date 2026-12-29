@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\ConstructionDebt;
 use App\Models\ConstructionEquipment;
 use App\Models\ConstructionEquipmentRental;
+use App\Models\ConstructionProjectWorker;
 use App\Models\ConstructionPurchase;
 use App\Models\ConstructionSubcontract;
 use App\Models\ConstructionSubcontractPayment;
@@ -13,6 +14,8 @@ use App\Models\ConstructionSubcontractTerm;
 use App\Models\ConstructionSupplier;
 use App\Models\ConstructionTransaction;
 use App\Models\ConstructionWagePayroll;
+use App\Models\ConstructionWagePayrollItem;
+use App\Models\ConstructionWorker;
 use App\Models\ConstructionWorkerAttendance;
 use App\Models\Project;
 use Illuminate\Support\Carbon;
@@ -426,8 +429,18 @@ class ConstructionPhase3Service
         }
 
         $daysCount = max(1, (int) $from->diffInDays($to) + 1);
-        $prevTo = $from->copy()->subDay()->endOfDay();
-        $prevFrom = $prevTo->copy()->subDays($daysCount - 1)->startOfDay();
+        $isFullCalendarMonth = $from->day === 1
+            && $from->year === $to->year
+            && $from->month === $to->month
+            && $to->day === $from->copy()->endOfMonth()->day;
+
+        if ($isFullCalendarMonth) {
+            $prevFrom = $from->copy()->subMonthNoOverflow()->startOfMonth();
+            $prevTo = $prevFrom->copy()->endOfMonth();
+        } else {
+            $prevTo = $from->copy()->subDay()->endOfDay();
+            $prevFrom = $prevTo->copy()->subDays($daysCount - 1)->startOfDay();
+        }
 
         $pphRateClamped = max(0.0, min(20.0, $pphRate));
         $current = $this->summarizePeriodPnL($project, $from, $to, $pphRateClamped);
@@ -437,8 +450,10 @@ class ConstructionPhase3Service
             ? ($cur === 0 ? 0.0 : null)
             : round((($cur - $prev) / abs($prev)) * 100, 1);
 
-        // 4-bucket M1-M4 sparkline inside [from, to]
+        // Shared 4-bucket M1-M4 date windows inside [from, to]
+        $buckets = [];
         $sparklines = [];
+        $bucketRanges = [];
         for ($i = 0; $i < 4; $i++) {
             $bStart = $from->copy()->addDays((int) floor($daysCount * $i / 4))->startOfDay();
             $bEnd = $i === 3
@@ -447,9 +462,19 @@ class ConstructionPhase3Service
             if ($bEnd->lt($bStart)) {
                 $bEnd = $bStart->copy()->endOfDay();
             }
+            $label = 'M'.($i + 1);
+            $rangeLabel = $bStart->format('d M') === $bEnd->format('d M')
+                ? $bStart->format('d M')
+                : ($bStart->month === $bEnd->month
+                    ? $bStart->format('d').'–'.$bEnd->format('d M')
+                    : $bStart->format('d M').'–'.$bEnd->format('d M'));
+            $buckets[] = ['label' => $label, 'range' => $rangeLabel, 'start' => $bStart, 'end' => $bEnd];
+            $bucketRanges[] = ['label' => $label, 'range' => $rangeLabel];
+
             $pnl = $this->summarizePeriodPnL($project, $bStart, $bEnd, $pphRateClamped);
             $sparklines[] = [
-                'label' => 'M'.($i + 1),
+                'label' => $label,
+                'range' => $rangeLabel,
                 'revenue' => $pnl['total_revenue'],
                 'expenses' => $pnl['total_expenses'],
                 'net_profit' => $pnl['net_profit'],
@@ -457,12 +482,14 @@ class ConstructionPhase3Service
         }
 
         // Unfiltered Hutang Outstanding Snapshot
-        $outstandingDebts = ConstructionDebt::query()
+        $outstandingDebtsRaw = ConstructionDebt::query()
             ->where('project_id', $project->id)
             ->where('direction', 'payable')
             ->orderBy('due_date')
             ->get()
-            ->filter(fn (ConstructionDebt $d): bool => $d->remainingAmount() > 0)
+            ->filter(fn (ConstructionDebt $d): bool => $d->remainingAmount() > 0);
+
+        $outstandingDebts = $outstandingDebtsRaw
             ->map(fn (ConstructionDebt $d): array => [
                 'ref_no' => $d->ref_no,
                 'category' => $d->category,
@@ -494,106 +521,366 @@ class ConstructionPhase3Service
                 'remaining_amount' => $s->remainingAmount(),
             ])->values()->all();
 
-        $outstandingTotal = (int) collect($outstandingDebts)->sum('remaining_amount')
-            + (int) collect($subcontractOutstanding)->sum('remaining_amount');
+        $allOutstandingItems = array_merge($outstandingDebts, $subcontractOutstanding);
+        $outstandingTotal = (int) collect($allOutstandingItems)->sum('remaining_amount');
 
-        // Filtered section slices
-        $purchases = ConstructionPurchase::query()
+        $categoryLabelMap = fn (string $cat): string => match ($cat) {
+            'pembelian_material', 'material' => 'Hutang Pembelian Material',
+            'subkon', 'subkon_spk' => 'Hutang Subkontraktor',
+            'sewa_alat' => 'Hutang Sewa Alat',
+            default => 'Hutang Lainnya',
+        };
+        $outstandingByCategory = collect($allOutstandingItems)
+            ->groupBy(fn (array $it): string => $categoryLabelMap((string) $it['category']))
+            ->map(fn ($grp, string $lbl): array => [
+                'label' => $lbl,
+                'amount' => (int) $grp->sum('remaining_amount'),
+                'count' => $grp->count(),
+            ])
+            ->values()
+            ->all();
+
+        // 1. PURCHASES (filtered)
+        $purchasesModels = ConstructionPurchase::query()
+            ->with(['account:id,name', 'debt'])
             ->where('project_id', $project->id)
             ->whereDate('purchase_date', '>=', $from->format('Y-m-d'))
             ->whereDate('purchase_date', '<=', $to->format('Y-m-d'))
             ->orderByDesc('purchase_date')
-            ->get()
-            ->map(fn (ConstructionPurchase $p): array => [
+            ->orderByDesc('id')
+            ->get();
+
+        $purchases = $purchasesModels->map(function (ConstructionPurchase $p): array {
+            $total = (int) $p->total_amount;
+            $debt = $p->debt;
+            $paid = $p->payment_type === 'cash'
+                ? $total
+                : ($debt ? min($total, (int) $debt->paid_amount) : 0);
+            $remaining = max(0, $total - $paid);
+            $status = $remaining <= 0 ? 'Paid' : ($paid > 0 ? 'Partial' : 'Unpaid');
+
+            return [
                 'ref_no' => $p->ref_no,
                 'date' => $p->purchase_date->format('d M Y'),
+                'invoice_number' => $p->invoice_number ?: '-',
                 'supplier_name' => $p->supplier_name,
+                'subtotal' => (int) ($p->subtotal ?: $total),
+                'discount_amount' => (int) $p->discount_amount,
+                'tax_amount' => 0,
+                'total_amount' => $total,
+                'paid_amount' => $paid,
+                'remaining_amount' => $remaining,
+                'account_name' => $p->account?->name ?: ($p->payment_type === 'credit' ? 'Hutang / Tempo' : 'Kas/Bank'),
                 'payment_type' => $p->payment_type,
-                'total_amount' => (int) $p->total_amount,
-            ])->values()->all();
+                'status_label' => $status,
+            ];
+        })->values()->all();
 
-        $attendanceSummary = ConstructionWorkerAttendance::query()
+        $purchaseSparkOrders = [];
+        $purchaseSparkValues = [];
+        foreach ($buckets as $b) {
+            $inB = $purchasesModels->filter(fn (ConstructionPurchase $p): bool => $p->purchase_date->between($b['start'], $b['end']));
+            $purchaseSparkOrders[] = ['label' => $b['label'], 'range' => $b['range'], 'value' => $inB->count()];
+            $purchaseSparkValues[] = ['label' => $b['label'], 'range' => $b['range'], 'value' => (int) $inB->sum('total_amount')];
+        }
+
+        // 2. ATTENDANCE (filtered)
+        $attendanceModels = ConstructionWorkerAttendance::query()
             ->with('worker:id,code,name,role_type')
             ->where('project_id', $project->id)
             ->whereDate('attendance_date', '>=', $from->format('Y-m-d'))
             ->whereDate('attendance_date', '<=', $to->format('Y-m-d'))
-            ->get()
+            ->orderByDesc('attendance_date')
+            ->orderBy('worker_id')
+            ->get();
+
+        $roleLabelOf = fn (?string $rt): string => ConstructionWorker::ROLE_TYPES[$rt ?? ''] ?? ucfirst((string) ($rt ?: 'Pekerja'));
+        $attStatusLabelOf = fn (string $st): string => match ($st) {
+            'present' => 'hadir',
+            'half_day' => 'setengah hari',
+            'sick' => 'sakit',
+            'permit' => 'izin',
+            'absent' => 'alpa',
+            default => $st,
+        };
+
+        $attendanceSummary = $attendanceModels
             ->groupBy('worker_id')
-            ->map(function ($group): array {
+            ->map(function ($group) use ($roleLabelOf): array {
                 $first = $group->first();
+                $h = $group->whereIn('status', ['present', 'half_day'])->count();
+                $s = $group->where('status', 'sick')->count();
+                $i = $group->where('status', 'permit')->count();
+                $a = $group->where('status', 'absent')->count();
 
                 return [
                     'worker_code' => $first?->worker?->code ?? '',
                     'worker_name' => $first?->worker?->name ?? 'Pekerja',
-                    'h' => $group->whereIn('status', ['present', 'half_day'])->count(),
-                    's' => $group->where('status', 'sick')->count(),
-                    'i' => $group->where('status', 'permit')->count(),
-                    'a' => $group->where('status', 'absent')->count(),
+                    'role_label' => $roleLabelOf($first?->worker?->role_type),
+                    'h' => $h,
+                    's' => $s,
+                    'i' => $i,
+                    'a' => $a,
+                    'total_days' => $h + $s + $i + $a,
                     'overtime_hours' => round((float) $group->sum('overtime_hours'), 2),
                     'total_wage' => (int) $group->sum('total_wage'),
                 ];
-            })->values()->all();
+            })->sortBy('worker_name')->values()->all();
 
-        $payrolls = ConstructionWagePayroll::query()
+        $attendanceDaily = $attendanceModels->map(fn (ConstructionWorkerAttendance $att): array => [
+            'id' => $att->id,
+            'date' => $att->attendance_date->format('d M Y'),
+            'worker_name' => $att->worker?->name ?? 'Pekerja',
+            'role_label' => $roleLabelOf($att->worker?->role_type),
+            'status' => $att->status,
+            'status_label' => $attStatusLabelOf($att->status),
+            'clock_in' => $att->clock_in ? substr((string) $att->clock_in, 0, 5) : '-',
+            'clock_out' => $att->clock_out ? substr((string) $att->clock_out, 0, 5) : '-',
+            'overtime_hours' => round((float) $att->overtime_hours, 2),
+            'overtime_wage' => (int) $att->overtime_wage,
+            'total_wage' => (int) $att->total_wage,
+        ])->values()->all();
+
+        $registeredWorkerIds = ConstructionProjectWorker::query()
             ->where('project_id', $project->id)
-            ->whereDate('payment_date', '>=', $from->format('Y-m-d'))
-            ->whereDate('payment_date', '<=', $to->format('Y-m-d'))
-            ->orderByDesc('payment_date')
-            ->get()
-            ->map(fn (ConstructionWagePayroll $pay): array => [
-                'ref_no' => $pay->ref_no,
-                'date' => $pay->payment_date->format('d M Y'),
-                'period' => $pay->period_start->format('d M').' – '.$pay->period_end->format('d M Y'),
-                'gross_total' => (int) $pay->gross_total,
-                'kasbon_deduction_total' => (int) $pay->kasbon_deduction_total,
-                'net_paid_total' => (int) $pay->net_paid_total,
-            ])->values()->all();
+            ->where('is_active', true)
+            ->pluck('worker_id')
+            ->all();
+        $registeredWorkersCount = max(count($registeredWorkerIds), count($attendanceSummary));
 
-        $payments = $project->constructionClientPayments()
+        $fullAttendanceWorkers = 0;
+        $partialAttendanceWorkers = 0;
+        $zeroAttendanceWorkers = 0;
+        $seenSummaryWorkerIds = [];
+        foreach ($attendanceModels->groupBy('worker_id') as $wId => $wRows) {
+            $seenSummaryWorkerIds[] = (int) $wId;
+            $presentCnt = $wRows->whereIn('status', ['present', 'half_day'])->count();
+            $absentCnt = $wRows->whereIn('status', ['sick', 'permit', 'absent'])->count();
+            if ($presentCnt > 0 && $absentCnt === 0) {
+                $fullAttendanceWorkers++;
+            } elseif ($presentCnt > 0) {
+                $partialAttendanceWorkers++;
+            } else {
+                $zeroAttendanceWorkers++;
+            }
+        }
+        $neverRecordedCount = max(0, count(array_diff($registeredWorkerIds, $seenSummaryWorkerIds)));
+        $zeroAttendanceWorkers += $neverRecordedCount;
+
+        $attSparkPresent = [];
+        $attSparkAbsent = [];
+        $attSparkOvertime = [];
+        foreach ($buckets as $b) {
+            $inB = $attendanceModels->filter(fn (ConstructionWorkerAttendance $att): bool => $att->attendance_date->between($b['start'], $b['end']));
+            $attSparkPresent[] = ['label' => $b['label'], 'range' => $b['range'], 'value' => $inB->whereIn('status', ['present', 'half_day'])->count()];
+            $attSparkAbsent[] = ['label' => $b['label'], 'range' => $b['range'], 'value' => $inB->whereIn('status', ['sick', 'permit', 'absent'])->count()];
+            $attSparkOvertime[] = ['label' => $b['label'], 'range' => $b['range'], 'value' => round((float) $inB->sum('overtime_hours'), 1)];
+        }
+
+        // 3. PAYROLL (filtered by period_end to align with Holsite accrual period)
+        $payrollModels = ConstructionWagePayroll::query()
+            ->with(['items.worker:id,ptkp_status,role_type'])
+            ->where('project_id', $project->id)
+            ->whereDate('period_end', '>=', $from->format('Y-m-d'))
+            ->whereDate('period_end', '<=', $to->format('Y-m-d'))
+            ->orderByDesc('period_end')
+            ->orderByDesc('id')
+            ->get();
+
+        $payrolls = $payrollModels->map(fn (ConstructionWagePayroll $pay): array => [
+            'ref_no' => $pay->ref_no,
+            'date' => $pay->payment_date->format('d M Y'),
+            'period' => $pay->period_start->format('d M').' – '.$pay->period_end->format('d M Y'),
+            'gross_total' => (int) $pay->gross_total,
+            'kasbon_deduction_total' => (int) $pay->kasbon_deduction_total,
+            'net_paid_total' => (int) $pay->net_paid_total,
+        ])->values()->all();
+
+        $payrollItems = [];
+        $withDeductionCount = 0;
+        $withoutDeductionCount = 0;
+        foreach ($payrollModels as $pay) {
+            $cycleLabel = match ($pay->cycle_type) {
+                'monthly' => 'Bulanan',
+                'daily' => 'Harian',
+                default => 'Mingguan',
+            };
+            foreach ($pay->items as $pi) {
+                /** @var ConstructionWagePayrollItem $pi */
+                $ded = (int) $pi->kasbon_deduction + (int) $pi->other_deduction + (int) $pi->pph21_amount;
+                if ($ded > 0) {
+                    $withDeductionCount++;
+                } else {
+                    $withoutDeductionCount++;
+                }
+                $payrollItems[] = [
+                    'id' => $pi->id,
+                    'period_end' => $pay->period_end->format('Y-m-d'),
+                    'period_end_formatted' => $pay->period_end->format('d M Y'),
+                    'worker_name' => $pi->worker_name,
+                    'role_label' => $pi->role_label ?: $roleLabelOf($pi->worker?->role_type),
+                    'ptkp_status' => $pi->worker?->ptkp_status ?: 'TK/0',
+                    'cycle_label' => $cycleLabel,
+                    'gross_wage' => (int) $pi->gross_wage,
+                    'kasbon_deduction' => (int) $pi->kasbon_deduction,
+                    'net_wage' => (int) $pi->net_wage,
+                    'status_label' => 'Paid',
+                    'payment_date_formatted' => $pay->payment_date->format('d M Y'),
+                ];
+            }
+        }
+
+        $payrollSparkCount = [];
+        $payrollSparkGross = [];
+        $payrollSparkNet = [];
+        foreach ($buckets as $b) {
+            $inB = $payrollModels->filter(fn (ConstructionWagePayroll $p): bool => $p->period_end->between($b['start'], $b['end']));
+            $itemCountB = (int) $inB->sum(fn (ConstructionWagePayroll $p): int => $p->items->count());
+            $payrollSparkCount[] = ['label' => $b['label'], 'range' => $b['range'], 'value' => $itemCountB];
+            $payrollSparkGross[] = ['label' => $b['label'], 'range' => $b['range'], 'value' => (int) $inB->sum('gross_total')];
+            $payrollSparkNet[] = ['label' => $b['label'], 'range' => $b['range'], 'value' => (int) $inB->sum('net_paid_total')];
+        }
+
+        // 4. CLIENT PAYMENTS (filtered)
+        $paymentModels = $project->constructionClientPayments()
             ->with(['term:id,name', 'account:id,name'])
             ->whereDate('payment_date', '>=', $from->format('Y-m-d'))
             ->whereDate('payment_date', '<=', $to->format('Y-m-d'))
-            ->get()
-            ->map(fn ($cp): array => [
-                'ref_no' => $cp->ref_no,
-                'date' => $cp->payment_date->format('d M Y'),
-                'term_name' => $cp->term?->name ?? 'Termin',
-                'account_name' => $cp->account?->name ?? 'Kas/Bank',
-                'amount' => (int) $cp->amount,
-            ])->values()->all();
+            ->orderByDesc('payment_date')
+            ->orderByDesc('id')
+            ->get();
 
-        $subcontracts = ConstructionSubcontract::query()
-            ->with('payments')
+        $classifyPaymentCategory = function ($cp): string {
+            $termName = mb_strtolower((string) ($cp->term?->name ?? ''));
+            if (str_contains($termName, 'retensi')) {
+                return 'Retensi';
+            }
+            if ($cp->term_id) {
+                return 'Termin';
+            }
+
+            return 'Lainnya';
+        };
+
+        $payments = $paymentModels->map(fn ($cp): array => [
+            'ref_no' => $cp->ref_no,
+            'date' => $cp->payment_date->format('d M Y'),
+            'client_name' => $project->client_name ?: '-',
+            'category_label' => $classifyPaymentCategory($cp),
+            'term_name' => $cp->term?->name ?? 'Termin',
+            'account_name' => $cp->account?->name ?? 'Kas/Bank',
+            'reference_number' => $cp->reference_number ?: '-',
+            'amount' => (int) $cp->amount,
+        ])->values()->all();
+
+        $terminPayments = $paymentModels->filter(fn ($cp): bool => $classifyPaymentCategory($cp) === 'Termin');
+        $retentionPayments = $paymentModels->filter(fn ($cp): bool => $classifyPaymentCategory($cp) === 'Retensi');
+        $otherPayments = $paymentModels->filter(fn ($cp): bool => $classifyPaymentCategory($cp) === 'Lainnya');
+
+        $paySparkReceived = [];
+        foreach ($buckets as $b) {
+            $inB = $paymentModels->filter(fn ($cp): bool => $cp->payment_date->between($b['start'], $b['end']));
+            $paySparkReceived[] = ['label' => $b['label'], 'range' => $b['range'], 'value' => (int) $inB->sum('amount')];
+        }
+
+        // 5. SUBCONTRACTS
+        $subcontractModels = ConstructionSubcontract::query()
+            ->with(['terms', 'payments'])
             ->where('project_id', $project->id)
             ->orderByDesc('start_date')
-            ->get()
-            ->map(fn (ConstructionSubcontract $s): array => [
+            ->get();
+
+        $subcontracts = $subcontractModels->map(function (ConstructionSubcontract $s) use ($from, $to): array {
+            $paidInPeriod = (int) $s->payments
+                ->filter(fn ($sp): bool => $sp->payment_date && $sp->payment_date->between($from, $to))
+                ->sum('amount');
+            $retentionAmount = (int) round((int) $s->contract_value * ((float) $s->retention_percent / 100));
+            $termsTotal = $s->terms->count();
+            $termsPaid = $s->terms->filter(fn ($t): bool => $s->payments->where('term_id', $t->id)->sum('amount') >= (int) $t->amount && (int) $t->amount > 0)->count();
+
+            return [
                 'ref_no' => $s->ref_no,
                 'vendor_name' => $s->vendor_name,
                 'scope_title' => $s->scope_title,
+                'start_date' => $s->start_date->format('d M Y'),
+                'end_date' => $s->end_date?->format('d M Y') ?? '-',
                 'status' => $s->status,
+                'status_label' => match ($s->status) {
+                    'completed' => 'Selesai',
+                    'cancelled' => 'Dibatalkan',
+                    default => 'Aktif',
+                },
                 'progress_percent' => (int) $s->progress_percent,
                 'contract_value' => (int) $s->contract_value,
                 'paid_amount' => $s->paidAmount(),
+                'paid_in_period' => $paidInPeriod,
                 'remaining_amount' => $s->remainingAmount(),
-            ])->values()->all();
+                'retention_percent' => (float) $s->retention_percent,
+                'retention_amount' => $retentionAmount,
+                'terms_paid_count' => $termsPaid,
+                'terms_total_count' => $termsTotal,
+            ];
+        })->values()->all();
 
-        $equipments = ConstructionEquipmentRental::query()
+        $subTotalVal = (int) $subcontractModels->sum('contract_value');
+        $subPaidInPeriod = (int) collect($subcontracts)->sum('paid_in_period');
+        $subRemainingTotal = (int) collect($subcontracts)->sum('remaining_amount');
+        $subSparkContracts = [];
+        foreach ($buckets as $b) {
+            $cntB = $subcontractModels->filter(fn (ConstructionSubcontract $s): bool => $s->start_date->between($b['start'], $b['end']))->count();
+            $subSparkContracts[] = ['label' => $b['label'], 'range' => $b['range'], 'value' => $cntB];
+        }
+
+        // 6. EQUIPMENT RENTALS
+        $equipmentModels = ConstructionEquipmentRental::query()
+            ->with('debt')
             ->where('project_id', $project->id)
             ->whereDate('start_date', '>=', $from->format('Y-m-d'))
             ->whereDate('start_date', '<=', $to->format('Y-m-d'))
             ->orderByDesc('start_date')
-            ->get()
-            ->map(fn (ConstructionEquipmentRental $r): array => [
+            ->get();
+
+        $equipments = $equipmentModels->map(function (ConstructionEquipmentRental $r): array {
+            $total = (int) $r->total_cost;
+            $paid = $r->payment_type === 'cash'
+                ? $total
+                : ($r->debt ? min($total, (int) $r->debt->paid_amount) : 0);
+            $rem = max(0, $total - $paid);
+
+            return [
                 'ref_no' => $r->ref_no,
                 'equipment_name' => $r->equipment_name,
                 'vendor_name' => $r->vendor_name,
+                'quantity' => (float) $r->quantity,
+                'unit_rate' => (int) $r->unit_rate,
+                'rental_unit_label' => ConstructionEquipmentRental::RENTAL_UNITS[$r->rental_unit] ?? $r->rental_unit,
+                'start_date' => $r->start_date->format('d M Y'),
+                'end_date' => $r->end_date->format('d M Y'),
                 'period' => $r->start_date->format('d M').' – '.$r->end_date->format('d M Y'),
                 'status' => $r->status,
-                'total_cost' => (int) $r->total_cost,
-            ])->values()->all();
+                'status_label' => ConstructionEquipmentRental::STATUSES[$r->status] ?? $r->status,
+                'total_cost' => $total,
+                'paid_in_period' => $paid,
+                'remaining_amount' => $rem,
+            ];
+        })->values()->all();
+
+        $eqSparkRentals = [];
+        foreach ($buckets as $b) {
+            $cntB = $equipmentModels->filter(fn (ConstructionEquipmentRental $r): bool => $r->start_date->between($b['start'], $b['end']))->count();
+            $eqSparkRentals[] = ['label' => $b['label'], 'range' => $b['range'], 'value' => $cntB];
+        }
 
         $contractValue = (int) ($project->estimated_budget ?? 0);
+        $payrollGrossTotal = (int) $payrollModels->sum('gross_total');
+        $payrollDeductionTotal = (int) $payrollModels->sum('kasbon_deduction_total')
+            + (int) $payrollModels->sum('other_deduction_total')
+            + (int) $payrollModels->sum('pph21_total');
+        $payrollNetTotal = (int) $payrollModels->sum('net_paid_total');
+
+        $eqEstimateTotal = (int) collect($equipments)->sum('total_cost');
+        $eqPaidTotal = (int) collect($equipments)->sum('paid_in_period');
+        $eqRemainingTotal = (int) collect($equipments)->sum('remaining_amount');
 
         return [
             'date_from' => $from->format('Y-m-d'),
@@ -622,14 +909,85 @@ class ConstructionPhase3Service
                 ? round(($current['total_expenses'] / $contractValue) * 100, 1)
                 : 0.0,
             'sparklines' => $sparklines,
+            'bucket_ranges' => $bucketRanges,
             'outstanding_liabilities' => [
-                'items' => array_merge($outstandingDebts, $subcontractOutstanding),
+                'items' => $allOutstandingItems,
+                'by_category' => $outstandingByCategory,
                 'total' => $outstandingTotal,
+            ],
+            'section_kpis' => [
+                'purchases' => [
+                    'total_orders' => $purchasesModels->count(),
+                    'total_value' => (int) $purchasesModels->sum('total_amount'),
+                    'total_tax' => 0,
+                    'unpaid_remaining' => (int) collect($purchases)->sum('remaining_amount'),
+                    'sparkline_orders' => $purchaseSparkOrders,
+                    'sparkline_values' => $purchaseSparkValues,
+                ],
+                'attendance' => [
+                    'present_records' => $attendanceModels->whereIn('status', ['present', 'half_day'])->count(),
+                    'absent_records' => $attendanceModels->whereIn('status', ['sick', 'permit', 'absent'])->count(),
+                    'total_overtime_hours' => round((float) $attendanceModels->sum('overtime_hours'), 1),
+                    'registered_workers' => $registeredWorkersCount,
+                    'full_attendance_workers' => $fullAttendanceWorkers,
+                    'partial_attendance_workers' => $partialAttendanceWorkers,
+                    'zero_attendance_workers' => $zeroAttendanceWorkers,
+                    'sparkline_present' => $attSparkPresent,
+                    'sparkline_absent' => $attSparkAbsent,
+                    'sparkline_overtime' => $attSparkOvertime,
+                ],
+                'payroll' => [
+                    'total_items' => count($payrollItems),
+                    'gross_total' => $payrollGrossTotal,
+                    'deduction_total' => $payrollDeductionTotal,
+                    'net_total' => $payrollNetTotal,
+                    'with_deduction_count' => $withDeductionCount,
+                    'without_deduction_count' => $withoutDeductionCount,
+                    'sparkline_count' => $payrollSparkCount,
+                    'sparkline_gross' => $payrollSparkGross,
+                    'sparkline_net' => $payrollSparkNet,
+                ],
+                'payments' => [
+                    'total_received' => (int) $paymentModels->sum('amount'),
+                    'tx_count' => $paymentModels->count(),
+                    'termin_total' => (int) $terminPayments->sum('amount'),
+                    'termin_count' => $terminPayments->count(),
+                    'termin_avg' => $terminPayments->count() > 0 ? (int) round($terminPayments->avg('amount')) : 0,
+                    'retention_total' => (int) $retentionPayments->sum('amount'),
+                    'retention_count' => $retentionPayments->count(),
+                    'retention_avg' => $retentionPayments->count() > 0 ? (int) round($retentionPayments->avg('amount')) : 0,
+                    'other_total' => (int) $otherPayments->sum('amount'),
+                    'other_count' => $otherPayments->count(),
+                    'other_avg' => $otherPayments->count() > 0 ? (int) round($otherPayments->avg('amount')) : 0,
+                    'sparkline_received' => $paySparkReceived,
+                ],
+                'subcontracts' => [
+                    'total_contracts' => $subcontractModels->count(),
+                    'completed_contracts' => $subcontractModels->where('status', 'completed')->count(),
+                    'total_value' => $subTotalVal,
+                    'avg_value' => $subcontractModels->count() > 0 ? (int) round($subcontractModels->avg('contract_value')) : 0,
+                    'paid_in_period' => $subPaidInPeriod,
+                    'paid_percent' => $subTotalVal > 0 ? round(($subPaidInPeriod / $subTotalVal) * 100, 0) : 0,
+                    'fully_paid_count' => collect($subcontracts)->filter(fn (array $s): bool => $s['remaining_amount'] <= 0)->count(),
+                    'remaining_total' => $subRemainingTotal,
+                    'remaining_percent' => $subTotalVal > 0 ? round(($subRemainingTotal / $subTotalVal) * 100, 0) : 0,
+                    'unpaid_count' => collect($subcontracts)->filter(fn (array $s): bool => $s['remaining_amount'] > 0)->count(),
+                    'sparkline_contracts' => $subSparkContracts,
+                ],
+                'equipment' => [
+                    'total_rentals' => count($equipments),
+                    'total_estimate' => $eqEstimateTotal,
+                    'remaining_total' => $eqRemainingTotal,
+                    'paid_in_period' => $eqPaidTotal,
+                    'sparkline_rentals' => $eqSparkRentals,
+                ],
             ],
             'slices' => [
                 'purchases' => $purchases,
                 'attendance' => $attendanceSummary,
+                'attendance_daily' => $attendanceDaily,
                 'payrolls' => $payrolls,
+                'payroll_items' => $payrollItems,
                 'payments' => $payments,
                 'subcontracts' => $subcontracts,
                 'equipments' => $equipments,
@@ -661,12 +1019,12 @@ class ConstructionPhase3Service
             ->whereIn('type', ['income', 'expense'])
             ->whereDate('transaction_date', '>=', $from->format('Y-m-d'))
             ->whereDate('transaction_date', '<=', $to->format('Y-m-d'))
-            ->get(['type', 'category', 'amount']);
+            ->get(['type', 'category', 'amount', 'source_type']);
 
         $clientIncome = 0;
         $otherIncome = 0;
         $material = 0;
-        $labor = 0;
+        $manualLabor = 0;
         $subkon = 0;
         $equipment = 0;
         $operational = 0;
@@ -682,7 +1040,8 @@ class ConstructionPhase3Service
             } elseif ($tx->type === 'expense') {
                 match ($tx->category) {
                     'pembelian_material' => $material += $amt,
-                    'gaji_upah', 'kasbon' => $labor += $amt,
+                    'gaji_upah' => ($tx->source_type !== 'wage_payroll') ? $manualLabor += $amt : null,
+                    'kasbon' => null,
                     'subkon' => $subkon += $amt,
                     'sewa_alat' => $equipment += $amt,
                     default => $operational += $amt,
@@ -690,6 +1049,14 @@ class ConstructionPhase3Service
             }
         }
 
+        // Align Gaji & Upah accrual period with Holsite: attribute payroll gross_total by period_end
+        $payrollGross = (int) ConstructionWagePayroll::query()
+            ->where('project_id', $project->id)
+            ->whereDate('period_end', '>=', $from->format('Y-m-d'))
+            ->whereDate('period_end', '<=', $to->format('Y-m-d'))
+            ->sum('gross_total');
+
+        $labor = $payrollGross + $manualLabor;
         $totalRevenue = $clientIncome + $otherIncome;
         $pphFinal = (int) round($totalRevenue * ($pphRate / 100));
         $totalExpenses = $material + $labor + $subkon + $equipment + $operational + $pphFinal;
