@@ -579,6 +579,11 @@ class ConstructionGlobalController extends Controller
         $periodPreset = (string) $request->query('period_preset', 'weekly');
         $statusFilter = (string) $request->query('status', 'all');
 
+        $weekLabelOverride = mb_substr(trim((string) $request->query('week_label', '')), 0, 60);
+        $preparedByName = mb_substr(trim((string) $request->query('prepared_by_name', 'Rindi Eka Putri')), 0, 100) ?: 'Rindi Eka Putri';
+        $approvedByName = mb_substr(trim((string) $request->query('approved_by_name', 'Rahman Hakim')), 0, 100) ?: 'Rahman Hakim';
+        $checkedByName = mb_substr(trim((string) $request->query('checked_by_name', 'Reza Hardi')), 0, 100) ?: 'Reza Hardi';
+
         $reportIds = collect((array) $request->query('report_ids', []))
             ->map(fn ($v): int => (int) $v)
             ->filter(fn (int $id): bool => $id > 0)
@@ -595,7 +600,7 @@ class ConstructionGlobalController extends Controller
 
         $query = ConstructionDailyReport::query()
             ->with([
-                'project:id,name,project_code,client_name,location,progress_percent',
+                'project:id,name,project_code,client_name,location,progress_percent,start_date',
                 'creator:id,name',
             ])
             ->whereIn('project_id', $accessibleProjectIds);
@@ -652,11 +657,62 @@ class ConstructionGlobalController extends Controller
             default => ConstructionDailyReport::WEATHERS[$key ?? ''] ?? ($key ?: '-'),
         };
 
+        $enDaysTitle = [
+            Carbon::SUNDAY => 'Sunday',
+            Carbon::MONDAY => 'Monday',
+            Carbon::TUESDAY => 'Tuesday',
+            Carbon::WEDNESDAY => 'Wednesday',
+            Carbon::THURSDAY => 'Thursday',
+            Carbon::FRIDAY => 'Friday',
+            Carbon::SATURDAY => 'Saturday',
+        ];
+        $enMonthsShort = [
+            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
+            5 => 'May', 6 => 'Jun', 7 => 'Jul', 8 => 'Aug',
+            9 => 'Sep', 10 => 'Oct', 11 => 'Nov', 12 => 'Dec',
+        ];
+        $enMonthsUpper = [
+            1 => 'JANUARY', 2 => 'FEBRUARY', 3 => 'MARCH', 4 => 'APRIL',
+            5 => 'MAY', 6 => 'JUNE', 7 => 'JULY', 8 => 'AUGUST',
+            9 => 'SEPTEMBER', 10 => 'OCTOBER', 11 => 'NOVEMBER', 12 => 'DECEMBER',
+        ];
+        $enMonthsUpperShort = [
+            1 => 'JAN', 2 => 'FEB', 3 => 'MAR', 4 => 'APR',
+            5 => 'MAY', 6 => 'JUN', 7 => 'JUL', 8 => 'AUG',
+            9 => 'SEP', 10 => 'OCT', 11 => 'NOV', 12 => 'DEC',
+        ];
+        $weatherLabelEnOf = fn (?string $key): string => match ($key) {
+            'cerah' => 'Sunny',
+            'berawan' => 'Cloudy',
+            'hujan_ringan' => 'Rainy',
+            'hujan_deras' => 'Heavy Rain',
+            default => 'Cloudy',
+        };
+        $formatCoverDateRange = function (?Carbon $minDate, ?Carbon $maxDate) use ($enMonthsUpper, $enMonthsUpperShort): string {
+            if (! $minDate) {
+                return '-';
+            }
+            if (! $maxDate || $minDate->equalTo($maxDate)) {
+                return $minDate->format('j').' '.($enMonthsUpper[(int) $minDate->month] ?? strtoupper($minDate->format('F'))).' '.$minDate->format('Y');
+            }
+            if ($minDate->year === $maxDate->year && $minDate->month === $maxDate->month) {
+                return $minDate->format('j').' - '.$maxDate->format('j').' '.($enMonthsUpper[(int) $minDate->month] ?? strtoupper($minDate->format('F'))).' '.$minDate->format('Y');
+            }
+            if ($minDate->year === $maxDate->year) {
+                return $minDate->format('d').' '.($enMonthsUpperShort[(int) $minDate->month] ?? '').' - '.$maxDate->format('d').' '.($enMonthsUpperShort[(int) $maxDate->month] ?? '').' '.$minDate->format('Y');
+            }
+
+            return $minDate->format('d').' '.($enMonthsUpperShort[(int) $minDate->month] ?? '').' '.$minDate->format('Y').' - '.$maxDate->format('d').' '.($enMonthsUpperShort[(int) $maxDate->month] ?? '').' '.$maxDate->format('Y');
+        };
+
         $periodTitle = match ($periodPreset) {
             'monthly' => 'Laporan Progres Bulanan',
             'weekly' => 'Laporan Progres Mingguan',
             default => 'Kompilasi Laporan Harian Proyek',
         };
+
+        $coverTitleLine1 = 'weekly';
+        $coverTitleLine2 = 'daily report';
 
         $groups = [];
         foreach ($reports->groupBy('project_id') as $groupReports) {
@@ -717,9 +773,13 @@ class ConstructionGlobalController extends Controller
                     'ref_no' => $rep->ref_no,
                     'date_iso' => $dStr,
                     'day_name' => $rd ? ($idDaysTitle[$rd->dayOfWeek] ?? '') : '',
+                    'day_name_en' => $rd ? ($enDaysTitle[$rd->dayOfWeek] ?? '') : '',
                     'date_long' => $formatIndoLong($rd),
                     'date_short' => $rd ? $rd->format('d/m/Y') : '-',
+                    'date_pill_en' => $rd ? (($enMonthsShort[(int) $rd->month] ?? $rd->format('M')).' '.$rd->format('j, Y')) : '-',
                     'weather_label' => $wLabel,
+                    'weather_label_en' => $weatherLabelEnOf($rep->weather_morning),
+                    'checklist_note' => 'Exported from RIM Konstruksi',
                     'progress_percent' => $rep->progress_percent,
                     'work_summary' => $rep->work_summary ?? '',
                     'work_items' => $workItems,
@@ -740,6 +800,17 @@ class ConstructionGlobalController extends Controller
             $maxDate = $groupReports->max('report_date');
             $latestProgress = $groupReports->last()?->progress_percent ?? $proj->progress_percent ?? 0;
 
+            if ($weekLabelOverride !== '') {
+                $computedWeekLabel = $weekLabelOverride;
+            } elseif ($periodPreset === 'monthly' && $minDate) {
+                $computedWeekLabel = ($enMonthsUpper[(int) $minDate->month] ?? strtoupper($minDate->format('F'))).' '.$minDate->format('Y');
+            } elseif ($proj->start_date && $minDate) {
+                $weekNum = max(1, (int) floor($proj->start_date->copy()->startOfDay()->diffInDays($minDate->copy()->startOfDay(), false) / 7) + 1);
+                $computedWeekLabel = 'WEEK '.str_pad((string) $weekNum, 2, '0', STR_PAD_LEFT);
+            } else {
+                $computedWeekLabel = 'WEEK '.str_pad((string) ($minDate ? $minDate->weekOfMonth : 1), 2, '0', STR_PAD_LEFT);
+            }
+
             $groups[] = [
                 'project' => $proj,
                 'project_code' => $proj->resolvedProjectCode(),
@@ -756,6 +827,8 @@ class ConstructionGlobalController extends Controller
                 'avg_workers_present' => count($entries) > 0 ? round($totalWorkersSum / count($entries), 1) : 0,
                 'total_purchases_count' => $totalPurchasesCount,
                 'total_purchases_spend' => $totalPurchasesSpend,
+                'week_label' => $computedWeekLabel,
+                'cover_date_range' => $formatCoverDateRange($minDate, $maxDate),
                 'date_range_label' => ($minDate && $maxDate && $minDate->equalTo($maxDate))
                     ? $formatIndoLong($minDate)
                     : $formatIndoLong($minDate).' – '.$formatIndoLong($maxDate),
@@ -765,8 +838,11 @@ class ConstructionGlobalController extends Controller
 
         $office = OfficeSetting::current();
         $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
+        $coverWaveDataUri = $this->resolveBrandAssetDataUri('rim-cover-wave.png');
         $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
         $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
+        $adminProjectSigDataUri = $this->resolveBrandAssetDataUri('rim-signature-admin-project.png');
+        $siteSupervisorSigDataUri = $this->resolveBrandAssetDataUri('rim-signature-site-supervisor.png');
 
         $slugPart = count($groups) === 1
             ? Str::slug($groups[0]['project_code'].'-'.$periodPreset)
@@ -775,14 +851,24 @@ class ConstructionGlobalController extends Controller
 
         $pdf = Pdf::loadView('construction.periodic-daily-report-pdf', [
             'periodTitle' => $periodTitle,
+            'coverTitleLine1' => $coverTitleLine1,
+            'coverTitleLine2' => $coverTitleLine2,
             'isClientVersion' => $isClientVersion,
             'includePhotos' => $includePhotos,
             'groups' => $groups,
             'generatedDateLong' => $formatIndoLong(Carbon::today()),
             'office' => $office,
             'logoDataUri' => $logoDataUri,
+            'coverWaveDataUri' => $coverWaveDataUri,
             'stampDataUri' => $stampDataUri,
             'signatureDataUri' => $signatureDataUri,
+            'adminProjectSigDataUri' => $adminProjectSigDataUri,
+            'siteSupervisorSigDataUri' => $siteSupervisorSigDataUri,
+            'signers' => [
+                'prepared_by_name' => $preparedByName,
+                'approved_by_name' => $approvedByName,
+                'checked_by_name' => $checkedByName,
+            ],
         ])->setPaper('a4', 'portrait');
 
         return $request->boolean('inline')
@@ -791,14 +877,20 @@ class ConstructionGlobalController extends Controller
     }
 
     /**
-     * Serve private brand assets (official stamp/signature) to authorized construction workspace admins.
+     * Serve private brand assets (official stamp/signature/cover wave) to authorized construction workspace admins.
      */
     public function brandAsset(Request $request, string $filename): BinaryFileResponse
     {
         $this->authorizeWorkspace($request);
 
         $safeName = basename($filename);
-        abort_unless(in_array($safeName, ['rim-stamp.png', 'rim-signature.png'], true), 404);
+        abort_unless(in_array($safeName, [
+            'rim-stamp.png',
+            'rim-signature.png',
+            'rim-signature-admin-project.png',
+            'rim-signature-site-supervisor.png',
+            'rim-cover-wave.png',
+        ], true), 404);
 
         $path = resource_path("assets/brand/{$safeName}");
         abort_unless(is_file($path), 404);
@@ -810,7 +902,8 @@ class ConstructionGlobalController extends Controller
 
     private function resolveDataUri(string $relativePath): ?string
     {
-        $path = public_path(ltrim($relativePath, '/'));
+        $pathOnly = parse_url($relativePath, PHP_URL_PATH) ?: $relativePath;
+        $path = public_path(ltrim($pathOnly, '/'));
         if (! is_file($path)) {
             return null;
         }

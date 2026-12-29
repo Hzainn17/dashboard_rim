@@ -1,16 +1,20 @@
 import * as React from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePage } from '@inertiajs/react';
 import {
     Building2,
     CalendarRange,
+    CheckCircle2,
     CheckSquare,
+    ChevronDown,
+    ChevronUp,
     Download,
     ExternalLink,
     FileSpreadsheet,
     FileText,
     Minus,
     MoveHorizontal,
+    PenLine,
     Plus,
     Square,
     Users,
@@ -77,6 +81,160 @@ const ID_MONTHS_LONG = [
     'November',
     'Desember',
 ];
+
+const EN_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const EN_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const EN_MONTHS_UPPER = [
+    'JANUARY',
+    'FEBRUARY',
+    'MARCH',
+    'APRIL',
+    'MAY',
+    'JUNE',
+    'JULY',
+    'AUGUST',
+    'SEPTEMBER',
+    'OCTOBER',
+    'NOVEMBER',
+    'DECEMBER',
+];
+const EN_MONTHS_UPPER_SHORT = [
+    'JAN',
+    'FEB',
+    'MAR',
+    'APR',
+    'MAY',
+    'JUN',
+    'JUL',
+    'AUG',
+    'SEP',
+    'OCT',
+    'NOV',
+    'DEC',
+];
+
+function parseIsoParts(iso: string): { y: number; m: number; d: number } | null {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+        return null;
+    }
+    const [y, m, d] = iso.split('-').map(Number);
+    return { y, m, d };
+}
+
+function getDayNameEn(iso: string): string {
+    const p = parseIsoParts(iso);
+    if (!p) return '-';
+    return EN_DAYS[new Date(p.y, p.m - 1, p.d).getDay()] ?? '-';
+}
+
+function formatDatePillEn(iso: string): string {
+    const p = parseIsoParts(iso);
+    if (!p) return iso || '-';
+    return `${EN_MONTHS_SHORT[p.m - 1] ?? ''} ${p.d}, ${p.y}`;
+}
+
+function formatCoverDateRange(firstIso: string, lastIso: string): string {
+    const a = parseIsoParts(firstIso);
+    const b = parseIsoParts(lastIso);
+    if (!a) return '-';
+    if (!b || firstIso === lastIso) {
+        return `${a.d} ${EN_MONTHS_UPPER[a.m - 1] ?? ''} ${a.y}`;
+    }
+    if (a.y === b.y && a.m === b.m) {
+        return `${a.d} - ${b.d} ${EN_MONTHS_UPPER[a.m - 1] ?? ''} ${a.y}`;
+    }
+    if (a.y === b.y) {
+        return `${String(a.d).padStart(2, '0')} ${EN_MONTHS_UPPER_SHORT[a.m - 1] ?? ''} - ${String(b.d).padStart(2, '0')} ${EN_MONTHS_UPPER_SHORT[b.m - 1] ?? ''} ${a.y}`;
+    }
+    return `${String(a.d).padStart(2, '0')} ${EN_MONTHS_UPPER_SHORT[a.m - 1] ?? ''} ${a.y} - ${String(b.d).padStart(2, '0')} ${EN_MONTHS_UPPER_SHORT[b.m - 1] ?? ''} ${b.y}`;
+}
+
+function getWeatherEn(key: string): string {
+    switch (key) {
+        case 'cerah':
+            return 'Sunny';
+        case 'berawan':
+            return 'Cloudy';
+        case 'hujan_ringan':
+            return 'Rainy';
+        case 'hujan_deras':
+            return 'Heavy Rain';
+        default:
+            return 'Cloudy';
+    }
+}
+
+function getInitials(name: string): string {
+    return (
+        name
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((w) => w[0]?.toUpperCase() ?? '')
+            .join('') || 'RK'
+    );
+}
+
+function ScaledA4Sheet({
+    scale,
+    baseWidth = 794,
+    minHeight = 1122,
+    children,
+}: {
+    scale: number;
+    baseWidth?: number;
+    minHeight?: number;
+    children: React.ReactNode;
+}) {
+    const innerRef = useRef<HTMLDivElement>(null);
+    const [measuredHeight, setMeasuredHeight] = useState(minHeight);
+
+    useEffect(() => {
+        const el = innerRef.current;
+        if (!el) return;
+        const measure = () => {
+            setMeasuredHeight(Math.max(minHeight, el.scrollHeight));
+        };
+        measure();
+        const ro = new ResizeObserver(measure);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, [minHeight, children]);
+
+    return (
+        <div
+            style={{
+                width: Math.round(baseWidth * scale),
+                height: Math.round(measuredHeight * scale),
+            }}
+            className="relative overflow-hidden rounded-lg border border-slate-200/80 bg-white shadow-[0_8px_30px_-8px_rgba(15,23,42,0.14)]"
+        >
+            <div
+                ref={innerRef}
+                style={{
+                    width: baseWidth,
+                    minHeight,
+                    transform: `scale(${scale})`,
+                    transformOrigin: 'top left',
+                }}
+                className="bg-white"
+            >
+                {children}
+            </div>
+        </div>
+    );
+}
+
+function computeAutoWeekLabel(firstIso: string, periodPresetParam: 'weekly' | 'monthly' | 'custom'): string {
+    const p = parseIsoParts(firstIso);
+    if (!p) return 'WEEK 01';
+    if (periodPresetParam === 'monthly') {
+        return `${EN_MONTHS_UPPER[p.m - 1] ?? ''} ${p.y}`;
+    }
+    const weekOfMonth = Math.max(1, Math.ceil(p.d / 7));
+    return `WEEK ${String(weekOfMonth).padStart(2, '0')}`;
+}
 
 function toIso(d: Date): string {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -168,7 +326,12 @@ export function PeriodicDailyReportModal({
     const [includePhotos, setIncludePhotos] = useState(true);
     const [selectedProjectIds, setSelectedProjectIds] = useState<number[]>([]);
     const [selectedReportIds, setSelectedReportIds] = useState<number[]>([]);
-    const [zoom, setZoom] = useState(65);
+    const [zoom, setZoom] = useState(55);
+    const [showCoverSettings, setShowCoverSettings] = useState(false);
+    const [weekLabel, setWeekLabel] = useState('');
+    const [preparedByName, setPreparedByName] = useState('Rindi Eka Putri');
+    const [approvedByName, setApprovedByName] = useState('Rahman Hakim');
+    const [checkedByName, setCheckedByName] = useState('Reza Hardi');
 
     useEffect(() => {
         if (!open) {
@@ -182,7 +345,12 @@ export function PeriodicDailyReportModal({
         setStatusFilter('all');
         setAudience('client');
         setIncludePhotos(true);
-        setZoom(65);
+        setZoom(55);
+        setShowCoverSettings(false);
+        setWeekLabel('');
+        setPreparedByName('Rindi Eka Putri');
+        setApprovedByName('Rahman Hakim');
+        setCheckedByName('Reza Hardi');
         setSelectedReportIds(reports.map((r) => r.id));
     }, [open, projects, reports]);
 
@@ -284,6 +452,9 @@ export function PeriodicDailyReportModal({
                 avg_workers: entries.length > 0 ? (workersSum / entries.length).toFixed(1) : '0',
                 total_purchases_count: totalPurchasesCount,
                 total_purchases_spend: totalPurchasesSpend,
+                first_date: first.report_date,
+                last_date: last.report_date,
+                cover_date_range: formatCoverDateRange(first.report_date, last.report_date),
                 date_range_label: dateRangeLabel,
                 entries,
             };
@@ -297,12 +468,8 @@ export function PeriodicDailyReportModal({
               ? 'weekly'
               : 'custom';
 
-    const periodTitle =
-        periodPresetParam === 'monthly'
-            ? 'Laporan Progres Bulanan'
-            : periodPresetParam === 'weekly'
-              ? 'Laporan Progres Mingguan'
-              : 'Kompilasi Laporan Harian Proyek';
+    const coverTitleLine1 = 'weekly';
+    const coverTitleLine2 = 'daily report';
 
     const buildExportUrl = (inline: boolean): string => {
         const params = new URLSearchParams();
@@ -315,6 +482,18 @@ export function PeriodicDailyReportModal({
         }
         if (dateTo) {
             params.set('date_to', dateTo);
+        }
+        if (weekLabel.trim()) {
+            params.set('week_label', weekLabel.trim());
+        }
+        if (preparedByName.trim()) {
+            params.set('prepared_by_name', preparedByName.trim());
+        }
+        if (approvedByName.trim()) {
+            params.set('approved_by_name', approvedByName.trim());
+        }
+        if (checkedByName.trim()) {
+            params.set('checked_by_name', checkedByName.trim());
         }
         selectedProjectIds.forEach((pid) => params.append('project_ids[]', String(pid)));
         selectedReportIds.forEach((rid) => params.append('report_ids[]', String(rid)));
@@ -353,7 +532,10 @@ export function PeriodicDailyReportModal({
 
     const scale = zoom / 100;
     const basePaperWidth = 794;
-    const todayLong = formatDateLongIndo(toIso(new Date()));
+    const basePaperHeight = 1122;
+    const scaledPaperWidth = Math.round(basePaperWidth * scale);
+    const scaledPaperHeight = Math.round(basePaperHeight * scale);
+    const totalEstimatedPages = groupedPreview.reduce((acc, g) => acc + 2 + g.entries.length, 0);
 
     return (
         <div
@@ -567,6 +749,74 @@ export function PeriodicDailyReportModal({
                                 />
                                 Sertakan foto dokumentasi Sebelum/Sesudah
                             </label>
+
+                            {/* Collapsible Cover & 3-Signature Settings */}
+                            <div className="rounded-xl border border-slate-200/80 bg-slate-50/60">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowCoverSettings((v) => !v)}
+                                    className="flex w-full items-center justify-between px-3 py-2 text-[11px] font-semibold text-slate-700 hover:text-slate-900"
+                                >
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <PenLine className="h-3.5 w-3.5 text-slate-500" />
+                                        Cover &amp; 3 Tanda Tangan
+                                    </span>
+                                    {showCoverSettings ? (
+                                        <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+                                    ) : (
+                                        <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                                    )}
+                                </button>
+                                {showCoverSettings && (
+                                    <div className="space-y-2 border-t border-slate-200/70 px-3 py-2.5 text-[10.5px]">
+                                        <div>
+                                            <label className="mb-1 block font-semibold text-slate-500">
+                                                Label Periode (Opsional)
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={weekLabel}
+                                                onChange={(e) => setWeekLabel(e.target.value)}
+                                                placeholder="Otomatis, mis. WEEK 02"
+                                                className="h-7 w-full rounded-lg border border-slate-200 bg-white px-2 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="mb-1 block font-semibold text-slate-500">
+                                                Prepared By (Admin Project)
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={preparedByName}
+                                                onChange={(e) => setPreparedByName(e.target.value)}
+                                                className="h-7 w-full rounded-lg border border-slate-200 bg-white px-2 text-[11px] text-slate-800 focus:border-blue-500 focus:outline-none"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="mb-1 block font-semibold text-slate-500">
+                                                Approved By (Founder &amp; Director)
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={approvedByName}
+                                                onChange={(e) => setApprovedByName(e.target.value)}
+                                                className="h-7 w-full rounded-lg border border-slate-200 bg-white px-2 text-[11px] text-slate-800 focus:border-blue-500 focus:outline-none"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="mb-1 block font-semibold text-slate-500">
+                                                Checked By (Site Supervisor)
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={checkedByName}
+                                                onChange={(e) => setCheckedByName(e.target.value)}
+                                                className="h-7 w-full rounded-lg border border-slate-200 bg-white px-2 text-[11px] text-slate-800 focus:border-blue-500 focus:outline-none"
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
                         </div>
 
                         {/* Checklist Tanggal Laporan */}
@@ -677,200 +927,525 @@ export function PeriodicDailyReportModal({
                                     </div>
                                 </div>
                             ) : (
-                                <div
-                                    className="mx-auto space-y-5"
-                                    style={{ width: Math.round(basePaperWidth * scale) }}
-                                >
-                                    {groupedPreview.map((group) => (
-                                        <div
-                                            key={group.project_id}
-                                            style={{
-                                                width: basePaperWidth,
-                                                transform: `scale(${scale})`,
-                                                transformOrigin: 'top left',
-                                            }}
-                                            className="rounded-lg border border-slate-200/80 bg-white px-9 py-8 text-slate-800 shadow-[0_8px_30px_-8px_rgba(15,23,42,0.12)]"
-                                        >
-                                            {/* Paper Header */}
-                                            <div className="flex items-center justify-between gap-4 border-b-[2.5px] border-[#0F2744] pb-3">
-                                                <div className="flex items-center gap-3">
-                                                    <img src={logoUrl} alt="RIM" className="h-8 w-auto object-contain" />
-                                                    <div>
-                                                        <p className="text-[14px] font-extrabold text-[#0F2744]">RIM PROJECTS</p>
-                                                        <p className="text-[10px] text-slate-500">
-                                                            Jl Edelweiss II Blok D2 -04, Komplek Permata Biru, Kel. Cinunuk, Kec. Cileunyi, Kab. Bandung
-                                                        </p>
+                                <div className="mx-auto space-y-6" style={{ width: scaledPaperWidth }}>
+                                    {groupedPreview.map((group) => {
+                                        const effectiveWeekLabel =
+                                            weekLabel.trim() || computeAutoWeekLabel(group.first_date, periodPresetParam);
+
+                                        return (
+                                            <div key={group.project_id} className="space-y-5">
+                                                {/* SHEET 1: FULL-BLEED COVER PAGE */}
+                                                <div
+                                                    style={{ width: scaledPaperWidth, height: scaledPaperHeight }}
+                                                    className="relative overflow-hidden rounded-lg border border-slate-200/80 bg-white shadow-[0_8px_30px_-8px_rgba(15,23,42,0.14)]"
+                                                >
+                                                    <div
+                                                        style={{
+                                                            width: basePaperWidth,
+                                                            height: basePaperHeight,
+                                                            transform: `scale(${scale})`,
+                                                            transformOrigin: 'top left',
+                                                        }}
+                                                        className="relative bg-white"
+                                                    >
+                                                        {/* Left vertical dark bar */}
+                                                        <div className="absolute top-0 left-[47px] z-20 h-[635px] w-[10px] bg-[#14171C]" />
+
+                                                        {/* Right full-height wave graphic */}
+                                                        <img
+                                                            src={route('construction.brand-asset', 'rim-cover-wave.png')}
+                                                            alt=""
+                                                            className="pointer-events-none absolute top-0 right-0 z-10 h-full w-[414px] object-fill select-none"
+                                                        />
+
+                                                        {/* Top-left Brand Lockup */}
+                                                        <div className="absolute top-[79px] left-[79px] z-30 flex items-center gap-3.5">
+                                                            <img src={logoUrl} alt="RIM Projects" className="h-[68px] w-auto object-contain" />
+                                                            <div className="text-[15px] leading-[1.18] font-bold text-[#111317]">
+                                                                Consultant &amp; Contractor
+                                                                <br />
+                                                                Company
+                                                            </div>
+                                                        </div>
+
+                                                        {/* Display Title */}
+                                                        <div className="absolute top-[397px] left-[79px] z-30 max-w-[560px]">
+                                                            <h3 className="text-[76px] leading-[0.9] font-extrabold tracking-[-3px] text-[#111317]">
+                                                                {coverTitleLine1}
+                                                                <br />
+                                                                {coverTitleLine2}
+                                                            </h3>
+                                                            <p className="mt-5 text-[20px] font-bold tracking-[0.2px] text-[#1E2024] uppercase">
+                                                                {group.project_name}
+                                                            </p>
+                                                        </div>
+
+                                                        {/* Bottom Period Footer */}
+                                                        <div className="absolute bottom-[83px] left-[79px] z-30 text-[18px] leading-[1.3] font-bold tracking-[0.2px] text-[#1E2024] uppercase">
+                                                            <p>{effectiveWeekLabel}</p>
+                                                            <p>{group.cover_date_range}</p>
+                                                        </div>
                                                     </div>
                                                 </div>
-                                                <p className="shrink-0 text-[10.5px] text-slate-600">082118570531</p>
-                                            </div>
-                                            <div className="h-[2px] bg-[#D97706]" />
 
-                                            <div className="mt-4">
-                                                <h3 className="text-[16px] font-bold text-[#0F2744]">{periodTitle}</h3>
-                                                <p className="text-[11px] text-slate-500">
-                                                    Periode: <strong className="text-slate-800">{group.date_range_label}</strong>
-                                                </p>
-                                            </div>
+                                                {/* MIDDLE SHEETS: 1 FULL A4 SHEET PER SELECTED DAY WITH ALL PHOTOS */}
+                                                {group.entries.map((day, dIdx) => {
+                                                    const items = Array.isArray(day.work_items) ? day.work_items : [];
+                                                    const allPhotos = Array.isArray(day.photos) ? day.photos : [];
+                                                    const generalPhotos = allPhotos.filter((p) => {
+                                                        if (
+                                                            p.work_item_index === null ||
+                                                            p.work_item_index === undefined ||
+                                                            String(p.work_item_index) === ''
+                                                        ) {
+                                                            return true;
+                                                        }
+                                                        return !items[Number(p.work_item_index)];
+                                                    });
+                                                    const att = day.auto_snapshot?.attendance;
+                                                    const presentTotal = (att?.present_count ?? 0) + (att?.half_day_count ?? 0);
+                                                    const sickTotal = att?.sick_count ?? 0;
+                                                    const permitTotal = att?.permit_count ?? 0;
+                                                    const absentTotal = att?.absent_count ?? 0;
+                                                    const invoices = day.auto_snapshot?.purchases?.invoices ?? [];
+                                                    const reporterName = day.creator_name || 'Admin Konstruksi';
 
-                                            {/* Meta Box */}
-                                            <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-1 rounded-lg border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-[10.5px]">
-                                                <p>
-                                                    <span className="font-bold text-slate-500">PROYEK:</span>{' '}
-                                                    <strong>{group.project_name}</strong> ({group.project_code})
-                                                </p>
-                                                <p>
-                                                    <span className="font-bold text-slate-500">KLIEN:</span>{' '}
-                                                    <strong>{group.client_name}</strong>
-                                                </p>
-                                            </div>
+                                                    return (
+                                                        <ScaledA4Sheet
+                                                            key={day.id}
+                                                            scale={scale}
+                                                            baseWidth={basePaperWidth}
+                                                            minHeight={basePaperHeight}
+                                                        >
+                                                            <div className="flex min-h-[1122px] flex-col bg-white px-[45px] py-[45px] text-slate-800">
+                                                                {/* Header */}
+                                                                <div className="flex items-center justify-between gap-4 border-b border-slate-300 pb-3">
+                                                                    <div className="flex items-center gap-3">
+                                                                        <img src={logoUrl} alt="RIM" className="h-8 w-auto object-contain" />
+                                                                        <div>
+                                                                            <p className="text-[15px] font-extrabold tracking-tight text-[#0F172A]">
+                                                                                RIM PROJECTS
+                                                                            </p>
+                                                                            <p className="text-[10px] text-slate-500">
+                                                                                Jl Edelweiss II Blok D2 -04, Komplek Permata Biru, Kel. Cinunuk, Kec. Cileunyi, Kab. Bandung
+                                                                            </p>
+                                                                        </div>
+                                                                    </div>
+                                                                    <p className="shrink-0 text-[10.5px] text-slate-600">082118570531</p>
+                                                                </div>
 
-                                            {/* 4 KPI Cards */}
-                                            <div className="mt-3.5 grid grid-cols-4 gap-2.5">
-                                                <div className="rounded-lg border border-slate-200 p-2.5">
-                                                    <p className="text-[8.5px] font-bold tracking-wider text-slate-400 uppercase">Hari Dilaporkan</p>
-                                                    <p className="mt-1 text-[14px] font-bold text-[#0F2744]">{group.total_reports} Hari</p>
-                                                    <p className="text-[9px] text-slate-400">Rata-rata {group.avg_workers} org/hari</p>
-                                                </div>
-                                                <div className="rounded-lg border border-slate-200 p-2.5">
-                                                    <p className="text-[8.5px] font-bold tracking-wider text-slate-400 uppercase">Rekap Cuaca</p>
-                                                    <p className="mt-1 text-[11px] font-bold text-[#0F2744]">{group.weather_summary}</p>
-                                                    <p className="text-[9px] text-slate-400">Kondisi lapangan</p>
-                                                </div>
-                                                <div className="rounded-lg border border-slate-200 p-2.5">
-                                                    <p className="text-[8.5px] font-bold tracking-wider text-slate-400 uppercase">Pekerjaan &amp; Foto</p>
-                                                    <p className="mt-1 text-[14px] font-bold text-[#0F2744]">{group.total_work_items} Item</p>
-                                                    <p className="text-[9px] text-slate-400">{group.total_photos} foto</p>
-                                                </div>
-                                                <div className="rounded-lg border border-slate-200 p-2.5">
-                                                    <p className="text-[8.5px] font-bold tracking-wider text-slate-400 uppercase">Progres Fisik</p>
-                                                    <p className="mt-1 text-[14px] font-bold text-[#0F2744]">{group.progress_percent}%</p>
-                                                    <p className="text-[9px] text-slate-400">Update terakhir</p>
-                                                </div>
-                                            </div>
+                                                                {/* Title */}
+                                                                <div className="mt-4">
+                                                                    <p className="text-[14px] font-bold text-[#0F172A]">Daily Report (LHP)</p>
+                                                                    <p className="text-[10.5px] text-slate-500">
+                                                                        {group.project_code} — {group.project_name}
+                                                                    </p>
+                                                                </div>
 
-                                            {audience === 'company' && group.total_purchases_count > 0 && (
-                                                <div className="mt-3 rounded-lg border border-amber-300 border-l-4 border-l-amber-600 bg-amber-50/70 px-3.5 py-2 text-[10.5px] text-amber-900">
-                                                    <strong>Total Pembelian Material Periode Ini:</strong> {group.total_purchases_count} nota &middot;{' '}
-                                                    <strong>{formatRp(group.total_purchases_spend)}</strong>
-                                                </div>
-                                            )}
+                                                                {/* 3 KPI Cards */}
+                                                                <div className="mt-3.5 grid grid-cols-3 gap-2.5">
+                                                                    <div className="rounded-lg border border-slate-200 px-3.5 py-2.5">
+                                                                        <p className="text-[8.5px] font-bold tracking-wider text-slate-400 uppercase">
+                                                                            TANGGAL
+                                                                        </p>
+                                                                        <p className="mt-1 text-[12px] font-bold text-[#0F172A]">
+                                                                            {formatDateLongIndo(day.report_date)}
+                                                                        </p>
+                                                                    </div>
+                                                                    <div className="rounded-lg border border-slate-200 px-3.5 py-2.5">
+                                                                        <p className="text-[8.5px] font-bold tracking-wider text-slate-400 uppercase">
+                                                                            CUACA
+                                                                        </p>
+                                                                        <p className="mt-1 text-[12px] font-bold text-[#0F172A]">
+                                                                            {getWeatherShort(day.weather_morning)}
+                                                                        </p>
+                                                                    </div>
+                                                                    <div className="rounded-lg border border-slate-200 px-3.5 py-2.5">
+                                                                        <p className="text-[8.5px] font-bold tracking-wider text-slate-400 uppercase">
+                                                                            KEHADIRAN
+                                                                        </p>
+                                                                        <div className="mt-1 flex items-start gap-3.5 text-[#0F172A]">
+                                                                            <div>
+                                                                                <p className="text-[12px] leading-tight font-bold">{presentTotal}</p>
+                                                                                <p className="text-[7.5px] text-slate-400 uppercase">HADIR</p>
+                                                                            </div>
+                                                                            <div>
+                                                                                <p className="text-[12px] leading-tight font-bold">{sickTotal}</p>
+                                                                                <p className="text-[7.5px] text-slate-400 uppercase">SAKIT</p>
+                                                                            </div>
+                                                                            <div>
+                                                                                <p className="text-[12px] leading-tight font-bold">{permitTotal}</p>
+                                                                                <p className="text-[7.5px] text-slate-400 uppercase">IZIN</p>
+                                                                            </div>
+                                                                            <div>
+                                                                                <p className="text-[12px] leading-tight font-bold">{absentTotal}</p>
+                                                                                <p className="text-[7.5px] text-slate-400 uppercase">ALPA</p>
+                                                                            </div>
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
 
-                                            {/* Recap Table */}
-                                            <div className="mt-4">
-                                                <p className="mb-2 border-l-[3px] border-[#0F2744] pl-2 text-[10px] font-bold tracking-wider text-[#0F2744] uppercase">
-                                                    Ringkasan Kronologis Periode
-                                                </p>
-                                                <table className="w-full border border-slate-200 text-left text-[9.5px]">
-                                                    <thead className="bg-[#0F2744] text-white uppercase">
-                                                        <tr>
-                                                            <th className="px-2 py-1.5 w-7">No</th>
-                                                            <th className="px-2 py-1.5 w-20">Tanggal</th>
-                                                            <th className="px-2 py-1.5 w-16">Cuaca</th>
-                                                            <th className="px-2 py-1.5 w-14 text-center">Pekerja</th>
-                                                            <th className="px-2 py-1.5">Ringkasan Pekerjaan</th>
-                                                            <th className="px-2 py-1.5 w-24">Kendala</th>
-                                                            {audience === 'company' && (
-                                                                <th className="px-2 py-1.5 w-20 text-right">Belanja</th>
-                                                            )}
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody className="divide-y divide-slate-100">
-                                                        {group.entries.map((e, idx) => (
-                                                            <tr key={e.id}>
-                                                                <td className="px-2 py-1.5">{idx + 1}</td>
-                                                                <td className="px-2 py-1.5 font-semibold">{formatDateShortSlash(e.report_date)}</td>
-                                                                <td className="px-2 py-1.5">{getWeatherShort(e.weather_morning)}</td>
-                                                                <td className="px-2 py-1.5 text-center">{e.auto_snapshot?.attendance?.total_workers_present ?? 0}</td>
-                                                                <td className="px-2 py-1.5">
-                                                                    {e.work_items?.length > 0
-                                                                        ? e.work_items.map((w, wi) => <div key={wi}>{wi + 1}. {w.title}</div>)
-                                                                        : e.work_summary}
-                                                                </td>
-                                                                <td className="px-2 py-1.5 text-slate-500">{e.issues || '—'}</td>
+                                                                {/* PEKERJAAN */}
+                                                                <div className="mt-5">
+                                                                    <div className="mb-2.5 flex items-center justify-between">
+                                                                        <span className="border-l-[3px] border-[#0F172A] pl-2 text-[10px] font-bold tracking-wider text-[#0F172A] uppercase">
+                                                                            PEKERJAAN
+                                                                        </span>
+                                                                        <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[9px] font-bold text-slate-600">
+                                                                            {items.length > 0 ? items.length : 1} item
+                                                                        </span>
+                                                                    </div>
+
+                                                                    <div className="space-y-2.5">
+                                                                        {items.length > 0 ? (
+                                                                            items.map((w, wi) => {
+                                                                                const itemPhotos = allPhotos.filter(
+                                                                                    (p) =>
+                                                                                        p.work_item_index !== null &&
+                                                                                        p.work_item_index !== undefined &&
+                                                                                        String(p.work_item_index) !== '' &&
+                                                                                        Number(p.work_item_index) === wi,
+                                                                                );
+                                                                                const beforePics = itemPhotos.filter((p) => p.type === 'before');
+                                                                                const afterPics = itemPhotos.filter((p) => p.type !== 'before');
+
+                                                                                return (
+                                                                                    <div
+                                                                                        key={wi}
+                                                                                        className="overflow-hidden rounded-lg border border-slate-200"
+                                                                                    >
+                                                                                        <div className="border-b border-slate-200 bg-slate-50 px-3.5 py-2">
+                                                                                            <div className="flex items-center gap-2 text-[11px] font-bold text-slate-900">
+                                                                                                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-200 text-[9.5px] font-bold text-slate-700">
+                                                                                                    {wi + 1}
+                                                                                                </span>
+                                                                                                <span>{w.title || '-'}</span>
+                                                                                            </div>
+                                                                                            {(w.area || w.volume) && (
+                                                                                                <p className="mt-0.5 pl-7 text-[9.5px] text-slate-500">
+                                                                                                    {[w.area, w.volume].filter(Boolean).join(' · ')}
+                                                                                                </p>
+                                                                                            )}
+                                                                                        </div>
+                                                                                        {includePhotos && (
+                                                                                            <div className="grid grid-cols-2 divide-x divide-slate-100">
+                                                                                                <div className="px-3.5 py-2.5">
+                                                                                                    <p className="mb-1.5 flex items-center gap-1.5 text-[8.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                                                                                        <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
+                                                                                                        SEBELUM
+                                                                                                    </p>
+                                                                                                    {beforePics.length > 0 ? (
+                                                                                                        <div className="flex flex-wrap gap-1.5">
+                                                                                                            {beforePics.map((ph, pi) => (
+                                                                                                                <img
+                                                                                                                    key={pi}
+                                                                                                                    src={ph.url}
+                                                                                                                    alt={ph.caption || 'Sebelum'}
+                                                                                                                    className="h-[104px] w-[132px] rounded-md border border-slate-200 object-cover"
+                                                                                                                />
+                                                                                                            ))}
+                                                                                                        </div>
+                                                                                                    ) : (
+                                                                                                        <span className="text-[10.5px] text-slate-400">—</span>
+                                                                                                    )}
+                                                                                                </div>
+                                                                                                <div className="px-3.5 py-2.5">
+                                                                                                    <p className="mb-1.5 flex items-center gap-1.5 text-[8.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                                                                                        <span className="h-1.5 w-1.5 rounded-full bg-[#0F172A]" />
+                                                                                                        SESUDAH
+                                                                                                    </p>
+                                                                                                    {afterPics.length > 0 ? (
+                                                                                                        <div className="flex flex-wrap gap-1.5">
+                                                                                                            {afterPics.map((ph, pi) => (
+                                                                                                                <img
+                                                                                                                    key={pi}
+                                                                                                                    src={ph.url}
+                                                                                                                    alt={ph.caption || 'Sesudah'}
+                                                                                                                    className="h-[104px] w-[132px] rounded-md border border-slate-200 object-cover"
+                                                                                                                />
+                                                                                                            ))}
+                                                                                                        </div>
+                                                                                                    ) : (
+                                                                                                        <span className="text-[10.5px] text-slate-400">—</span>
+                                                                                                    )}
+                                                                                                </div>
+                                                                                            </div>
+                                                                                        )}
+                                                                                    </div>
+                                                                                );
+                                                                            })
+                                                                        ) : (
+                                                                            <div className="overflow-hidden rounded-lg border border-slate-200">
+                                                                                <div className="flex items-center gap-2 bg-slate-50 px-3.5 py-2.5 text-[11px] font-bold text-slate-900">
+                                                                                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-200 text-[9.5px] text-slate-700">
+                                                                                        1
+                                                                                    </span>
+                                                                                    <span>{day.work_summary || '-'}</span>
+                                                                                </div>
+                                                                            </div>
+                                                                        )}
+
+                                                                        {includePhotos && generalPhotos.length > 0 && (
+                                                                            <div className="overflow-hidden rounded-lg border border-slate-200">
+                                                                                <div className="border-b border-slate-200 bg-slate-50 px-3.5 py-2 text-[11px] font-bold text-slate-900">
+                                                                                    Dokumentasi Foto Hari Ini
+                                                                                </div>
+                                                                                <div className="flex flex-wrap gap-2 px-3.5 py-3">
+                                                                                    {generalPhotos.map((gp, gi) => (
+                                                                                        <img
+                                                                                            key={gi}
+                                                                                            src={gp.url}
+                                                                                            alt={gp.caption || 'Foto Lapangan'}
+                                                                                            className="h-[124px] w-[164px] rounded-md border border-slate-200 object-cover"
+                                                                                        />
+                                                                                    ))}
+                                                                                </div>
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+
+                                                                {/* PEMBELIAN MATERIAL (Hanya Internal) */}
                                                                 {audience === 'company' && (
-                                                                    <td className="font-num px-2 py-1.5 text-right">
-                                                                        {(e.auto_snapshot?.purchases?.total_spend ?? 0) > 0
-                                                                            ? formatRp(e.auto_snapshot.purchases.total_spend)
-                                                                            : '—'}
-                                                                    </td>
+                                                                    <div className="mt-4">
+                                                                        <div className="mb-2 flex items-center justify-between">
+                                                                            <span className="border-l-[3px] border-[#0F172A] pl-2 text-[10px] font-bold tracking-wider text-[#0F172A] uppercase">
+                                                                                PEMBELIAN MATERIAL
+                                                                            </span>
+                                                                            <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[9px] font-bold text-slate-600">
+                                                                                {invoices.length} nota
+                                                                            </span>
+                                                                        </div>
+                                                                        <table className="w-full overflow-hidden rounded-md border border-slate-200 text-left text-[10px]">
+                                                                            <thead className="border-b border-slate-200 bg-slate-50 text-[8.5px] text-slate-500 uppercase">
+                                                                                <tr>
+                                                                                    <th className="px-3 py-1.5">SUPLIER</th>
+                                                                                    <th className="w-28 px-3 py-1.5">NO. NOTA</th>
+                                                                                    <th className="w-20 px-3 py-1.5">STATUS</th>
+                                                                                    <th className="w-28 px-3 py-1.5 text-right">TOTAL</th>
+                                                                                </tr>
+                                                                            </thead>
+                                                                            <tbody className="divide-y divide-slate-100">
+                                                                                {invoices.length > 0 ? (
+                                                                                    invoices.map((inv, ii) => (
+                                                                                        <tr key={ii}>
+                                                                                            <td className="px-3 py-1.5">{inv.supplier_name || '-'}</td>
+                                                                                            <td className="px-3 py-1.5">{inv.invoice_number || '—'}</td>
+                                                                                            <td className="px-3 py-1.5">
+                                                                                                {inv.payment_type === 'credit' ? 'Tempo' : 'Paid'}
+                                                                                            </td>
+                                                                                            <td className="px-3 py-1.5 text-right font-bold">
+                                                                                                {formatRp(inv.total_amount ?? 0)}
+                                                                                            </td>
+                                                                                        </tr>
+                                                                                    ))
+                                                                                ) : (
+                                                                                    <tr>
+                                                                                        <td colSpan={4} className="px-3 py-2.5 text-center text-slate-400">
+                                                                                            Tidak ada pembelian material tercatat pada tanggal ini.
+                                                                                        </td>
+                                                                                    </tr>
+                                                                                )}
+                                                                            </tbody>
+                                                                        </table>
+                                                                    </div>
                                                                 )}
-                                                            </tr>
-                                                        ))}
-                                                    </tbody>
-                                                </table>
-                                            </div>
 
-                                            {/* Daily Photo Preview Summary */}
-                                            <div className="mt-5 border-t border-dashed border-slate-300 pt-3">
-                                                <p className="mb-2 border-l-[3px] border-[#0F2744] pl-2 text-[10px] font-bold tracking-wider text-[#0F2744] uppercase">
-                                                    Rincian Harian ({group.entries.length} Hari)
-                                                </p>
-                                                <div className="space-y-2">
-                                                    {group.entries.slice(0, 4).map((e) => (
-                                                        <div key={e.id} className="rounded-lg border border-slate-200 p-2.5">
-                                                            <div className="flex items-center justify-between text-[9.5px]">
-                                                                <strong className="text-[#0F2744]">
-                                                                    {e.report_day_name}, {formatDateLongIndo(e.report_date)}
-                                                                </strong>
-                                                                <span className="text-slate-400">
-                                                                    {getWeatherShort(e.weather_morning)} &middot; {e.creator_name}
-                                                                </span>
+                                                                {/* KENDALA & CATATAN */}
+                                                                <div className="mt-4">
+                                                                    <p className="mb-1.5 border-b border-[#0F172A] pb-1 text-[9.5px] font-bold tracking-wider text-slate-700 uppercase">
+                                                                        KENDALA
+                                                                    </p>
+                                                                    <p className="border-l-2 border-slate-300 pl-2.5 text-[10.5px] whitespace-pre-line text-slate-700">
+                                                                        {day.issues || '—'}
+                                                                    </p>
+                                                                </div>
+
+                                                                <div className="mt-4">
+                                                                    <p className="mb-1.5 border-b border-[#0F172A] pb-1 text-[9.5px] font-bold tracking-wider text-slate-700 uppercase">
+                                                                        CATATAN
+                                                                    </p>
+                                                                    <p className="border-l-2 border-slate-300 pl-2.5 text-[10.5px] whitespace-pre-line text-slate-700">
+                                                                        {day.tomorrow_plan || '—'}
+                                                                    </p>
+                                                                </div>
+
+                                                                {/* Reporter + Footer pinned bottom */}
+                                                                <div className="mt-auto pt-6">
+                                                                    <div className="flex items-center justify-between border-t border-slate-200 pt-2.5 text-[10px]">
+                                                                        <div className="flex items-center gap-2">
+                                                                            <span className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-300 bg-slate-50 text-[8.5px] font-bold text-slate-600">
+                                                                                {getInitials(reporterName)}
+                                                                            </span>
+                                                                            <span className="text-slate-500">Penginput:</span>
+                                                                            <strong className="text-slate-900">{reporterName}</strong>
+                                                                        </div>
+                                                                        <span className="text-[9px] text-slate-400">{day.ref_no}</span>
+                                                                    </div>
+                                                                    <div className="mt-2.5 flex items-center justify-between border-t border-slate-200 pt-1.5 text-[8.5px] text-slate-400">
+                                                                        <span>
+                                                                            Daily Report (LHP) &middot; {group.project_code} — {group.project_name}
+                                                                        </span>
+                                                                        <span>
+                                                                            Hari {dIdx + 1} dari {group.entries.length}
+                                                                        </span>
+                                                                    </div>
+                                                                </div>
                                                             </div>
-                                                            {includePhotos && e.photos && e.photos.length > 0 && (
-                                                                <div className="mt-2 flex flex-wrap gap-1.5">
-                                                                    {e.photos.slice(0, 6).map((ph, pIdx) => (
-                                                                        <img
-                                                                            key={pIdx}
-                                                                            src={ph.url}
-                                                                            alt=""
-                                                                            className="h-14 w-16 rounded border border-slate-200 object-cover"
-                                                                        />
-                                                                    ))}
+                                                        </ScaledA4Sheet>
+                                                    );
+                                                })}
+
+                                                {/* SHEET 3: FINAL SUMMARY PAGE + CHECKLIST + 3 SIGNATURES */}
+                                                <div
+                                                    style={{ width: scaledPaperWidth, height: scaledPaperHeight }}
+                                                    className="relative overflow-hidden rounded-lg border border-slate-200/80 bg-white shadow-[0_8px_30px_-8px_rgba(15,23,42,0.14)]"
+                                                >
+                                                    <div
+                                                        style={{
+                                                            width: basePaperWidth,
+                                                            height: basePaperHeight,
+                                                            transform: `scale(${scale})`,
+                                                            transformOrigin: 'top left',
+                                                        }}
+                                                        className="relative bg-white"
+                                                    >
+                                                        {/* Left vertical dark bar */}
+                                                        <div className="absolute top-0 left-[47px] z-20 h-[832px] w-[10px] bg-[#14171C]" />
+
+                                                        <div className="relative z-10 px-[56px] pt-[75px] pl-[79px]">
+                                                            {/* Brand Lockup */}
+                                                            <div className="flex items-center gap-3.5">
+                                                                <img src={logoUrl} alt="RIM Projects" className="h-[68px] w-auto object-contain" />
+                                                                <div className="text-[15px] leading-[1.18] font-bold text-[#111317]">
+                                                                    Consultant &amp; Contractor
+                                                                    <br />
+                                                                    Company
+                                                                </div>
+                                                            </div>
+
+                                                            {/* Summary Title */}
+                                                            <div className="mt-14">
+                                                                <h3 className="text-[62px] leading-[0.92] font-extrabold tracking-[-2.2px] text-[#111317]">
+                                                                    daily report
+                                                                    <br />
+                                                                    summary
+                                                                </h3>
+                                                                <p className="mt-4 text-[18px] font-bold tracking-[0.2px] text-[#1E2024] uppercase">
+                                                                    {group.project_name}
+                                                                </p>
+                                                            </div>
+
+                                                            <p className="mt-10 mb-3 text-[13.5px] font-bold tracking-[0.3px] text-[#111317] uppercase">
+                                                                DAILY REPORT ATTACHMENT CHECKLIST
+                                                            </p>
+
+                                                            {audience === 'company' && group.total_purchases_count > 0 && (
+                                                                <div className="mb-2.5 rounded border border-amber-300 border-l-4 border-l-amber-600 bg-amber-50/70 px-3 py-1.5 text-[10.5px] text-amber-900">
+                                                                    <strong>Total Pembelian Material Periode Ini:</strong> {group.total_purchases_count} nota &middot;{' '}
+                                                                    <strong>{formatRp(group.total_purchases_spend)}</strong>
                                                                 </div>
                                                             )}
-                                                        </div>
-                                                    ))}
-                                                    {group.entries.length > 4 && (
-                                                        <p className="text-center text-[10px] italic text-slate-400">
-                                                            ... dan {group.entries.length - 4} hari lainnya akan tampil lengkap di file PDF.
-                                                        </p>
-                                                    )}
-                                                </div>
-                                            </div>
 
-                                            {/* Signature Footer Preview */}
-                                            <div className="mt-6 grid grid-cols-2 gap-10 border-t border-slate-100 pt-4 text-center text-[10px]">
-                                                <div>
-                                                    <p className="text-slate-500">Mengetahui,</p>
-                                                    <p className="font-bold text-slate-800">KLIEN / PEMILIK PROYEK</p>
-                                                    <div className="h-12" />
-                                                    <p className="mx-auto w-36 border-t border-slate-400 pt-1 font-bold text-slate-800">
-                                                        {group.client_name}
-                                                    </p>
-                                                </div>
-                                                <div>
-                                                    <p className="text-slate-500">Bandung, {todayLong}</p>
-                                                    <p className="font-bold text-slate-800">FOUNDER</p>
-                                                    <div className="relative mx-auto my-1 h-[82px] w-[160px]">
-                                                        <img
-                                                            src={route('construction.brand-asset', 'rim-stamp.png')}
-                                                            alt="Cap RIM Projects"
-                                                            className="pointer-events-none absolute top-[12px] left-[24px] h-[58px] w-[112px] object-contain opacity-72 select-none"
-                                                        />
-                                                        <img
-                                                            src={route('construction.brand-asset', 'rim-signature.png')}
-                                                            alt="TTD Rahman Hakim"
-                                                            className="pointer-events-none absolute top-[1px] left-[52px] h-[80px] w-[57px] object-contain select-none"
-                                                        />
+                                                            <table className="w-full border-collapse border border-slate-300 text-[12px]">
+                                                                <thead>
+                                                                    <tr className="bg-[#1C2838] text-white">
+                                                                        <th className="w-[19%] border border-[#1C2838] px-2.5 py-2.5 text-center font-bold uppercase">DAY</th>
+                                                                        <th className="w-[21%] border border-[#1C2838] px-2.5 py-2.5 text-center font-bold uppercase">DATE</th>
+                                                                        <th className="w-[18%] border border-[#1C2838] px-2.5 py-2.5 text-center font-bold uppercase">WEATHER</th>
+                                                                        <th className="w-[20%] border border-[#1C2838] px-2.5 py-2.5 text-center font-bold uppercase">STATUS</th>
+                                                                        <th className="w-[22%] border border-[#1C2838] px-2.5 py-2.5 text-left font-bold uppercase">NOTES</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody>
+                                                                    {group.entries.slice(0, 10).map((e, idx) => (
+                                                                        <tr key={e.id} className={idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                                                                            <td className="border border-slate-300 px-2.5 py-2.5 text-center font-bold text-slate-900">
+                                                                                {getDayNameEn(e.report_date)}
+                                                                            </td>
+                                                                            <td className="border border-slate-300 px-2.5 py-2.5 text-center">
+                                                                                <span className="inline-block rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[11px] whitespace-nowrap text-slate-700">
+                                                                                    {formatDatePillEn(e.report_date)}
+                                                                                </span>
+                                                                            </td>
+                                                                            <td className="border border-slate-300 px-2.5 py-2.5 text-center text-slate-800">
+                                                                                {getWeatherEn(e.weather_morning)}
+                                                                            </td>
+                                                                            <td className="border border-slate-300 px-2.5 py-2.5 text-center">
+                                                                                <span className="inline-flex items-center gap-1 text-[11.5px] whitespace-nowrap text-slate-600">
+                                                                                    <CheckCircle2 className="h-3.5 w-3.5 text-teal-700" />
+                                                                                    Attached
+                                                                                </span>
+                                                                            </td>
+                                                                            <td className="border border-slate-300 px-2.5 py-2 text-left text-[11px] leading-tight text-slate-700">
+                                                                                Exported from RIM Konstruksi
+                                                                            </td>
+                                                                        </tr>
+                                                                    ))}
+                                                                </tbody>
+                                                            </table>
+                                                            {group.entries.length > 10 && (
+                                                                <p className="mt-2 text-center text-[11px] italic text-slate-400">
+                                                                    ... dan {group.entries.length - 10} baris tanggal lainnya tampil lengkap di PDF.
+                                                                </p>
+                                                            )}
+                                                        </div>
+
+                                                        {/* 3-Column Approval Signature Block */}
+                                                        <div className="absolute right-[56px] bottom-[62px] left-[60px] z-20 grid grid-cols-3 gap-4 text-center text-[11.5px] text-slate-800">
+                                                            <div>
+                                                                <p className="text-[11px] tracking-[0.3px] text-slate-600 uppercase">PREPARED BY,</p>
+                                                                <p className="mt-0.5 font-bold text-slate-900 uppercase">ADMIN PROJECT</p>
+                                                                <div className="mx-auto my-2 flex h-[90px] w-[150px] items-center justify-center">
+                                                                    <img
+                                                                        src={route('construction.brand-asset', 'rim-signature-admin-project.png')}
+                                                                        alt={`TTD ${preparedByName}`}
+                                                                        className="h-[80px] w-auto object-contain select-none"
+                                                                    />
+                                                                </div>
+                                                                <p className="font-bold text-slate-900 underline uppercase">
+                                                                    {preparedByName || 'RINDI EKA PUTRI'}
+                                                                </p>
+                                                            </div>
+                                                            <div>
+                                                                <p className="text-[11px] tracking-[0.3px] text-slate-600 uppercase">APPROVED BY,</p>
+                                                                <p className="mt-0.5 font-bold text-slate-900 uppercase">FOUNDER &amp; DIRECTOR,</p>
+                                                                <div className="relative mx-auto my-2 h-[90px] w-[160px]">
+                                                                    <img
+                                                                        src={route('construction.brand-asset', 'rim-stamp.png')}
+                                                                        alt="Cap RIM Projects"
+                                                                        className="pointer-events-none absolute top-[14px] left-[18px] h-[64px] w-[124px] object-contain opacity-72 select-none"
+                                                                    />
+                                                                    <img
+                                                                        src={route('construction.brand-asset', 'rim-signature.png')}
+                                                                        alt={`TTD ${approvedByName}`}
+                                                                        className="pointer-events-none absolute top-[2px] left-[49px] h-[86px] w-[62px] object-contain select-none"
+                                                                    />
+                                                                </div>
+                                                                <p className="font-bold text-slate-900 underline uppercase">
+                                                                    {approvedByName || 'RAHMAN HAKIM'}
+                                                                </p>
+                                                            </div>
+                                                            <div>
+                                                                <p className="text-[11px] tracking-[0.3px] text-slate-600 uppercase">CHECKED BY,</p>
+                                                                <p className="mt-0.5 font-bold text-slate-900 uppercase">SITE SUPERVISOR,</p>
+                                                                <div className="mx-auto my-2 flex h-[90px] w-[150px] items-center justify-center">
+                                                                    <img
+                                                                        src={route('construction.brand-asset', 'rim-signature-site-supervisor.png')}
+                                                                        alt={`TTD ${checkedByName}`}
+                                                                        className="h-[74px] w-auto object-contain select-none"
+                                                                    />
+                                                                </div>
+                                                                <p className="font-bold text-slate-900 underline uppercase">
+                                                                    {checkedByName || 'REZA HARDI'}
+                                                                </p>
+                                                            </div>
+                                                        </div>
                                                     </div>
-                                                    <p className="mx-auto w-36 border-t border-slate-400 pt-1 font-bold text-slate-800">
-                                                        Rahman Hakim
-                                                    </p>
                                                 </div>
                                             </div>
-                                        </div>
-                                    ))}
+                                        );
+                                    })}
                                 </div>
                             )}
                         </div>
@@ -900,7 +1475,7 @@ export function PeriodicDailyReportModal({
                                 <span className="mx-0.5 h-4 w-px bg-slate-200" />
                                 <button
                                     type="button"
-                                    onClick={() => setZoom(65)}
+                                    onClick={() => setZoom(55)}
                                     title="Reset zoom"
                                     aria-label="Reset zoom"
                                     className="flex h-7 w-7 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100"
@@ -920,7 +1495,7 @@ export function PeriodicDailyReportModal({
                             PDF
                         </span>
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-2.5 py-1 shadow-2xs">
-                            {selectedReports.length} LHP dipilih
+                            {selectedReports.length} LHP &middot; ~{totalEstimatedPages} hal
                         </span>
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white px-2.5 py-1 shadow-2xs">
                             A4 &middot; tegak
