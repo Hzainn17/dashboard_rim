@@ -7,6 +7,7 @@ use App\Models\ConstructionClientPayment;
 use App\Models\ConstructionClientTerm;
 use App\Models\ConstructionDebt;
 use App\Models\ConstructionMaterial;
+use App\Models\ConstructionProjectMaterialImport;
 use App\Models\ConstructionProjectWorker;
 use App\Models\ConstructionPurchase;
 use App\Models\ConstructionSubcontract;
@@ -57,6 +58,7 @@ class HolsiteCsvImportService
         $lines = explode("\n", $content);
 
         $headers = null;
+        $delimiter = ',';
         $rows = [];
 
         foreach ($lines as $line) {
@@ -64,7 +66,11 @@ class HolsiteCsvImportService
                 continue;
             }
 
-            $cols = str_getcsv($line);
+            if ($headers === null) {
+                $delimiter = substr_count($line, ';') > substr_count($line, ',') ? ';' : ',';
+            }
+
+            $cols = str_getcsv($line, $delimiter);
             if ($headers === null) {
                 $headers = array_map(
                     fn (?string $h): string => $this->normalizeHeader((string) $h),
@@ -162,7 +168,8 @@ class HolsiteCsvImportService
             $this->applyContractOptions($project, $options, $summary);
 
             if (! empty($files['material'])) {
-                $this->importMaterials($this->parseCsvFile($files['material']), $summary);
+                $recap = $this->importProjectMaterialRecap($project, $files['material']);
+                $summary['materials_upserted'] += $recap['materials_upserted'];
             }
 
             if (! empty($files['pembayaran'])) {
@@ -794,6 +801,186 @@ class HolsiteCsvImportService
     }
 
     /**
+     * Import a Holsite Material Proyek CSV recap into a project's dedicated import table
+     * without altering existing purchases, transactions, or cash balances.
+     *
+     * @return array{imported: int, materials_upserted: int, total_value: int, total_volume: float}
+     */
+    public function importProjectMaterialRecap(Project $project, string $csvPath): array
+    {
+        $rows = $this->parseCsvFile($csvPath);
+
+        return DB::transaction(function () use ($project, $rows): array {
+            $parsedItems = [];
+            $totalValueSum = 0;
+            $totalVolumeSum = 0.0;
+            $materialsUpserted = 0;
+
+            foreach ($rows as $row) {
+                $name = trim((string) (
+                    $row['material']
+                    ?? $row['material item']
+                    ?? $row['nama material']
+                    ?? $row['nama']
+                    ?? $row['item']
+                    ?? ''
+                ));
+                if ($this->isTotalOrEmptyRow($name)) {
+                    continue;
+                }
+
+                $rawCode = trim((string) (
+                    $row['kode']
+                    ?? $row['code']
+                    ?? $row['kode item']
+                    ?? $row['kode material']
+                    ?? ''
+                ));
+                if ($rawCode !== '' && strtoupper($rawCode) === 'TOTAL') {
+                    continue;
+                }
+
+                $category = trim((string) ($row['kategori'] ?? $row['category'] ?? 'Lainnya'));
+                if ($category === '') {
+                    $category = 'Lainnya';
+                }
+
+                $volumeRaw = trim((string) (
+                    $row['volume']
+                    ?? $row['total volume']
+                    ?? $row['qty']
+                    ?? $row['jumlah']
+                    ?? '0'
+                ));
+                $unit = trim((string) ($row['satuan'] ?? $row['unit'] ?? ''));
+
+                if ($unit === '' && preg_match('/^([\d.,\-]+)\s+(.+)$/u', $volumeRaw, $m)) {
+                    $volumeRaw = $m[1];
+                    $unit = trim($m[2]);
+                }
+                if ($unit === '') {
+                    $unit = 'Pcs';
+                }
+
+                $qty = $this->parseQuantity($volumeRaw);
+                $parsedAvg = $this->parseAmount((string) (
+                    $row['harga rata rata']
+                    ?? $row['harga']
+                    ?? $row['harga satuan']
+                    ?? $row['avg price']
+                    ?? '0'
+                ));
+                $parsedTotal = $this->parseAmount((string) (
+                    $row['total nilai']
+                    ?? $row['total']
+                    ?? $row['subtotal']
+                    ?? $row['nilai']
+                    ?? '0'
+                ));
+
+                $totalValue = $parsedTotal > 0 ? $parsedTotal : (int) round($qty * $parsedAvg);
+                $avgPrice = $parsedAvg > 0 ? $parsedAvg : ($qty > 0 ? (int) round($totalValue / $qty) : 0);
+
+                $purchaseDate = $this->parseDate((string) (
+                    $row['tanggal pembelian']
+                    ?? $row['tgl beli']
+                    ?? $row['tanggal']
+                    ?? $row['date']
+                    ?? ''
+                ));
+
+                $parsedItems[] = [
+                    'code' => $rawCode,
+                    'name' => $name,
+                    'category' => $category,
+                    'unit' => $unit,
+                    'quantity' => $qty,
+                    'avg_unit_price' => $avgPrice,
+                    'total_value' => $totalValue,
+                    'purchase_date' => $purchaseDate?->format('Y-m-d'),
+                ];
+            }
+
+            if ($parsedItems === []) {
+                return [
+                    'imported' => 0,
+                    'materials_upserted' => 0,
+                    'total_value' => 0,
+                    'total_volume' => 0.0,
+                ];
+            }
+
+            ConstructionProjectMaterialImport::query()
+                ->where('project_id', $project->id)
+                ->where('source', 'holsite_csv')
+                ->delete();
+
+            foreach ($parsedItems as $item) {
+                $existing = null;
+                if ($item['code'] !== '' && strtoupper($item['code']) !== 'CUSTOM') {
+                    $existing = ConstructionMaterial::query()
+                        ->whereRaw('LOWER(code) = ?', [mb_strtolower($item['code'])])
+                        ->first();
+                }
+                if (! $existing) {
+                    $existing = ConstructionMaterial::query()
+                        ->whereRaw('LOWER(name) = ?', [mb_strtolower($item['name'])])
+                        ->first();
+                }
+
+                if ($existing) {
+                    $existing->update([
+                        'category' => $item['category'] !== '' ? $item['category'] : $existing->category,
+                        'unit' => $item['unit'] !== '' ? $item['unit'] : $existing->unit,
+                        'default_price' => $item['avg_unit_price'] > 0 ? $item['avg_unit_price'] : $existing->default_price,
+                    ]);
+                    $material = $existing;
+                } else {
+                    $code = $item['code'] !== '' && strtoupper($item['code']) !== 'CUSTOM'
+                        ? $item['code']
+                        : $this->finance->nextCode('construction_materials', 'code', 'ITM', 3);
+
+                    $material = ConstructionMaterial::query()->create([
+                        'code' => $code,
+                        'name' => $item['name'],
+                        'category' => $item['category'],
+                        'unit' => $item['unit'],
+                        'default_price' => $item['avg_unit_price'],
+                        'is_active' => true,
+                        'notes' => 'Impor Holsite',
+                    ]);
+                }
+
+                $materialsUpserted++;
+
+                ConstructionProjectMaterialImport::query()->create([
+                    'project_id' => $project->id,
+                    'material_id' => $material->id,
+                    'code' => $item['code'] !== '' ? $item['code'] : $material->code,
+                    'name' => $item['name'],
+                    'category' => $item['category'],
+                    'unit' => $item['unit'],
+                    'quantity' => $item['quantity'],
+                    'avg_unit_price' => $item['avg_unit_price'],
+                    'total_value' => $item['total_value'],
+                    'purchase_date' => $item['purchase_date'],
+                    'source' => 'holsite_csv',
+                ]);
+
+                $totalValueSum += $item['total_value'];
+                $totalVolumeSum += $item['quantity'];
+            }
+
+            return [
+                'imported' => count($parsedItems),
+                'materials_upserted' => $materialsUpserted,
+                'total_value' => $totalValueSum,
+                'total_volume' => round($totalVolumeSum, 2),
+            ];
+        });
+    }
+
+    /**
      * @param  list<array<string, string>>  $rows
      * @param  array<string, mixed>  $summary
      */
@@ -1058,6 +1245,30 @@ class HolsiteCsvImportService
         }
 
         return max(0, (int) round((float) $clean));
+    }
+
+    private function parseQuantity(string $raw): float
+    {
+        $clean = preg_replace('/[^\d\-.,]/', '', trim($raw)) ?? '';
+        if ($clean === '' || $clean === '-') {
+            return 0.0;
+        }
+
+        if (str_contains($clean, '.') && str_contains($clean, ',')) {
+            $clean = str_replace('.', '', $clean);
+            $clean = str_replace(',', '.', $clean);
+        } elseif (substr_count($clean, '.') > 1) {
+            $clean = str_replace('.', '', $clean);
+        } elseif (str_contains($clean, '.') && ! str_contains($clean, ',')) {
+            $parts = explode('.', $clean);
+            if (strlen(end($parts)) === 3) {
+                $clean = str_replace('.', '', $clean);
+            }
+        } elseif (str_contains($clean, ',') && ! str_contains($clean, '.')) {
+            $clean = str_replace(',', '.', $clean);
+        }
+
+        return max(0.0, (float) $clean);
     }
 
     private function parseFloat(string $raw): float

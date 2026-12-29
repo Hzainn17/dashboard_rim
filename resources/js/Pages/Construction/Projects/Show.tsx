@@ -168,6 +168,9 @@ interface Props extends PageProps {
     materialInventory: {
         items: Array<{
             key: string;
+            import_id?: number | null;
+            material_id?: number | null;
+            is_imported?: boolean;
             code: string;
             name: string;
             category: string;
@@ -176,12 +179,18 @@ interface Props extends PageProps {
             avg_unit_price: number;
             total_value: number;
             transactions_count: number;
+            first_purchase_date?: string | null;
+            last_purchase_date?: string | null;
+            first_purchase_date_formatted?: string | null;
+            last_purchase_date_formatted?: string | null;
+            purchase_dates_count?: number;
         }>;
         total_spend: number;
         item_types_count: number;
         categories_count: number;
         total_volume: number;
         unpaid_material_debt: number;
+        has_imported_recap?: boolean;
     };
     debts: DebtRow[];
     activityFeed: Array<{
@@ -996,6 +1005,7 @@ export default function ConstructionProjectShow({
                 {/* TAB 5: MATERIAL PROYEK (AUTO-AGGREGATED) */}
                 {tab === 'inventory' && (
                     <ProjectInventoryTab
+                        projectId={project.id}
                         projectCode={project.project_code}
                         projectName={project.name}
                         materialInventory={materialInventory}

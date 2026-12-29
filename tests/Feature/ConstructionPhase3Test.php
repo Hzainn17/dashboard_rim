@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\ConstructionFinanceService;
 use App\Services\ConstructionPhase3Service;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 class ConstructionPhase3Test extends TestCase
@@ -492,5 +493,165 @@ class ConstructionPhase3Test extends TestCase
 
         $this->assertSame(25_000_000, $debt->fresh()->remainingAmount());
         $this->assertDatabaseMissing('construction_transactions', ['id' => $txId]);
+    }
+
+    public function test_project_material_csv_import_and_exports_work_without_double_counting(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $this->actingAs($admin)->post(route('construction.master-data.seed'))->assertRedirect();
+
+        $bank = ConstructionAccount::query()->where('account_type', 'bank')->firstOrFail();
+        $bank->update(['opening_balance' => 100_000_000]);
+
+        $project = Project::factory()->create([
+            'project_code' => 'PRJ-004',
+            'name' => 'Tommy House Design and Construction',
+            'project_type' => 'pembangunan',
+            'estimated_budget' => 500_000_000,
+            'owner_id' => $admin->id,
+        ]);
+
+        // Seed a Holsite nota-summary purchase placeholder (should be ignored once recap is imported)
+        $finance = app(ConstructionFinanceService::class);
+        $finance->recordPurchase([
+            'project_id' => $project->id,
+            'supplier_name' => 'MEGA BAJA',
+            'account_id' => $bank->id,
+            'purchase_date' => '2026-12-05',
+            'payment_type' => 'cash',
+            'notes' => 'Impor Holsite [Holsite:#1]',
+            'items' => [[
+                'material_name' => 'Belanja MEGA BAJA',
+                'category' => 'Material',
+                'quantity' => 1,
+                'unit' => 'Nota',
+                'unit_price' => 5_000_000,
+                'discount_amount' => 0,
+            ]],
+        ], $admin->id);
+
+        // Also seed a normal native purchase item (should be merged into inventory alongside CSV recap)
+        $finance->recordPurchase([
+            'project_id' => $project->id,
+            'supplier_name' => 'TB Maju',
+            'account_id' => $bank->id,
+            'purchase_date' => '2026-12-20',
+            'payment_type' => 'cash',
+            'notes' => 'Pembelian baru',
+            'items' => [[
+                'material_name' => 'Kaso 4/6 Borneo',
+                'category' => 'Kayu & Triplek',
+                'quantity' => 10,
+                'unit' => 'Batang',
+                'unit_price' => 45_000,
+                'discount_amount' => 0,
+            ]],
+        ], $admin->id);
+
+        $csvContent = implode("\n", [
+            'Kode,Material,Kategori,Volume,Satuan,Harga Rata-rata,Total Nilai,Tanggal Pembelian',
+            'ITM-040,Kaso 4/6 Borneo,Kayu & Triplek,67,Batang,45000,3015000,2026-12-10',
+            'ITM-030,Batu Split,Semen & Beton,0.5,Truk,2800000,1400000,2026-12-12',
+            'ITM-084,Buang Berangkal,Lainnya,4,Rit,150000,600000,',
+            'ITM-017,"Kaso 2,5m",Kayu & Triplek,2,Kubik,850000,1700000,2026-12-14',
+            'ITM-017,"Kaso 2,5m",Kayu & Triplek,15,Batang,12000,180000,2026-12-15',
+            'ITM-108,"Tee 2""",Plumbing,1,Batang,10000,10000,2026-12-16',
+            'TOTAL,,,89.5,,3767000,6905000,',
+        ]);
+
+        $file = UploadedFile::fake()->createWithContent('material-proyek.csv', $csvContent);
+
+        $this->actingAs($admin)
+            ->post(route('construction.projects.materials.import', $project), [
+                'file' => $file,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $inventory = $finance->computeProjectMaterialInventory($project);
+
+        $this->assertTrue($inventory['has_imported_recap']);
+        $this->assertSame(6, $inventory['item_types_count']);
+        // 3.015.000 + 450.000 (merged native purchase) + 1.400.000 + 600.000 + 1.700.000 + 180.000 + 10.000 (placeholder 5.000.000 & TOTAL row excluded)
+        $this->assertSame(7_355_000, $inventory['total_spend']);
+        $this->assertEquals(99.5, $inventory['total_volume']);
+
+        $kaso25Rows = collect($inventory['items'])->where('code', 'ITM-017')->values();
+        $this->assertCount(2, $kaso25Rows);
+        $this->assertEqualsCanonicalizing(['Kubik', 'Batang'], $kaso25Rows->pluck('unit')->all());
+
+        $tee = collect($inventory['items'])->firstWhere('code', 'ITM-108');
+        $this->assertNotNull($tee);
+        $this->assertSame('Tee 2"', $tee['name']);
+
+        $kaso = collect($inventory['items'])->firstWhere('code', 'ITM-040');
+        $this->assertNotNull($kaso);
+        $this->assertEquals(77.0, $kaso['total_quantity']);
+        $this->assertSame('2026-12-20', $kaso['last_purchase_date']);
+        $this->assertSame('20 Des 2026', $kaso['last_purchase_date_formatted']);
+        $this->assertSame(2, $kaso['transactions_count']);
+
+        // PDF Export
+        $pdfResp = $this->actingAs($admin)->get(route('construction.projects.materials.pdf', [
+            'project' => $project->id,
+            'orientation' => 'landscape',
+            'paper' => 'a4',
+        ]));
+        $pdfResp->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $pdfResp->headers->get('Content-Type'));
+
+        // CSV Export respects category filter & includes Tanggal Pembelian column
+        $csvResp = $this->actingAs($admin)->get(route('construction.projects.materials.csv', [
+            'project' => $project->id,
+            'category' => 'Kayu & Triplek',
+        ]));
+        $csvResp->assertOk();
+        $csvBody = $csvResp->streamedContent();
+        $this->assertStringContainsString('Tanggal Pembelian', $csvBody);
+        $this->assertStringContainsString('Kaso 4/6 Borneo', $csvBody);
+        $this->assertStringContainsString('20 Des 2026', $csvBody);
+        $this->assertStringNotContainsString('Batu Split', $csvBody);
+
+        // Per-row edit on imported recap item updates purchase_date, category, quantity, total_value & avg_unit_price
+        $buang = collect($inventory['items'])->firstWhere('code', 'ITM-084');
+        $this->assertNotNull($buang);
+        $this->assertNotNull($buang['import_id']);
+
+        $this->actingAs($admin)
+            ->put(route('construction.projects.materials.update', [$project->id, $buang['import_id']]), [
+                'code' => 'ITM-084',
+                'name' => 'Buang Berangkal',
+                'category' => 'Trasportasi & Logistik',
+                'unit' => 'Rit',
+                'quantity' => 5,
+                'total_value' => 750_000,
+                'purchase_date' => '2026-12-18',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $inventoryAfterEdit = $finance->computeProjectMaterialInventory($project);
+        $buangAfter = collect($inventoryAfterEdit['items'])->firstWhere('code', 'ITM-084');
+        $this->assertSame('Trasportasi & Logistik', $buangAfter['category']);
+        $this->assertSame('18 Des 2026', $buangAfter['last_purchase_date_formatted']);
+        $this->assertEquals(5.0, $buangAfter['total_quantity']);
+        $this->assertSame(150_000, $buangAfter['avg_unit_price']);
+
+        // Native purchase-backed item category edit does not alter purchase total
+        $this->actingAs($admin)
+            ->patch(route('construction.projects.materials.update-category', $project), [
+                'material_id' => null,
+                'name' => 'Belanja MEGA BAJA',
+                'unit' => 'Nota',
+                'category' => 'Besi & Logam',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('construction_purchase_items', [
+            'material_name' => 'Belanja MEGA BAJA',
+            'category' => 'Besi & Logam',
+            'total_price' => 5_000_000,
+        ]);
     }
 }

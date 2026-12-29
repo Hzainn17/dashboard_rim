@@ -8,6 +8,7 @@ use App\Models\ConstructionClientTerm;
 use App\Models\ConstructionDebt;
 use App\Models\ConstructionDebtPayment;
 use App\Models\ConstructionMaterial;
+use App\Models\ConstructionProjectMaterialImport;
 use App\Models\ConstructionPurchase;
 use App\Models\ConstructionPurchaseItem;
 use App\Models\ConstructionSupplier;
@@ -889,25 +890,87 @@ class ConstructionFinanceService
      */
     public function computeProjectMaterialInventory(Project $project): array
     {
+        $importedMaterials = ConstructionProjectMaterialImport::query()
+            ->where('project_id', $project->id)
+            ->with('material:id,code')
+            ->orderBy('id')
+            ->get();
+
         $purchaseItems = ConstructionPurchaseItem::query()
             ->whereHas('purchase', fn ($q) => $q->where('project_id', $project->id))
-            ->with('material:id,code')
+            ->with(['material:id,code', 'purchase:id,purchase_date,notes'])
             ->get();
+
+        $hasImportedRecap = $importedMaterials->isNotEmpty();
 
         /** @var array<string, array<string, mixed>> $grouped */
         $grouped = [];
+        /** @var array<string, string> $nameUnitToKey */
+        $nameUnitToKey = [];
         $categories = [];
         $totalSpend = 0;
         $totalVolume = 0.0;
 
-        foreach ($purchaseItems as $it) {
-            $key = $it->material_id
-                ? "mat:{$it->material_id}"
-                : 'name:'.strtolower(trim($it->material_name)).'|'.strtolower(trim($it->unit));
+        foreach ($importedMaterials as $imp) {
+            $unitNorm = strtolower(trim($imp->unit ?: 'pcs'));
+            $nameUnit = strtolower(trim($imp->name)).'|'.$unitNorm;
+            $key = $imp->material_id
+                ? "mat:{$imp->material_id}|{$unitNorm}"
+                : 'name:'.$nameUnit;
+            $nameUnitToKey[$nameUnit] = $key;
 
             if (! isset($grouped[$key])) {
                 $grouped[$key] = [
                     'key' => $key,
+                    'import_id' => $imp->id,
+                    'material_id' => $imp->material_id,
+                    'is_imported' => true,
+                    'code' => $imp->code ?: ($imp->material?->code ?? 'CUSTOM'),
+                    'name' => $imp->name,
+                    'category' => $imp->category ?: 'Lainnya',
+                    'unit' => $imp->unit ?: 'Pcs',
+                    'total_quantity' => 0.0,
+                    'total_value' => 0,
+                    'transactions_count' => 0,
+                    'purchase_dates' => [],
+                ];
+            }
+
+            $grouped[$key]['total_quantity'] += (float) $imp->quantity;
+            $grouped[$key]['total_value'] += (int) $imp->total_value;
+            $grouped[$key]['transactions_count']++;
+
+            if ($imp->purchase_date) {
+                $grouped[$key]['purchase_dates'][$imp->purchase_date->format('Y-m-d')] = true;
+            }
+
+            $categories[$imp->category ?: 'Lainnya'] = true;
+            $totalSpend += (int) $imp->total_value;
+            $totalVolume += (float) $imp->quantity;
+        }
+
+        foreach ($purchaseItems as $it) {
+            if (
+                $hasImportedRecap
+                && $it->material_id === null
+                && mb_strtolower(trim((string) $it->unit)) === 'nota'
+                && str_contains((string) ($it->purchase?->notes ?? ''), '[Holsite:#')
+            ) {
+                continue;
+            }
+
+            $unitNorm = strtolower(trim($it->unit ?: 'pcs'));
+            $nameUnit = strtolower(trim($it->material_name)).'|'.$unitNorm;
+            $key = $it->material_id
+                ? "mat:{$it->material_id}|{$unitNorm}"
+                : ($nameUnitToKey[$nameUnit] ?? 'name:'.$nameUnit);
+
+            if (! isset($grouped[$key])) {
+                $grouped[$key] = [
+                    'key' => $key,
+                    'import_id' => null,
+                    'material_id' => $it->material_id,
+                    'is_imported' => false,
                     'code' => $it->material?->code ?? 'CUSTOM',
                     'name' => $it->material_name,
                     'category' => $it->category ?: 'Material',
@@ -915,6 +978,7 @@ class ConstructionFinanceService
                     'total_quantity' => 0.0,
                     'total_value' => 0,
                     'transactions_count' => 0,
+                    'purchase_dates' => [],
                 ];
             }
 
@@ -922,17 +986,48 @@ class ConstructionFinanceService
             $grouped[$key]['total_value'] += (int) $it->total_price;
             $grouped[$key]['transactions_count']++;
 
+            if ($it->purchase?->purchase_date) {
+                $grouped[$key]['purchase_dates'][$it->purchase->purchase_date->format('Y-m-d')] = true;
+            }
+
             $categories[$it->category ?: 'Material'] = true;
             $totalSpend += (int) $it->total_price;
             $totalVolume += (float) $it->quantity;
         }
 
+        $shortMonths = [
+            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
+            5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
+            9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        ];
+        $formatShortId = static function (?string $iso) use ($shortMonths): ?string {
+            if (! $iso) {
+                return null;
+            }
+            $c = Carbon::parse($iso);
+
+            return $c->format('d').' '.($shortMonths[(int) $c->format('n')] ?? $c->format('M')).' '.$c->format('Y');
+        };
+
         $items = [];
         foreach ($grouped as $row) {
             $qty = (float) $row['total_quantity'];
             $val = (int) $row['total_value'];
+            $dates = array_keys($row['purchase_dates']);
+            sort($dates);
+
+            $firstDate = $dates[0] ?? null;
+            $lastDate = $dates !== [] ? end($dates) : null;
+
+            unset($row['purchase_dates']);
             $row['total_quantity'] = round($qty, 2);
             $row['avg_unit_price'] = $qty > 0 ? (int) round($val / $qty) : 0;
+            $row['first_purchase_date'] = $firstDate;
+            $row['last_purchase_date'] = $lastDate;
+            $row['first_purchase_date_formatted'] = $formatShortId($firstDate);
+            $row['last_purchase_date_formatted'] = $formatShortId($lastDate);
+            $row['purchase_dates_count'] = count($dates);
+
             $items[] = $row;
         }
 
@@ -952,6 +1047,7 @@ class ConstructionFinanceService
             'categories_count' => count($categories),
             'total_volume' => round($totalVolume, 2),
             'unpaid_material_debt' => $unpaidMaterialDebt,
+            'has_imported_recap' => $hasImportedRecap,
         ];
     }
 

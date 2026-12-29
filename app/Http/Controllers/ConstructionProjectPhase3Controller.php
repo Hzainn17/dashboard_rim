@@ -4,6 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\ConstructionEquipmentRental;
+use App\Models\ConstructionMaterial;
+use App\Models\ConstructionProjectMaterialImport;
+use App\Models\ConstructionPurchaseItem;
 use App\Models\ConstructionSubcontract;
 use App\Models\ConstructionSubcontractPayment;
 use App\Models\OfficeSetting;
@@ -11,6 +14,7 @@ use App\Models\Project;
 use App\Models\User;
 use App\Services\ConstructionFinanceService;
 use App\Services\ConstructionPhase3Service;
+use App\Services\HolsiteCsvImportService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,6 +29,7 @@ class ConstructionProjectPhase3Controller extends Controller
     public function __construct(
         public ConstructionFinanceService $finance,
         public ConstructionPhase3Service $phase3,
+        public HolsiteCsvImportService $holsiteImport,
     ) {}
 
     private function authorizeProject(Request $request, Project $project): User
@@ -454,6 +459,242 @@ class ConstructionProjectPhase3Controller extends Controller
 
             fclose($out);
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function importProjectMaterials(Request $request, Project $project): RedirectResponse
+    {
+        $user = $this->authorizeProject($request, $project);
+
+        $validated = $request->validate([
+            'file' => ['required', 'file', 'mimes:csv,txt', 'max:10240'],
+        ]);
+
+        $uploadedFile = $validated['file'];
+        $result = $this->holsiteImport->importProjectMaterialRecap($project, (string) $uploadedFile->getRealPath());
+
+        if ($result['imported'] === 0) {
+            return redirect()->back()->with(
+                'error',
+                'Tidak ada baris material valid yang dapat diimpor. Pastikan CSV memiliki kolom: Kode, Material, Kategori, Volume, Satuan, Harga Rata-Rata, dan Total Nilai.'
+            );
+        }
+
+        ActivityLog::record(
+            action: 'construction_materials_imported',
+            description: "{$user->name} mengimpor {$result['imported']} item rekap material proyek {$project->resolvedProjectCode()} dari CSV.",
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with(
+            'success',
+            "Berhasil mengimpor {$result['imported']} item material proyek dari CSV."
+        );
+    }
+
+    public function updateProjectMaterialImport(
+        Request $request,
+        Project $project,
+        ConstructionProjectMaterialImport $materialImport,
+    ): RedirectResponse {
+        $user = $this->authorizeProject($request, $project);
+        abort_unless($materialImport->project_id === $project->id, 404);
+
+        $validated = $request->validate([
+            'code' => ['nullable', 'string', 'max:40'],
+            'name' => ['required', 'string', 'max:255'],
+            'category' => ['required', 'string', 'max:120'],
+            'unit' => ['required', 'string', 'max:40'],
+            'quantity' => ['required', 'numeric', 'min:0.01'],
+            'total_value' => ['required', 'integer', 'min:0'],
+            'purchase_date' => ['nullable', 'date'],
+        ]);
+
+        $qty = round((float) $validated['quantity'], 2);
+        $totalValue = (int) $validated['total_value'];
+        $avgPrice = $qty > 0 ? (int) round($totalValue / $qty) : 0;
+        $code = trim((string) ($validated['code'] ?? ''));
+
+        $oldCategory = $materialImport->category;
+        $materialImport->update([
+            'code' => $code !== '' ? $code : $materialImport->code,
+            'name' => trim($validated['name']),
+            'category' => trim($validated['category']),
+            'unit' => trim($validated['unit']),
+            'quantity' => $qty,
+            'avg_unit_price' => $avgPrice,
+            'total_value' => $totalValue,
+            'purchase_date' => $validated['purchase_date'] ?: null,
+        ]);
+
+        if ($materialImport->material_id && $oldCategory !== $materialImport->category) {
+            ConstructionMaterial::query()
+                ->whereKey($materialImport->material_id)
+                ->update(['category' => $materialImport->category]);
+        }
+
+        ActivityLog::record(
+            action: 'construction_material_import_updated',
+            description: "{$user->name} memperbarui item material {$materialImport->name} pada proyek {$project->resolvedProjectCode()}.",
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Item material {$materialImport->name} berhasil diperbarui.");
+    }
+
+    public function updateProjectMaterialCategory(Request $request, Project $project): RedirectResponse
+    {
+        $this->authorizeProject($request, $project);
+
+        $validated = $request->validate([
+            'material_id' => ['nullable', 'integer'],
+            'name' => ['required', 'string', 'max:255'],
+            'unit' => ['required', 'string', 'max:40'],
+            'category' => ['required', 'string', 'max:120'],
+        ]);
+
+        $category = trim($validated['category']);
+        $unitLower = mb_strtolower(trim($validated['unit']));
+        $materialId = isset($validated['material_id']) ? (int) $validated['material_id'] : null;
+
+        $query = ConstructionPurchaseItem::query()
+            ->whereHas('purchase', fn ($q) => $q->where('project_id', $project->id))
+            ->whereRaw('LOWER(TRIM(unit)) = ?', [$unitLower]);
+
+        if ($materialId) {
+            $query->where('material_id', $materialId);
+        } else {
+            $query->whereRaw('LOWER(TRIM(material_name)) = ?', [mb_strtolower(trim($validated['name']))]);
+        }
+
+        $query->update(['category' => $category]);
+
+        if ($materialId) {
+            ConstructionMaterial::query()
+                ->whereKey($materialId)
+                ->update(['category' => $category]);
+        }
+
+        return redirect()->back()->with('success', "Kategori material {$validated['name']} berhasil diperbarui.");
+    }
+
+    public function exportMaterialsPdf(Request $request, Project $project): HttpResponse
+    {
+        $this->authorizeProject($request, $project);
+
+        $category = $request->query('category');
+        $search = $request->query('search');
+        $orientation = $request->query('orientation') === 'portrait' ? 'portrait' : 'landscape';
+        $paperQuery = strtolower((string) $request->query('paper', 'a4'));
+        $paper = in_array($paperQuery, ['a4', 'letter', 'legal'], true) ? $paperQuery : 'a4';
+        $customName = Str::slug((string) $request->query('filename', ''));
+        $projectCode = $project->resolvedProjectCode();
+        $filename = ($customName !== '' ? $customName : 'rekap-material-'.Str::slug($projectCode)).'.pdf';
+
+        $inventory = $this->finance->computeProjectMaterialInventory($project);
+        $items = $this->filterMaterialInventoryItems(
+            $inventory['items'],
+            is_string($category) ? $category : null,
+            is_string($search) ? $search : null,
+        );
+
+        $totalValue = array_sum(array_map(fn (array $it): int => (int) ($it['total_value'] ?? 0), $items));
+        $totalVolume = round(array_sum(array_map(fn (array $it): float => (float) ($it['total_quantity'] ?? 0), $items)), 2);
+
+        $office = OfficeSetting::current();
+        $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
+
+        $pdf = Pdf::loadView('construction.project-materials-pdf', [
+            'project' => $project,
+            'projectCode' => $projectCode,
+            'items' => $items,
+            'categoryFilter' => is_string($category) && $category !== 'all' ? $category : null,
+            'searchFilter' => is_string($search) && trim($search) !== '' ? trim($search) : null,
+            'totalValue' => $totalValue,
+            'totalVolume' => $totalVolume,
+            'logoDataUri' => $logoDataUri,
+        ])
+            ->setPaper($paper, $orientation)
+            ->setOption('isPhpEnabled', true);
+
+        return $request->boolean('inline')
+            ? $pdf->stream($filename)
+            : $pdf->download($filename);
+    }
+
+    public function exportMaterialsCsv(Request $request, Project $project): StreamedResponse
+    {
+        $this->authorizeProject($request, $project);
+
+        $category = $request->query('category');
+        $search = $request->query('search');
+        $customName = Str::slug((string) $request->query('filename', ''));
+        $projectCode = $project->resolvedProjectCode();
+        $filename = ($customName !== '' ? $customName : 'rekap-material-'.Str::slug($projectCode)).'.csv';
+
+        $inventory = $this->finance->computeProjectMaterialInventory($project);
+        $items = $this->filterMaterialInventoryItems(
+            $inventory['items'],
+            is_string($category) ? $category : null,
+            is_string($search) ? $search : null,
+        );
+
+        return response()->streamDownload(function () use ($items): void {
+            $out = fopen('php://output', 'w');
+            if ($out === false) {
+                return;
+            }
+            fwrite($out, "\xEF\xBB\xBF");
+
+            fputcsv($out, ['Kode', 'Material', 'Kategori', 'Tanggal Pembelian', 'Volume', 'Satuan', 'Harga Rata-Rata', 'Total Nilai']);
+            foreach ($items as $it) {
+                fputcsv($out, [
+                    $it['code'] ?? 'CUSTOM',
+                    $it['name'] ?? '',
+                    $it['category'] ?? 'Lainnya',
+                    $it['last_purchase_date_formatted'] ?? ($it['last_purchase_date'] ?? '-'),
+                    $it['total_quantity'] ?? 0,
+                    $it['unit'] ?? '',
+                    $it['avg_unit_price'] ?? 0,
+                    $it['total_value'] ?? 0,
+                ]);
+            }
+
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /**
+     * Filter material inventory items by category and search term.
+     *
+     * @param  list<array<string, mixed>>  $items
+     * @return list<array<string, mixed>>
+     */
+    private function filterMaterialInventoryItems(array $items, ?string $category, ?string $search): array
+    {
+        $catFilter = trim((string) $category);
+        $q = mb_strtolower(trim((string) $search));
+
+        return array_values(array_filter($items, function (array $it) use ($catFilter, $q): bool {
+            if ($catFilter !== '' && $catFilter !== 'all' && ($it['category'] ?? '') !== $catFilter) {
+                return false;
+            }
+            if ($q !== '') {
+                $hay = mb_strtolower(
+                    ($it['name'] ?? '').' '.
+                    ($it['code'] ?? '').' '.
+                    ($it['category'] ?? '').' '.
+                    ($it['unit'] ?? '').' '.
+                    ($it['last_purchase_date_formatted'] ?? '')
+                );
+                if (! str_contains($hay, $q)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }));
     }
 
     private function resolveDataUri(string $relativePath): ?string

@@ -1,31 +1,39 @@
 import * as React from 'react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useForm } from '@inertiajs/react';
 import {
     ArrowLeft,
+    ArrowUpDown,
     Box,
+    Check,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
     Download,
+    FolderOpen,
+    Info,
     Layers,
     PackageCheck,
+    Pencil,
     Search,
     ShoppingCart,
+    UploadCloud,
     Wallet,
+    X,
 } from 'lucide-react';
+import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
+import {
+    MaterialInventoryItem,
+    ProjectMaterialExportModal,
+} from '@/Components/construction/ProjectMaterialExportModal';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 
-interface MaterialInventoryItem {
-    key: string;
-    code: string;
-    name: string;
-    category: string;
-    unit: string;
-    total_quantity: number;
-    avg_unit_price: number;
-    total_value: number;
-    transactions_count: number;
-}
+export type { MaterialInventoryItem };
 
 interface ProjectInventoryTabProps {
+    projectId: number;
     projectCode: string;
     projectName: string;
     materialInventory: {
@@ -35,11 +43,35 @@ interface ProjectInventoryTabProps {
         categories_count: number;
         total_volume: number;
         unpaid_material_debt: number;
+        has_imported_recap?: boolean;
     };
     onBackToHub: () => void;
 }
 
-const CATEGORY_BADGE_STYLES = [
+type SortField = 'name' | 'category' | 'last_purchase_date' | 'total_quantity' | 'avg_unit_price' | 'total_value';
+
+const CATEGORY_BADGE_MAP: Array<{ match: string; cls: string }> = [
+    { match: 'lainnya', cls: 'bg-rose-50 text-rose-600 border-rose-200/70' },
+    { match: 'hardware', cls: 'bg-pink-50 text-pink-600 border-pink-200/70' },
+    { match: 'tools', cls: 'bg-sky-50 text-sky-600 border-sky-200/70' },
+    { match: 'plumbing', cls: 'bg-emerald-50 text-emerald-600 border-emerald-200/70' },
+    { match: 'kayu', cls: 'bg-red-50 text-red-600 border-red-200/70' },
+    { match: 'triplek', cls: 'bg-red-50 text-red-600 border-red-200/70' },
+    { match: 'semen', cls: 'bg-amber-50 text-amber-700 border-amber-200/70' },
+    { match: 'beton', cls: 'bg-amber-50 text-amber-700 border-amber-200/70' },
+    { match: 'apd', cls: 'bg-fuchsia-50 text-fuchsia-600 border-fuchsia-200/70' },
+    { match: 'safety', cls: 'bg-fuchsia-50 text-fuchsia-600 border-fuchsia-200/70' },
+    { match: 'waterproof', cls: 'bg-violet-50 text-violet-600 border-violet-200/70' },
+    { match: 'besi', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
+    { match: 'baja', cls: 'bg-slate-100 text-slate-700 border-slate-200' },
+    { match: 'cat', cls: 'bg-cyan-50 text-cyan-700 border-cyan-200/70' },
+    { match: 'listrik', cls: 'bg-yellow-50 text-yellow-700 border-yellow-200/70' },
+    { match: 'keramik', cls: 'bg-teal-50 text-teal-700 border-teal-200/70' },
+    { match: 'bata', cls: 'bg-orange-50 text-orange-700 border-orange-200/70' },
+    { match: 'material', cls: 'bg-teal-50 text-teal-700 border-teal-200/70' },
+];
+
+const FALLBACK_BADGE_STYLES = [
     'bg-amber-50 text-amber-700 border-amber-200/70',
     'bg-pink-50 text-pink-700 border-pink-200/70',
     'bg-sky-50 text-sky-700 border-sky-200/70',
@@ -50,15 +82,51 @@ const CATEGORY_BADGE_STYLES = [
     'bg-teal-50 text-teal-700 border-teal-200/70',
 ];
 
+const FORM_LABEL_CLASS = 'mb-1.5 block text-[12px] font-semibold text-slate-700';
+const FORM_CONTROL_CLASS =
+    'h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-3.5 text-[12.5px] font-medium text-slate-800 placeholder:font-normal placeholder:text-slate-400 transition hover:border-slate-300/80 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15 focus:outline-none';
+const FORM_DATE_CLASS =
+    'h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-3.5 text-[12.5px] font-medium text-slate-800 shadow-none hover:border-slate-300/80 focus:border-blue-500 focus:bg-white';
+
 function getCategoryStyle(category: string): string {
+    const lower = category.toLowerCase();
+    for (const entry of CATEGORY_BADGE_MAP) {
+        if (lower.includes(entry.match)) {
+            return entry.cls;
+        }
+    }
     let hash = 0;
     for (let i = 0; i < category.length; i++) {
-        hash = (hash * 31 + category.charCodeAt(i)) % CATEGORY_BADGE_STYLES.length;
+        hash = (hash * 31 + category.charCodeAt(i)) % FALLBACK_BADGE_STYLES.length;
     }
-    return CATEGORY_BADGE_STYLES[Math.abs(hash)];
+    return FALLBACK_BADGE_STYLES[Math.abs(hash)];
+}
+
+function formatVolume(val: number): string {
+    return Number(val).toLocaleString('id-ID', {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
+    });
+}
+
+function buildPageNumbers(current: number, total: number): Array<number | 'ellipsis'> {
+    if (total <= 5) {
+        return Array.from({ length: total }, (_, i) => i + 1);
+    }
+    const pages: Array<number | 'ellipsis'> = [1];
+    if (current > 3) pages.push('ellipsis');
+    const start = Math.max(2, current - 1);
+    const end = Math.min(total - 1, current + 1);
+    for (let i = start; i <= end; i++) {
+        pages.push(i);
+    }
+    if (current < total - 2) pages.push('ellipsis');
+    pages.push(total);
+    return pages;
 }
 
 export function ProjectInventoryTab({
+    projectId,
     projectCode,
     projectName,
     materialInventory,
@@ -66,6 +134,71 @@ export function ProjectInventoryTab({
 }: ProjectInventoryTabProps) {
     const [categoryFilter, setCategoryFilter] = useState('all');
     const [search, setSearch] = useState('');
+    const [sortField, setSortField] = useState<SortField>('total_value');
+    const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+    const [perPage, setPerPage] = useState(10);
+    const [page, setPage] = useState(1);
+
+    const [exportOpen, setExportOpen] = useState(false);
+    const [importOpen, setImportOpen] = useState(false);
+    const [editingItem, setEditingItem] = useState<MaterialInventoryItem | null>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
+
+    const importForm = useForm<{ file: File | null }>({
+        file: null,
+    });
+
+    const editForm = useForm({
+        code: '',
+        name: '',
+        category: '',
+        unit: '',
+        quantity: 1,
+        total_value: 0,
+        purchase_date: '',
+        material_id: null as number | null,
+    });
+
+    const openEditModal = (it: MaterialInventoryItem) => {
+        editForm.clearErrors();
+        editForm.setData({
+            code: it.code || '',
+            name: it.name || '',
+            category: it.category || 'Lainnya',
+            unit: it.unit || 'Pcs',
+            quantity: it.total_quantity || 1,
+            total_value: it.total_value || 0,
+            purchase_date: it.last_purchase_date || '',
+            material_id: it.material_id ?? null,
+        });
+        setEditingItem(it);
+    };
+
+    const submitEdit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!editingItem) return;
+
+        if (editingItem.import_id) {
+            editForm.put(route('construction.projects.materials.update', [projectId, editingItem.import_id]), {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setEditingItem(null);
+                },
+            });
+        } else {
+            editForm.patch(route('construction.projects.materials.update-category', projectId), {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setEditingItem(null);
+                },
+            });
+        }
+    };
+
+    const computedAvgPrice =
+        editForm.data.quantity > 0
+            ? Math.round(editForm.data.total_value / editForm.data.quantity)
+            : 0;
 
     const categories = useMemo(() => {
         const set = new Set<string>();
@@ -79,40 +212,67 @@ export function ProjectInventoryTab({
 
     const filteredItems = useMemo(() => {
         const q = search.trim().toLowerCase();
-        return materialInventory.items.filter((it) => {
+        const filtered = materialInventory.items.filter((it) => {
             if (categoryFilter !== 'all' && it.category !== categoryFilter) {
                 return false;
             }
             if (q) {
-                const hay = `${it.name} ${it.code} ${it.category} ${it.unit}`.toLowerCase();
+                const hay = `${it.name} ${it.code} ${it.category} ${it.unit} ${it.last_purchase_date_formatted ?? ''}`.toLowerCase();
                 if (!hay.includes(q)) {
                     return false;
                 }
             }
             return true;
         });
-    }, [materialInventory.items, categoryFilter, search]);
 
-    const handleExportCsv = () => {
-        const headers = ['Kode', 'Material / Item', 'Kategori', 'Total Volume', 'Satuan', 'Harga Rata-Rata', 'Total Nilai'];
-        const rows = filteredItems.map((it) => [
-            it.code,
-            it.name,
-            it.category,
-            String(it.total_quantity),
-            it.unit,
-            String(it.avg_unit_price),
-            String(it.total_value),
-        ]);
-        const escapeCell = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
-        const csv = '\uFEFF' + [headers, ...rows].map((r) => r.map(escapeCell).join(',')).join('\n');
-        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `Material-Proyek-${projectCode}.csv`;
-        link.click();
-        URL.revokeObjectURL(url);
+        const sorted = [...filtered].sort((a, b) => {
+            let cmp = 0;
+            if (sortField === 'name') {
+                cmp = a.name.localeCompare(b.name, 'id');
+            } else if (sortField === 'category') {
+                cmp = (a.category || '').localeCompare(b.category || '', 'id');
+            } else if (sortField === 'last_purchase_date') {
+                cmp = (a.last_purchase_date || '').localeCompare(b.last_purchase_date || '');
+            } else if (sortField === 'total_quantity') {
+                cmp = a.total_quantity - b.total_quantity;
+            } else if (sortField === 'avg_unit_price') {
+                cmp = a.avg_unit_price - b.avg_unit_price;
+            } else {
+                cmp = a.total_value - b.total_value;
+            }
+            return sortDir === 'asc' ? cmp : -cmp;
+        });
+
+        return sorted;
+    }, [materialInventory.items, categoryFilter, search, sortField, sortDir]);
+
+    const totalPages = Math.max(1, Math.ceil(filteredItems.length / perPage));
+    const currentPage = Math.min(page, totalPages);
+    const pagedItems = filteredItems.slice((currentPage - 1) * perPage, currentPage * perPage);
+    const pageNumbers = buildPageNumbers(currentPage, totalPages);
+
+    const toggleSort = (field: SortField) => {
+        if (sortField === field) {
+            setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+        } else {
+            setSortField(field);
+            setSortDir(field === 'name' || field === 'category' ? 'asc' : 'desc');
+        }
+        setPage(1);
+    };
+
+    const submitImport = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!importForm.data.file) return;
+        importForm.post(route('construction.projects.materials.import', projectId), {
+            preserveScroll: true,
+            forceFormData: true,
+            onSuccess: () => {
+                setImportOpen(false);
+                importForm.reset();
+                setPage(1);
+            },
+        });
     };
 
     return (
@@ -208,7 +368,7 @@ export function ProjectInventoryTab({
                         </span>
                     </div>
                     <p className="font-num mt-3 text-[22px] font-bold tracking-tight text-slate-900">
-                        {materialInventory.total_volume.toLocaleString('id-ID')}
+                        {formatVolume(materialInventory.total_volume)}
                     </p>
                     <p className="mt-1 text-[11px] text-slate-400">Total volume semua material</p>
                 </div>
@@ -227,37 +387,62 @@ export function ProjectInventoryTab({
                         <span className="rounded-lg bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700">
                             {projectName}
                         </span>
+                        {materialInventory.has_imported_recap && (
+                            <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                Rekap CSV Holsite Aktif
+                            </span>
+                        )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                        <select
-                            value={categoryFilter}
-                            onChange={(e) => setCategoryFilter(e.target.value)}
-                            aria-label="Filter kategori material"
-                            className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
-                        >
-                            <option value="all">Semua Kategori</option>
-                            {categories.map((cat) => (
-                                <option key={cat} value={cat}>
-                                    {cat}
-                                </option>
-                            ))}
-                        </select>
+                        <div className="relative">
+                            <select
+                                value={categoryFilter}
+                                onChange={(e) => {
+                                    setCategoryFilter(e.target.value);
+                                    setPage(1);
+                                }}
+                                aria-label="Filter kategori material"
+                                className="h-9 cursor-pointer appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pr-8 pl-3 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                            >
+                                <option value="all">Semua Kategori</option>
+                                {categories.map((cat) => (
+                                    <option key={cat} value={cat}>
+                                        {cat}
+                                    </option>
+                                ))}
+                            </select>
+                            <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                        </div>
+
                         <div className="relative">
                             <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                             <input
                                 type="text"
                                 value={search}
-                                onChange={(e) => setSearch(e.target.value)}
+                                onChange={(e) => {
+                                    setSearch(e.target.value);
+                                    setPage(1);
+                                }}
                                 placeholder="Cari material..."
-                                className="h-9 w-52 rounded-xl border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                className="h-9 w-48 rounded-[8px] border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
                             />
                         </div>
+
                         <button
                             type="button"
-                            onClick={handleExportCsv}
+                            onClick={() => setImportOpen(true)}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-blue-200 bg-blue-50/70 px-3 text-xs font-semibold text-blue-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-100/70"
+                        >
+                            <UploadCloud className="h-3.5 w-3.5" />
+                            Impor CSV
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => setExportOpen(true)}
                             disabled={filteredItems.length === 0}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-45"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:text-blue-700 disabled:opacity-45"
                         >
                             <Download className="h-3.5 w-3.5" />
                             Ekspor
@@ -269,24 +454,80 @@ export function ProjectInventoryTab({
                     <table className="w-full text-left text-xs">
                         <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
                             <tr>
-                                <th className="px-5 py-3">Material / Item</th>
-                                <th className="px-4 py-3">Kategori</th>
-                                <th className="px-4 py-3 text-right">Total Volume</th>
-                                <th className="px-4 py-3 text-right">Harga Rata-Rata</th>
-                                <th className="px-5 py-3 text-right">Total Nilai</th>
+                                <th className="px-5 py-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleSort('name')}
+                                        className="inline-flex items-center gap-1 uppercase transition hover:text-slate-800"
+                                    >
+                                        Material / Item
+                                        <ArrowUpDown className={cn('h-3 w-3', sortField === 'name' ? 'text-blue-600' : 'text-slate-300')} />
+                                    </button>
+                                </th>
+                                <th className="px-4 py-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleSort('category')}
+                                        className="inline-flex items-center gap-1 uppercase transition hover:text-slate-800"
+                                    >
+                                        Kategori
+                                        <ArrowUpDown className={cn('h-3 w-3', sortField === 'category' ? 'text-blue-600' : 'text-slate-300')} />
+                                    </button>
+                                </th>
+                                <th className="px-4 py-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleSort('last_purchase_date')}
+                                        className="inline-flex items-center gap-1 uppercase transition hover:text-slate-800"
+                                    >
+                                        Tanggal Pembelian
+                                        <ArrowUpDown className={cn('h-3 w-3', sortField === 'last_purchase_date' ? 'text-blue-600' : 'text-slate-300')} />
+                                    </button>
+                                </th>
+                                <th className="px-4 py-3 text-right">
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleSort('total_quantity')}
+                                        className="inline-flex items-center gap-1 uppercase transition hover:text-slate-800"
+                                    >
+                                        Total Volume
+                                        <ArrowUpDown className={cn('h-3 w-3', sortField === 'total_quantity' ? 'text-blue-600' : 'text-slate-300')} />
+                                    </button>
+                                </th>
+                                <th className="px-4 py-3 text-right">
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleSort('avg_unit_price')}
+                                        className="inline-flex items-center gap-1 uppercase transition hover:text-slate-800"
+                                    >
+                                        Harga Rata-Rata
+                                        <ArrowUpDown className={cn('h-3 w-3', sortField === 'avg_unit_price' ? 'text-blue-600' : 'text-slate-300')} />
+                                    </button>
+                                </th>
+                                <th className="px-4 py-3 text-right">
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleSort('total_value')}
+                                        className="inline-flex items-center gap-1 uppercase transition hover:text-slate-800"
+                                    >
+                                        Total Nilai
+                                        <ArrowUpDown className={cn('h-3 w-3', sortField === 'total_value' ? 'text-blue-600' : 'text-slate-300')} />
+                                    </button>
+                                </th>
+                                <th className="px-5 py-3 text-right">Aksi</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                            {filteredItems.length === 0 ? (
+                            {pagedItems.length === 0 ? (
                                 <tr>
-                                    <td colSpan={5} className="px-5 py-12 text-center text-slate-400">
+                                    <td colSpan={7} className="px-5 py-12 text-center text-slate-400">
                                         {materialInventory.items.length === 0
-                                            ? 'Material otomatis teragregasi di sini setiap kali Anda mencatat Pembelian Material.'
+                                            ? 'Material otomatis teragregasi dari Pembelian Material atau dapat diimpor via tombol Impor CSV.'
                                             : 'Tidak ada material yang sesuai dengan filter.'}
                                     </td>
                                 </tr>
                             ) : (
-                                filteredItems.map((it) => (
+                                pagedItems.map((it) => (
                                     <tr key={it.key} className="transition hover:bg-slate-50/60">
                                         <td className="px-5 py-3">
                                             <p className="font-semibold text-slate-900">{it.name}</p>
@@ -297,24 +538,44 @@ export function ProjectInventoryTab({
                                         <td className="px-4 py-3">
                                             <span
                                                 className={cn(
-                                                    'inline-flex rounded-md border px-2 py-0.5 text-[10.5px] font-semibold',
+                                                    'inline-flex rounded-[6px] border px-2 py-0.5 text-[10.5px] font-semibold',
                                                     getCategoryStyle(it.category || 'Lainnya'),
                                                 )}
                                             >
                                                 {it.category || 'Lainnya'}
                                             </span>
                                         </td>
-                                        <td className="font-num px-4 py-3 text-right font-semibold text-slate-800">
-                                            {it.total_quantity.toLocaleString('id-ID')}{' '}
-                                            <span className="text-[10.5px] font-medium text-slate-500 uppercase">
+                                        <td className="px-4 py-3 whitespace-nowrap">
+                                            <p className="font-medium text-slate-700">
+                                                {it.last_purchase_date_formatted || '—'}
+                                            </p>
+                                            {it.last_purchase_date_formatted && it.transactions_count > 1 && (
+                                                <p className="mt-0.5 text-[10px] text-slate-400">
+                                                    {it.transactions_count}x beli
+                                                </p>
+                                            )}
+                                        </td>
+                                        <td className="font-num px-4 py-3 text-right font-semibold whitespace-nowrap text-slate-800">
+                                            {formatVolume(it.total_quantity)}{' '}
+                                            <span className="text-[10px] font-medium text-slate-500 uppercase">
                                                 {it.unit}
                                             </span>
                                         </td>
-                                        <td className="font-num px-4 py-3 text-right font-semibold text-slate-800">
+                                        <td className="font-num px-4 py-3 text-right font-semibold whitespace-nowrap text-slate-800">
                                             {formatRp(it.avg_unit_price)}
                                         </td>
-                                        <td className="font-num px-5 py-3 text-right font-bold text-slate-900">
+                                        <td className="font-num px-4 py-3 text-right font-bold whitespace-nowrap text-slate-900">
                                             {formatRp(it.total_value)}
+                                        </td>
+                                        <td className="px-5 py-3 text-right">
+                                            <button
+                                                type="button"
+                                                onClick={() => openEditModal(it)}
+                                                title="Edit item material"
+                                                className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] border border-slate-200 bg-white text-slate-500 transition hover:border-blue-300 hover:text-blue-600"
+                                            >
+                                                <Pencil className="h-3.5 w-3.5" />
+                                            </button>
                                         </td>
                                     </tr>
                                 ))
@@ -322,7 +583,433 @@ export function ProjectInventoryTab({
                         </tbody>
                     </table>
                 </div>
+
+                {/* Pagination Footer */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+                    <div className="flex items-center gap-2.5">
+                        <div className="relative">
+                            <select
+                                value={perPage}
+                                onChange={(e) => {
+                                    setPerPage(Number(e.target.value));
+                                    setPage(1);
+                                }}
+                                aria-label="Baris per halaman"
+                                className="h-8 cursor-pointer appearance-none rounded-[8px] border border-slate-200 bg-white pr-7 pl-2.5 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400"
+                            >
+                                <option value={10}>10</option>
+                                <option value={25}>25</option>
+                                <option value={50}>50</option>
+                                <option value={100}>100</option>
+                            </select>
+                            <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                        </div>
+                        <span>
+                            Menampilkan {pagedItems.length} dari {filteredItems.length} data
+                        </span>
+                    </div>
+
+                    <div className="inline-flex items-center gap-1">
+                        <button
+                            type="button"
+                            disabled={currentPage <= 1}
+                            onClick={() => setPage((p) => Math.max(1, p - 1))}
+                            aria-label="Halaman sebelumnya"
+                            className="flex h-7 w-7 items-center justify-center rounded-[7px] border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-40"
+                        >
+                            <ChevronLeft className="h-3.5 w-3.5" />
+                        </button>
+                        {pageNumbers.map((pn, idx) =>
+                            pn === 'ellipsis' ? (
+                                <span key={`e-${idx}`} className="px-1 text-slate-400">
+                                    &hellip;
+                                </span>
+                            ) : (
+                                <button
+                                    key={pn}
+                                    type="button"
+                                    onClick={() => setPage(pn)}
+                                    className={cn(
+                                        'flex h-7 min-w-7 items-center justify-center rounded-[7px] border px-2 text-xs font-semibold transition',
+                                        currentPage === pn
+                                            ? 'border-[#1D4ED8] bg-[#1D4ED8] text-white'
+                                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
+                                    )}
+                                >
+                                    {pn}
+                                </button>
+                            ),
+                        )}
+                        <button
+                            type="button"
+                            disabled={currentPage >= totalPages}
+                            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                            aria-label="Halaman berikutnya"
+                            className="flex h-7 w-7 items-center justify-center rounded-[7px] border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-40"
+                        >
+                            <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
+                    </div>
+                </div>
             </div>
+
+            {/* Modal Impor CSV Rekap Material Holsite */}
+            {importOpen && (
+                <div
+                    onClick={() => setImportOpen(false)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-[#EDF1F7] shadow-2xl"
+                    >
+                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3.5">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
+                                    <UploadCloud className="h-4.5 w-4.5" />
+                                </span>
+                                <div>
+                                    <h3 className="text-[16px] font-semibold tracking-tight text-slate-900">
+                                        Impor Rekap Material (CSV)
+                                    </h3>
+                                    <p className="text-[11.5px] text-slate-500">
+                                        Gantikan item ringkasan nota Holsite dengan rincian item material asli.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setImportOpen(false)}
+                                className="flex h-8 w-8 items-center justify-center rounded-[8px] text-slate-400 transition hover:bg-white hover:text-slate-700"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={submitImport}>
+                            <div className="px-6 pb-4">
+                                <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <p className="mb-3 text-[11.5px] leading-relaxed text-slate-600">
+                                        Ekspor file CSV dari menu <strong>Material Proyek</strong> di Holsite lalu unggah di sini. Pembelian, mutasi kas, dan saldo rekening <strong>tidak berubah</strong>.
+                                    </p>
+                                    <p className="mb-3 rounded-[8px] border border-slate-200/70 bg-[#EEF2F6] px-3 py-2 font-mono text-[10.5px] text-slate-600">
+                                        Kolom: Kode, Material, Kategori, Volume, Satuan, Harga Rata-Rata, Total Nilai
+                                        <span className="block text-slate-400">(opsional: Tanggal Pembelian)</span>
+                                    </p>
+
+                                    <div
+                                        onDragOver={(e) => e.preventDefault()}
+                                        onDrop={(e) => {
+                                            e.preventDefault();
+                                            const f = e.dataTransfer.files?.[0];
+                                            if (f) importForm.setData('file', f);
+                                        }}
+                                        className="flex flex-col items-center justify-center rounded-[10px] border border-dashed border-slate-300 bg-[#EEF2F6]/60 px-4 py-6 text-center"
+                                    >
+                                        <UploadCloud className="mb-2 h-6 w-6 text-slate-400" />
+                                        <p className="text-xs font-bold text-slate-700">
+                                            {importForm.data.file ? importForm.data.file.name : 'Tarik file CSV ke sini'}
+                                        </p>
+                                        <p className="mt-0.5 text-[10.5px] text-slate-400">
+                                            Format .csv (pemisah koma atau titik koma) maks 10MB
+                                        </p>
+                                        <input
+                                            ref={fileInputRef}
+                                            type="file"
+                                            accept=".csv,.txt"
+                                            onChange={(e) => importForm.setData('file', e.target.files?.[0] ?? null)}
+                                            className="hidden"
+                                        />
+                                        <div className="mt-3 flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => fileInputRef.current?.click()}
+                                                className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-3 text-[11px] font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+                                            >
+                                                <FolderOpen className="h-3.5 w-3.5 text-slate-500" />
+                                                Pilih File CSV
+                                            </button>
+                                            {importForm.data.file && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => importForm.setData('file', null)}
+                                                    className="text-[11px] font-semibold text-rose-600 hover:underline"
+                                                >
+                                                    Hapus
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                    {importForm.errors.file && (
+                                        <p className="mt-2 text-[11px] font-medium text-rose-600">
+                                            {importForm.errors.file}
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="mx-6 mb-5 flex items-center justify-end gap-2 rounded-[12px] border border-slate-200/75 bg-white/85 px-4 py-2.5 shadow-2xs">
+                                <button
+                                    type="button"
+                                    onClick={() => setImportOpen(false)}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+                                >
+                                    <X className="h-3.5 w-3.5 text-rose-500" />
+                                    Batal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={!importForm.data.file || importForm.processing}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-50"
+                                >
+                                    <Check className="h-3.5 w-3.5" />
+                                    Impor Sekarang
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Modal Edit Item Material */}
+            {editingItem && (
+                <div
+                    onClick={() => setEditingItem(null)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-[#EDF1F7] shadow-2xl"
+                    >
+                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3.5">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
+                                    <Pencil className="h-4 w-4" />
+                                </span>
+                                <div>
+                                    <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">
+                                        {editingItem.import_id ? 'Edit Item Material' : 'Edit Kategori Material'}
+                                    </h3>
+                                    <p className="text-[11.5px] text-slate-500">
+                                        {editingItem.import_id
+                                            ? 'Lengkapi tanggal pembelian atau rapikan data item rekap impor.'
+                                            : 'Item terhubung langsung ke nota di Pembelian Material.'}
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setEditingItem(null)}
+                                className="flex h-8 w-8 items-center justify-center rounded-[8px] text-slate-400 transition hover:bg-white hover:text-slate-700"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={submitEdit} className="flex min-h-0 flex-1 flex-col">
+                            <div className="flex-1 overflow-y-auto px-6 pb-4">
+                                <datalist id="material-category-suggestions">
+                                    {categories.map((cat) => (
+                                        <option key={cat} value={cat} />
+                                    ))}
+                                </datalist>
+
+                                {editingItem.import_id ? (
+                                    <div className="space-y-4 rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                        <div className="flex items-start gap-2 rounded-[8px] border border-blue-200/70 bg-blue-50/70 px-3 py-2 text-[11px] leading-relaxed text-blue-800">
+                                            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-600" />
+                                            <span>
+                                                Perubahan pada item rekap impor memperbarui daftar material proyek tanpa mengubah saldo kas atau nota pembelian.
+                                            </span>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                                            <div>
+                                                <label className={FORM_LABEL_CLASS}>Kode Material</label>
+                                                <input
+                                                    type="text"
+                                                    value={editForm.data.code}
+                                                    onChange={(e) => editForm.setData('code', e.target.value)}
+                                                    placeholder="ITM-001"
+                                                    className={cn(FORM_CONTROL_CLASS, 'font-mono')}
+                                                />
+                                            </div>
+                                            <div className="sm:col-span-2">
+                                                <label className={FORM_LABEL_CLASS}>
+                                                    Nama Material <span className="text-rose-500">*</span>
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    value={editForm.data.name}
+                                                    onChange={(e) => editForm.setData('name', e.target.value)}
+                                                    className={FORM_CONTROL_CLASS}
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                            <div>
+                                                <label className={FORM_LABEL_CLASS}>
+                                                    Kategori <span className="text-rose-500">*</span>
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    list="material-category-suggestions"
+                                                    value={editForm.data.category}
+                                                    onChange={(e) => editForm.setData('category', e.target.value)}
+                                                    placeholder="Pilih atau ketik kategori..."
+                                                    className={FORM_CONTROL_CLASS}
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className={FORM_LABEL_CLASS}>Tanggal Pembelian</label>
+                                                <ConstructionDatePicker
+                                                    value={editForm.data.purchase_date}
+                                                    onChange={(val) => editForm.setData('purchase_date', val)}
+                                                    placeholder="Pilih tanggal..."
+                                                    className={FORM_DATE_CLASS}
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                                            <div>
+                                                <label className={FORM_LABEL_CLASS}>
+                                                    Total Volume <span className="text-rose-500">*</span>
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    step="0.01"
+                                                    min="0.01"
+                                                    required
+                                                    value={editForm.data.quantity}
+                                                    onChange={(e) =>
+                                                        editForm.setData('quantity', Number(e.target.value) || 0)
+                                                    }
+                                                    className={cn(FORM_CONTROL_CLASS, 'font-num')}
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className={FORM_LABEL_CLASS}>
+                                                    Satuan <span className="text-rose-500">*</span>
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    value={editForm.data.unit}
+                                                    onChange={(e) => editForm.setData('unit', e.target.value)}
+                                                    className={FORM_CONTROL_CLASS}
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className={FORM_LABEL_CLASS}>
+                                                    Total Nilai <span className="text-rose-500">*</span>
+                                                </label>
+                                                <RupiahInput
+                                                    min={0}
+                                                    required
+                                                    value={editForm.data.total_value}
+                                                    onValueChange={(val) => editForm.setData('total_value', val)}
+                                                    className={cn(FORM_CONTROL_CLASS, 'font-semibold text-slate-900')}
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="flex items-center justify-between rounded-[8px] border border-slate-200/70 bg-[#F8FAFC] px-3.5 py-2.5 text-[11.5px]">
+                                            <span className="text-slate-500">Harga Rata-Rata (otomatis)</span>
+                                            <strong className="font-num text-slate-900">
+                                                {formatRp(computedAvgPrice)} / {editForm.data.unit || 'unit'}
+                                            </strong>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-4 rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                        <div className="flex items-start gap-2 rounded-[8px] border border-amber-200/75 bg-amber-50/70 px-3 py-2.5 text-[11px] leading-relaxed text-amber-900">
+                                            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                                            <span>
+                                                Volume, nominal, dan tanggal item ini terhubung langsung ke nota di menu <strong>Pembelian Material</strong> agar laporan keuangan tetap sinkron. Anda tetap dapat merapikan kategorinya di sini.
+                                            </span>
+                                        </div>
+
+                                        <div className="grid grid-cols-2 gap-3 rounded-[10px] border border-slate-200/70 bg-[#F8FAFC] p-3.5 text-[11.5px]">
+                                            <div className="col-span-2">
+                                                <p className="text-[10.5px] font-semibold text-slate-400">Nama Material</p>
+                                                <p className="mt-0.5 font-semibold text-slate-900">{editingItem.name}</p>
+                                            </div>
+                                            <div>
+                                                <p className="text-[10.5px] font-semibold text-slate-400">Volume</p>
+                                                <p className="font-num mt-0.5 font-semibold text-slate-800">
+                                                    {formatVolume(editingItem.total_quantity)} {editingItem.unit}
+                                                </p>
+                                            </div>
+                                            <div>
+                                                <p className="text-[10.5px] font-semibold text-slate-400">Total Nilai</p>
+                                                <p className="font-num mt-0.5 font-semibold text-slate-900">
+                                                    {formatRp(editingItem.total_value)}
+                                                </p>
+                                            </div>
+                                            <div className="col-span-2">
+                                                <p className="text-[10.5px] font-semibold text-slate-400">Tanggal Pembelian</p>
+                                                <p className="mt-0.5 font-medium text-slate-700">
+                                                    {editingItem.last_purchase_date_formatted || '—'}
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>
+                                                Kategori <span className="text-rose-500">*</span>
+                                            </label>
+                                            <input
+                                                type="text"
+                                                required
+                                                list="material-category-suggestions"
+                                                value={editForm.data.category}
+                                                onChange={(e) => editForm.setData('category', e.target.value)}
+                                                placeholder="Pilih atau ketik kategori..."
+                                                className={FORM_CONTROL_CLASS}
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="mx-6 mb-5 flex items-center justify-end gap-2 rounded-[12px] border border-slate-200/75 bg-white/85 px-4 py-2.5 shadow-2xs">
+                                <button
+                                    type="button"
+                                    onClick={() => setEditingItem(null)}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+                                >
+                                    <X className="h-3.5 w-3.5 text-rose-500" />
+                                    Batal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={editForm.processing}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-50"
+                                >
+                                    <Check className="h-3.5 w-3.5" />
+                                    Simpan
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Modal Ekspor & Pratinjau Rekap Material */}
+            <ProjectMaterialExportModal
+                open={exportOpen}
+                projectId={projectId}
+                projectCode={projectCode}
+                projectName={projectName}
+                items={filteredItems}
+                categoryFilter={categoryFilter}
+                search={search}
+                onClose={() => setExportOpen(false)}
+            />
         </div>
     );
 }

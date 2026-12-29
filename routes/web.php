@@ -112,6 +112,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/proyek/{project}/reports/pdf', [ConstructionProjectPhase3Controller::class, 'exportReportPdf'])->name('projects.reports.pdf');
         Route::get('/proyek/{project}/reports/csv', [ConstructionProjectPhase3Controller::class, 'exportReportCsv'])->name('projects.reports.csv');
 
+        Route::post('/proyek/{project}/materials/import', [ConstructionProjectPhase3Controller::class, 'importProjectMaterials'])->name('projects.materials.import');
+        Route::patch('/proyek/{project}/materials/update-category', [ConstructionProjectPhase3Controller::class, 'updateProjectMaterialCategory'])->name('projects.materials.update-category');
+        Route::put('/proyek/{project}/materials/{materialImport}', [ConstructionProjectPhase3Controller::class, 'updateProjectMaterialImport'])->name('projects.materials.update');
+        Route::get('/proyek/{project}/materials/export-pdf', [ConstructionProjectPhase3Controller::class, 'exportMaterialsPdf'])->name('projects.materials.pdf');
+        Route::get('/proyek/{project}/materials/export-csv', [ConstructionProjectPhase3Controller::class, 'exportMaterialsCsv'])->name('projects.materials.csv');
+
         Route::get('/pembelian', [ConstructionController::class, 'purchases'])->name('purchases.index');
         Route::post('/pembelian', [ConstructionController::class, 'storePurchase'])->name('purchases.store');
         Route::post('/pembelian/bulk', [ConstructionController::class, 'storeBulkPurchases'])->name('purchases.bulk');
