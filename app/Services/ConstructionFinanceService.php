@@ -898,10 +898,11 @@ class ConstructionFinanceService
 
         $purchaseItems = ConstructionPurchaseItem::query()
             ->whereHas('purchase', fn ($q) => $q->where('project_id', $project->id))
-            ->with(['material:id,code', 'purchase:id,purchase_date,notes'])
+            ->with(['material:id,code', 'purchase:id,purchase_date,notes,created_at'])
             ->get();
 
         $hasImportedRecap = $importedMaterials->isNotEmpty();
+        $recapCutoff = $hasImportedRecap ? $importedMaterials->max('created_at') : null;
 
         /** @var array<string, array<string, mixed>> $grouped */
         $grouped = [];
@@ -950,20 +951,28 @@ class ConstructionFinanceService
         }
 
         foreach ($purchaseItems as $it) {
-            if (
-                $hasImportedRecap
-                && $it->material_id === null
+            $unitNorm = strtolower(trim($it->unit ?: 'pcs'));
+            $nameUnit = strtolower(trim($it->material_name)).'|'.$unitNorm;
+            $matchedKey = $it->material_id
+                ? "mat:{$it->material_id}|{$unitNorm}"
+                : ($nameUnitToKey[$nameUnit] ?? 'name:'.$nameUnit);
+
+            $isHolsitePlaceholder = $it->material_id === null
                 && mb_strtolower(trim((string) $it->unit)) === 'nota'
-                && str_contains((string) ($it->purchase?->notes ?? ''), '[Holsite:#')
-            ) {
+                && str_contains((string) ($it->purchase?->notes ?? ''), '[Holsite:#');
+            $isBeforeRecapCutoff = $recapCutoff !== null
+                && $it->purchase?->created_at !== null
+                && $it->purchase->created_at->lte($recapCutoff);
+
+            if ($hasImportedRecap && ($isHolsitePlaceholder || $isBeforeRecapCutoff)) {
+                if ($it->purchase?->purchase_date && isset($grouped[$matchedKey])) {
+                    $grouped[$matchedKey]['purchase_dates'][$it->purchase->purchase_date->format('Y-m-d')] = true;
+                }
+
                 continue;
             }
 
-            $unitNorm = strtolower(trim($it->unit ?: 'pcs'));
-            $nameUnit = strtolower(trim($it->material_name)).'|'.$unitNorm;
-            $key = $it->material_id
-                ? "mat:{$it->material_id}|{$unitNorm}"
-                : ($nameUnitToKey[$nameUnit] ?? 'name:'.$nameUnit);
+            $key = $matchedKey;
 
             if (! isset($grouped[$key])) {
                 $grouped[$key] = [

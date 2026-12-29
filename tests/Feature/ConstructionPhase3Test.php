@@ -530,23 +530,25 @@ class ConstructionPhase3Test extends TestCase
             ]],
         ], $admin->id);
 
-        // Also seed a normal native purchase item (should be merged into inventory alongside CSV recap)
+        // Pre-import non-Nota purchase item (already represented in Holsite CSV snapshot -> must NOT be double-counted, only enriches purchase_date)
         $finance->recordPurchase([
             'project_id' => $project->id,
-            'supplier_name' => 'TB Maju',
+            'supplier_name' => 'Percetakan Lama',
             'account_id' => $bank->id,
-            'purchase_date' => '2026-12-20',
+            'purchase_date' => '2026-12-08',
             'payment_type' => 'cash',
-            'notes' => 'Pembelian baru',
+            'notes' => 'Catatan lama sebelum impor CSV',
             'items' => [[
-                'material_name' => 'Kaso 4/6 Borneo',
-                'category' => 'Kayu & Triplek',
-                'quantity' => 10,
-                'unit' => 'Batang',
-                'unit_price' => 45_000,
+                'material_name' => 'Buang Berangkal',
+                'category' => 'Kategori Lama',
+                'quantity' => 4,
+                'unit' => 'Rit',
+                'unit_price' => 150_000,
                 'discount_amount' => 0,
             ]],
         ], $admin->id);
+
+        $this->travel(5)->seconds();
 
         $csvContent = implode("\n", [
             'Kode,Material,Kategori,Volume,Satuan,Harga Rata-rata,Total Nilai,Tanggal Pembelian',
@@ -568,13 +570,39 @@ class ConstructionPhase3Test extends TestCase
             ->assertRedirect()
             ->assertSessionHas('success');
 
+        // Post-import purchase (strictly after CSV import -> MUST be merged on top cleanly)
+        $this->travel(5)->seconds();
+        $finance->recordPurchase([
+            'project_id' => $project->id,
+            'supplier_name' => 'TB Maju',
+            'account_id' => $bank->id,
+            'purchase_date' => '2026-12-20',
+            'payment_type' => 'cash',
+            'notes' => 'Pembelian baru setelah impor CSV',
+            'items' => [[
+                'material_name' => 'Kaso 4/6 Borneo',
+                'category' => 'Kayu & Triplek',
+                'quantity' => 10,
+                'unit' => 'Batang',
+                'unit_price' => 45_000,
+                'discount_amount' => 0,
+            ]],
+        ], $admin->id);
+
         $inventory = $finance->computeProjectMaterialInventory($project);
 
         $this->assertTrue($inventory['has_imported_recap']);
         $this->assertSame(6, $inventory['item_types_count']);
-        // 3.015.000 + 450.000 (merged native purchase) + 1.400.000 + 600.000 + 1.700.000 + 180.000 + 10.000 (placeholder 5.000.000 & TOTAL row excluded)
+        $this->assertSame(4, $inventory['categories_count']); // Kayu & Triplek, Semen & Beton, Lainnya, Plumbing ('Kategori Lama' excluded!)
+        // 3.015.000 + 450.000 (post-import purchase) + 1.400.000 + 600.000 + 1.700.000 + 180.000 + 10.000 (pre-import purchases & TOTAL excluded)
         $this->assertSame(7_355_000, $inventory['total_spend']);
         $this->assertEquals(99.5, $inventory['total_volume']);
+
+        // Pre-import purchase enriched purchase_date on matching imported item without adding qty/value
+        $buangPre = collect($inventory['items'])->firstWhere('code', 'ITM-084');
+        $this->assertSame('08 Des 2026', $buangPre['last_purchase_date_formatted']);
+        $this->assertEquals(4.0, $buangPre['total_quantity']);
+        $this->assertSame(600_000, $buangPre['total_value']);
 
         $kaso25Rows = collect($inventory['items'])->where('code', 'ITM-017')->values();
         $this->assertCount(2, $kaso25Rows);
