@@ -14,15 +14,18 @@ import {
     Eye,
     FileText,
     FolderOpen,
+    Image as ImageIcon,
     ImagePlus,
     Layers,
     MoreHorizontal,
     Package,
+    Pencil,
     Plus,
     Receipt,
     Search,
     ShoppingBag,
     ShoppingCart,
+    Store,
     Trash2,
     UploadCloud,
     Wallet,
@@ -32,7 +35,7 @@ import { ImageLightbox } from '@/Components/ImageLightbox';
 import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
-import { formatRp } from '@/lib/construction';
+import { formatRp, PAYMENT_STATUS_META } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 
@@ -101,6 +104,14 @@ interface PurchaseRecord {
     notes: string | null;
     receipt_url: string | null;
     receipt_urls: string[];
+    payments: Array<{
+        id: string;
+        label: string;
+        payment_date: string;
+        amount: number;
+        account_name: string;
+        proof_url: string | null;
+    }>;
     items_count: number;
     items: PurchaseItemRow[];
 }
@@ -511,7 +522,7 @@ export default function ConstructionPurchasesIndex({
     const [page, setPage] = useState(1);
 
     const [detailPurchaseId, setDetailPurchaseId] = useState<number | null>(null);
-    const [detailModalTab, setDetailModalTab] = useState<'summary' | 'items' | 'receipts'>('summary');
+    const [detailModalTab, setDetailModalTab] = useState<'items' | 'payments' | 'photos'>('items');
     const [editPurchaseId, setEditPurchaseId] = useState<number | null>(null);
     const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
@@ -2042,7 +2053,7 @@ export default function ConstructionPurchasesIndex({
                                                             <button
                                                                 type="button"
                                                                 onClick={() => {
-                                                                    setDetailModalTab('summary');
+                                                                    setDetailModalTab('items');
                                                                     setDetailPurchaseId(p.id);
                                                                 }}
                                                                 title="Lihat Detail"
@@ -2133,7 +2144,7 @@ export default function ConstructionPurchasesIndex({
                         onClick={() => {
                             const p = rowMenuPurchase;
                             setRowMenu(null);
-                            setDetailModalTab('summary');
+                            setDetailModalTab('items');
                             setDetailPurchaseId(p.id);
                         }}
                         className="flex w-full items-center gap-2 rounded-[8px] px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
@@ -2591,188 +2602,334 @@ export default function ConstructionPurchasesIndex({
                 </div>
             )}
 
-            {/* MODAL: 3-Tab Detail Transaksi Pembelian */}
-            {detailPurchase && (
-                <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
-                    <div className="flex max-h-[90vh] w-full max-w-[660px] flex-col overflow-hidden rounded-2xl bg-[#EDF1F7] shadow-2xl">
-                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3">
-                            <div>
-                                <div className="flex items-center gap-2">
-                                    <h3 className="text-[17px] font-bold text-slate-900">Detail Transaksi Pembelian</h3>
-                                    <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700">
-                                        {detailPurchase.ref_no}
+            {/* MODAL: 3-Tab Detail Transaksi Pembelian (1:1 ProjectPurchasesTab) */}
+            {detailPurchase && (() => {
+                const pm = PAYMENT_STATUS_META[detailPurchase.payment_status] ?? PAYMENT_STATUS_META.unpaid;
+                const paidAmt =
+                    detailPurchase.paid_amount ??
+                    (detailPurchase.payment_type === 'cash' ? detailPurchase.total_amount : 0);
+                const remAmt =
+                    detailPurchase.remaining_amount ??
+                    Math.max(0, detailPurchase.total_amount - paidAmt);
+                const detailReceipts =
+                    detailPurchase.receipt_urls && detailPurchase.receipt_urls.length > 0
+                        ? detailPurchase.receipt_urls
+                        : detailPurchase.receipt_url
+                          ? [detailPurchase.receipt_url]
+                          : [];
+                const detailPayments = detailPurchase.payments ?? [];
+                const isPdf = (u: string) => /\.pdf$/i.test(u.split('?')[0] || '');
+
+                return (
+                    <div
+                        onClick={() => setDetailPurchaseId(null)}
+                        className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+                    >
+                        <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-[#EDF1F7] shadow-2xl"
+                        >
+                            {/* Header */}
+                            <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-4">
+                                <div className="flex items-center gap-3">
+                                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
+                                        <ShoppingCart className="h-4.5 w-4.5" />
                                     </span>
-                                </div>
-                                <p className="mt-0.5 text-xs text-slate-500">
-                                    {detailPurchase.project_code} · {detailPurchase.project_name}
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => setDetailPurchaseId(null)}
-                                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300/70 bg-white text-slate-500 hover:text-slate-800"
-                            >
-                                <X className="h-4 w-4" />
-                            </button>
-                        </div>
-
-                        <div className="px-6 pb-3">
-                            <div className="inline-flex items-center gap-1 rounded-full bg-white p-1 shadow-2xs">
-                                {[
-                                    { id: 'summary', label: 'Ringkasan' },
-                                    { id: 'items', label: `Item Barang (${detailPurchase.items.length})` },
-                                    { id: 'receipts', label: `Foto Nota (${detailPurchase.receipt_urls?.length ?? 0})` },
-                                ].map((t) => (
-                                    <button
-                                        key={t.id}
-                                        type="button"
-                                        onClick={() => setDetailModalTab(t.id as 'summary' | 'items' | 'receipts')}
-                                        className={cn(
-                                            'rounded-full px-3.5 py-1 text-xs font-semibold transition',
-                                            detailModalTab === t.id
-                                                ? 'bg-blue-600 text-white'
-                                                : 'text-slate-600 hover:text-slate-900',
-                                        )}
-                                    >
-                                        {t.label}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-
-                        <div className="flex-1 overflow-y-auto px-6 pb-4">
-                            <div className="rounded-xl border border-slate-200/70 bg-white p-5 shadow-2xs">
-                                {detailModalTab === 'summary' && (
-                                    <div className="grid grid-cols-2 gap-3 text-xs">
-                                        <div className="rounded-[8px] bg-slate-50 p-3">
-                                            <p className="text-slate-400">Supplier</p>
-                                            <p className="mt-0.5 font-bold text-slate-900">{detailPurchase.supplier_name}</p>
-                                        </div>
-                                        <div className="rounded-[8px] bg-slate-50 p-3">
-                                            <p className="text-slate-400">Tanggal</p>
-                                            <p className="mt-0.5 font-bold text-slate-900">{detailPurchase.purchase_date_formatted}</p>
-                                        </div>
-                                        <div className="rounded-[8px] bg-slate-50 p-3">
-                                            <p className="text-slate-400">No. Invoice</p>
-                                            <p className="mt-0.5 font-bold text-slate-900">{detailPurchase.invoice_number || '-'}</p>
-                                        </div>
-                                        <div className="rounded-[8px] bg-slate-50 p-3">
-                                            <p className="text-slate-400">Status</p>
-                                            <div className="mt-1">{getStatusPill(detailPurchase.payment_status)}</div>
-                                        </div>
-                                        <div className="rounded-[8px] bg-slate-50 p-3">
-                                            <p className="text-slate-400">Total Tagihan</p>
-                                            <p className="font-num mt-0.5 text-sm font-bold text-[#0F52BA]">
-                                                {formatRp(detailPurchase.total_amount)}
-                                            </p>
-                                        </div>
-                                        <div className="rounded-[8px] bg-slate-50 p-3">
-                                            <p className="text-slate-400">Sudah Dibayar / Sisa</p>
-                                            <p className="font-num mt-0.5 font-bold text-emerald-700">
-                                                {formatRp(detailPurchase.paid_amount)}{' '}
-                                                <span className="text-slate-400">/ {formatRp(detailPurchase.remaining_amount)}</span>
-                                            </p>
-                                        </div>
-                                        {detailPurchase.notes && (
-                                            <div className="col-span-2 rounded-[8px] bg-slate-50 p-3">
-                                                <p className="text-slate-400">Catatan</p>
-                                                <p className="mt-0.5 text-slate-700">{detailPurchase.notes}</p>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-
-                                {detailModalTab === 'items' && (
-                                    <table className="w-full text-left text-xs">
-                                        <thead className="border-b border-slate-100 text-[10.5px] font-bold text-slate-500 uppercase">
-                                            <tr>
-                                                <th className="py-2">Material</th>
-                                                <th className="py-2 text-center">Qty</th>
-                                                <th className="py-2 text-right">Harga</th>
-                                                <th className="py-2 text-right">Total</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-slate-100">
-                                            {detailPurchase.items.map((it) => (
-                                                <tr key={it.id}>
-                                                    <td className="py-2.5 font-semibold text-slate-800">{it.material_name}</td>
-                                                    <td className="font-num py-2.5 text-center text-slate-600">
-                                                        {it.quantity} {it.unit}
-                                                    </td>
-                                                    <td className="font-num py-2.5 text-right text-slate-600">
-                                                        {formatRp(it.unit_price)}
-                                                    </td>
-                                                    <td className="font-num py-2.5 text-right font-bold text-slate-900">
-                                                        {formatRp(it.total_price)}
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                )}
-
-                                {detailModalTab === 'receipts' && (
                                     <div>
-                                        {(!detailPurchase.receipt_urls || detailPurchase.receipt_urls.length === 0) ? (
-                                            <p className="py-8 text-center text-xs text-slate-400">
-                                                Belum ada foto nota yang diunggah.
-                                            </p>
-                                        ) : (
-                                            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                                                {detailPurchase.receipt_urls.map((url, idx) =>
-                                                    isImageUrl(url) ? (
-                                                        <button
-                                                            key={`det-rc-${idx}`}
-                                                            type="button"
-                                                            onClick={() => setLightboxUrl(url)}
-                                                            className="h-28 overflow-hidden rounded-xl border border-slate-200 bg-slate-50"
-                                                        >
-                                                            <img src={url} alt={`Nota ${idx + 1}`} className="h-full w-full object-cover" />
-                                                        </button>
-                                                    ) : (
-                                                        <a
-                                                            key={`det-rc-${idx}`}
-                                                            href={url}
-                                                            target="_blank"
-                                                            rel="noreferrer"
-                                                            className="flex h-28 flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-blue-600 hover:bg-blue-50"
-                                                        >
-                                                            <FileText className="mb-1 h-6 w-6" />
-                                                            Buka PDF #{idx + 1}
-                                                        </a>
-                                                    ),
-                                                )}
-                                            </div>
-                                        )}
+                                        <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">
+                                            Detail Transaksi Pembelian
+                                        </h3>
+                                        <p className="text-[11.5px] text-slate-500">
+                                            Rincian item material, informasi supplier, dan status pembayaran pembelian ini.
+                                        </p>
                                     </div>
-                                )}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setDetailPurchaseId(null)}
+                                    className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-slate-200/80 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
+                                >
+                                    <X className="h-4 w-4" />
+                                </button>
                             </div>
-                        </div>
 
-                        <div className="flex items-center justify-end gap-2 border-t border-slate-200/80 bg-[#F4F7FB] px-6 py-3.5">
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    const p = detailPurchase;
-                                    setDetailPurchaseId(null);
-                                    openEditPurchase(p);
-                                }}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                            >
-                                <Edit3 className="h-3.5 w-3.5" />
-                                Edit
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setDetailPurchaseId(null)}
-                                className="inline-flex h-9 items-center rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white"
-                            >
-                                Tutup
-                            </button>
+                            {/* Body */}
+                            <div className="flex-1 space-y-3.5 overflow-y-auto px-6 pb-4">
+                                {/* Card 1: Ringkasan Pembelian */}
+                                <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <div className="mb-3.5 flex items-center gap-2 text-[13px] font-bold text-slate-800">
+                                        <Receipt className="h-4 w-4 text-emerald-600" />
+                                        Ringkasan Pembelian
+                                    </div>
+
+                                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                                        <div className="flex items-center gap-3.5">
+                                            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100">
+                                                <Store className="h-5 w-5" />
+                                            </span>
+                                            <div>
+                                                <p className="text-base font-bold text-slate-900">
+                                                    {detailPurchase.supplier_name}
+                                                </p>
+                                                <p className="mt-0.5 text-[11.5px] text-slate-500">
+                                                    <span className="font-mono font-semibold text-slate-600">
+                                                        {detailPurchase.ref_no}
+                                                    </span>{' '}
+                                                    &middot; Pembelian material
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-1.5 text-[11.5px] sm:min-w-[265px]">
+                                            <div className="flex items-center justify-between rounded-[8px] bg-[#EEF2F6]/80 px-3 py-1.5">
+                                                <span className="text-slate-500">Total Belanja</span>
+                                                <strong className="font-num text-slate-900">
+                                                    {formatRp(detailPurchase.total_amount)}
+                                                </strong>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-1.5">
+                                                <div className="flex items-center justify-between rounded-[8px] bg-emerald-50/75 px-2.5 py-1.5">
+                                                    <span className="text-[10.5px] text-slate-500">Terbayar</span>
+                                                    <strong className="font-num text-[11px] text-emerald-700">
+                                                        {formatRp(paidAmt)}
+                                                    </strong>
+                                                </div>
+                                                <div className="flex items-center justify-between rounded-[8px] bg-amber-50/75 px-2.5 py-1.5">
+                                                    <span className="text-[10.5px] text-slate-500">Sisa Tagihan</span>
+                                                    <strong className="font-num text-[11px] text-amber-700">
+                                                        {formatRp(remAmt)}
+                                                    </strong>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+                                        <div>
+                                            <p className="mb-1.5 text-[11px] font-semibold text-slate-600">Tanggal</p>
+                                            <div className="rounded-[8px] border border-slate-200/70 bg-[#EEF2F6] px-3.5 py-2.5 text-[12px] font-medium text-slate-800">
+                                                {detailPurchase.purchase_date_formatted}
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <p className="mb-1.5 text-[11px] font-semibold text-slate-600">Proyek</p>
+                                            <div className="truncate rounded-[8px] border border-slate-200/70 bg-[#EEF2F6] px-3.5 py-2.5 text-[12px] font-medium text-slate-800">
+                                                {detailPurchase.project_name}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Card 2: 3 Pill Tabs */}
+                                <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <div className="inline-flex flex-wrap gap-1 rounded-full bg-slate-100 p-1 text-xs font-semibold">
+                                        <button
+                                            type="button"
+                                            onClick={() => setDetailModalTab('items')}
+                                            className={cn(
+                                                'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition',
+                                                detailModalTab === 'items'
+                                                    ? 'bg-white text-blue-700 shadow-2xs ring-1 ring-blue-500/40'
+                                                    : 'text-slate-600 hover:text-slate-900',
+                                            )}
+                                        >
+                                            <Package className="h-3.5 w-3.5 text-orange-500" />
+                                            Rincian Item ({detailPurchase.items.length})
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setDetailModalTab('payments')}
+                                            className={cn(
+                                                'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition',
+                                                detailModalTab === 'payments'
+                                                    ? 'bg-white text-blue-700 shadow-2xs ring-1 ring-blue-500/40'
+                                                    : 'text-slate-600 hover:text-slate-900',
+                                            )}
+                                        >
+                                            <Receipt className="h-3.5 w-3.5 text-emerald-600" />
+                                            Pembayaran ({detailPayments.length})
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setDetailModalTab('photos')}
+                                            className={cn(
+                                                'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition',
+                                                detailModalTab === 'photos'
+                                                    ? 'bg-white text-blue-700 shadow-2xs ring-1 ring-blue-500/40'
+                                                    : 'text-slate-600 hover:text-slate-900',
+                                            )}
+                                        >
+                                            <ImageIcon className="h-3.5 w-3.5 text-rose-500" />
+                                            Foto Nota ({detailReceipts.length})
+                                        </button>
+                                    </div>
+
+                                    {detailModalTab === 'items' && (
+                                        <div className="mt-4 overflow-hidden rounded-[10px] border border-slate-200/80">
+                                            <table className="w-full text-left text-xs">
+                                                <thead className="border-b border-slate-100 bg-[#F4F6F9] text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                                    <tr>
+                                                        <th className="px-4 py-2.5">Item / Material</th>
+                                                        <th className="px-3 py-2.5 text-right">Qty</th>
+                                                        <th className="px-3 py-2.5 text-right">Harga Satuan</th>
+                                                        <th className="px-4 py-2.5 text-right">Sub-Total</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-100">
+                                                    {detailPurchase.items.map((it) => (
+                                                        <tr key={it.id}>
+                                                            <td className="px-4 py-2.5 font-medium text-slate-900">
+                                                                {it.material_name}
+                                                            </td>
+                                                            <td className="font-num px-3 py-2.5 text-right whitespace-nowrap text-slate-700">
+                                                                {Number(it.quantity).toLocaleString('id-ID', {
+                                                                    minimumFractionDigits: 2,
+                                                                    maximumFractionDigits: 2,
+                                                                })}{' '}
+                                                                {it.unit}
+                                                            </td>
+                                                            <td className="font-num px-3 py-2.5 text-right whitespace-nowrap text-slate-700">
+                                                                {formatRp(it.unit_price)}
+                                                            </td>
+                                                            <td className="font-num px-4 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">
+                                                                {formatRp(it.total_price)}
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
+
+                                    {detailModalTab === 'payments' && (
+                                        <div className="mt-4 overflow-hidden rounded-[10px] border border-slate-200/80">
+                                            <table className="w-full text-left text-xs">
+                                                <thead className="border-b border-slate-100 bg-[#F4F6F9] text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                                    <tr>
+                                                        <th className="px-4 py-2.5">Pembayaran</th>
+                                                        <th className="px-3 py-2.5 text-right">Nominal</th>
+                                                        <th className="px-3 py-2.5">Rekening</th>
+                                                        <th className="px-4 py-2.5 text-center">Aksi</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-100">
+                                                    {detailPayments.length === 0 ? (
+                                                        <tr>
+                                                            <td colSpan={4} className="px-4 py-6 text-center text-slate-400">
+                                                                Belum ada pembayaran tercatat.
+                                                            </td>
+                                                        </tr>
+                                                    ) : (
+                                                        detailPayments.map((pay) => (
+                                                            <tr key={pay.id}>
+                                                                <td className="px-4 py-2.5 text-slate-800">{pay.label}</td>
+                                                                <td className="font-num px-3 py-2.5 text-right font-bold whitespace-nowrap text-slate-900">
+                                                                    {formatRp(pay.amount)}
+                                                                </td>
+                                                                <td className="px-3 py-2.5 text-slate-700">
+                                                                    {pay.account_name}
+                                                                </td>
+                                                                <td className="px-4 py-2.5 text-center">
+                                                                    <button
+                                                                        type="button"
+                                                                        title="Edit transaksi"
+                                                                        onClick={() => {
+                                                                            const p = detailPurchase;
+                                                                            setDetailPurchaseId(null);
+                                                                            openEditPurchase(p);
+                                                                        }}
+                                                                        className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] text-slate-400 transition hover:bg-slate-100 hover:text-blue-600"
+                                                                    >
+                                                                        <Pencil className="h-3.5 w-3.5" />
+                                                                    </button>
+                                                                </td>
+                                                            </tr>
+                                                        ))
+                                                    )}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
+
+                                    {detailModalTab === 'photos' && (
+                                        <div className="mt-4">
+                                            {detailReceipts.length === 0 ? (
+                                                <div className="rounded-[10px] border border-dashed border-slate-200 bg-[#EEF2F6]/50 px-4 py-8 text-center text-xs text-slate-400">
+                                                    Belum ada foto nota yang diunggah.
+                                                </div>
+                                            ) : (
+                                                <div className="flex flex-wrap gap-3">
+                                                    {detailReceipts.map((url, idx) => (
+                                                        <button
+                                                            key={`${url}-${idx}`}
+                                                            type="button"
+                                                            onClick={() =>
+                                                                isPdf(url)
+                                                                    ? window.open(url, '_blank', 'noopener,noreferrer')
+                                                                    : setLightboxUrl(url)
+                                                            }
+                                                            className="group text-left"
+                                                        >
+                                                            <div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-[10px] border border-slate-200 bg-slate-50 transition group-hover:border-blue-400 group-hover:shadow-sm">
+                                                                {isPdf(url) ? (
+                                                                    <FileText className="h-8 w-8 text-rose-500" />
+                                                                ) : (
+                                                                    <img
+                                                                        src={url}
+                                                                        alt={`Foto ${idx + 1}`}
+                                                                        className="h-full w-full object-cover"
+                                                                    />
+                                                                )}
+                                                            </div>
+                                                            <p className="mt-1 text-[11px] font-medium text-slate-500 group-hover:text-blue-600">
+                                                                {isPdf(url) ? `PDF ${idx + 1}` : `Foto ${idx + 1}`}
+                                                            </p>
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Footer */}
+                            <div className="mx-6 mt-1 mb-5 flex items-center justify-between gap-3 rounded-[12px] border border-slate-200/75 bg-white/85 px-4 py-2.5 shadow-2xs">
+                                <span
+                                    className={cn(
+                                        'inline-flex items-center gap-1 rounded-[7px] px-2.5 py-1 text-[11px] font-semibold',
+                                        pm.badgeClass,
+                                    )}
+                                >
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    {pm.label}
+                                </span>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const p = detailPurchase;
+                                            setDetailPurchaseId(null);
+                                            openEditPurchase(p);
+                                        }}
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+                                    >
+                                        <Pencil className="h-3.5 w-3.5" />
+                                        Edit
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setDetailPurchaseId(null)}
+                                        className="h-9 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+                                    >
+                                        Tutup
+                                    </button>
+                                </div>
+                            </div>
                         </div>
                     </div>
-                </div>
-            )}
+                );
+            })()}
 
             {/* MODAL: Edit Transaksi Pembelian */}
             {editPurchase && (
