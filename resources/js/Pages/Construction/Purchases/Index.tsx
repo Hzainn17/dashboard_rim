@@ -1,19 +1,38 @@
 import * as React from 'react';
-import { useMemo, useState } from 'react';
-import { Head, router, useForm } from '@inertiajs/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Head, router } from '@inertiajs/react';
 import {
-    ExternalLink,
-    FileSpreadsheet,
-    History,
+    ArrowLeft,
+    Camera,
+    Check,
+    CheckCircle2,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    Clock,
+    Edit3,
+    Eye,
+    FileText,
+    FolderOpen,
+    ImagePlus,
+    Layers,
+    MoreHorizontal,
+    Package,
     Plus,
+    Receipt,
+    Search,
+    ShoppingBag,
     ShoppingCart,
     Trash2,
-    Upload,
+    UploadCloud,
+    Wallet,
+    X,
 } from 'lucide-react';
-import { RupiahInput } from '@/Components/construction/RupiahInput';
+import { ImageLightbox } from '@/Components/ImageLightbox';
 import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
+import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
-import { formatRp, PAYMENT_STATUS_META } from '@/lib/construction';
+import { formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 
@@ -44,6 +63,18 @@ interface OptionAccount {
     code: string;
     name: string;
     account_type: string;
+    balance: number;
+}
+
+interface PurchaseItemRow {
+    id: number;
+    material_name: string;
+    category: string;
+    quantity: number;
+    unit: string;
+    unit_price: number;
+    discount_amount: number;
+    total_price: number;
 }
 
 interface PurchaseRecord {
@@ -52,7 +83,9 @@ interface PurchaseRecord {
     project_id: number;
     project_code: string;
     project_name: string;
+    supplier_id: number | null;
     supplier_name: string;
+    account_id: number | null;
     account_name: string | null;
     purchase_date: string;
     purchase_date_formatted: string;
@@ -63,19 +96,13 @@ interface PurchaseRecord {
     subtotal: number;
     discount_amount: number;
     total_amount: number;
+    paid_amount: number;
+    remaining_amount: number;
     notes: string | null;
     receipt_url: string | null;
+    receipt_urls: string[];
     items_count: number;
-    items: Array<{
-        id: number;
-        material_name: string;
-        category: string;
-        quantity: number;
-        unit: string;
-        unit_price: number;
-        discount_amount: number;
-        total_price: number;
-    }>;
+    items: PurchaseItemRow[];
 }
 
 interface PosItem {
@@ -85,25 +112,44 @@ interface PosItem {
     quantity: number;
     unit: string;
     unit_price: number;
+    discount_type: 'fixed' | 'percent';
+    discount_value: number;
+}
+
+interface BulkItemDraft {
+    material_name: string;
+    category: string;
+    quantity: number;
+    unit: string;
+    unit_price: number;
     discount_amount: number;
 }
 
 interface BulkRow {
+    uid: string;
     project_id: string;
     purchase_date: string;
     supplier_id: string;
     supplier_name: string;
     invoice_number: string;
-    material_name: string;
-    category: string;
-    quantity: number;
-    unit: string;
-    total_amount: number;
     payment_type: 'cash' | 'credit';
     account_id: string;
     due_date: string;
     notes: string;
     receipt: File | null;
+    receiptPreview: string | null;
+    items: BulkItemDraft[];
+}
+
+interface SavedDraft {
+    id: string;
+    kind: 'pos' | 'bulk';
+    saved_at: string;
+    project_label: string;
+    supplier_label: string;
+    items_count: number;
+    total_value: number;
+    payload: Record<string, unknown>;
 }
 
 interface Props extends PageProps {
@@ -116,8 +162,103 @@ interface Props extends PageProps {
     purchases: PurchaseRecord[];
 }
 
+const DRAFT_STORAGE_KEY = 'rim_construction_purchase_drafts_v1';
+
+const UNIT_OPTIONS = [
+    'Sak',
+    'Batang',
+    'Lembar',
+    'Kg',
+    'M3',
+    'M2',
+    'M',
+    'Unit',
+    'Pcs',
+    'Roll',
+    'Kaleng',
+    'Dus',
+    'Set',
+    'Rit',
+    'Ls',
+];
+
+const INPUT_CLASS =
+    'h-10 w-full rounded-[8px] border border-slate-200/90 bg-slate-50/70 px-3 text-[13px] font-medium text-slate-800 placeholder:font-normal placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15';
+
+const SELECT_CLASS =
+    'h-10 w-full appearance-none rounded-[8px] border border-slate-200/90 bg-slate-50/70 pl-3 pr-9 text-[13px] font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15';
+
+const LABEL_CLASS = 'mb-1.5 block text-xs font-semibold text-slate-700';
+
+function calcPosItemDiscount(item: PosItem): number {
+    const gross = Math.round(Number(item.quantity || 0) * Number(item.unit_price || 0));
+    if (item.discount_type === 'percent') {
+        return Math.min(gross, Math.round((gross * Math.min(100, Math.max(0, Number(item.discount_value || 0)))) / 100));
+    }
+    return Math.min(gross, Math.max(0, Math.round(Number(item.discount_value || 0))));
+}
+
+function calcPosItemTotal(item: PosItem): number {
+    const gross = Math.round(Number(item.quantity || 0) * Number(item.unit_price || 0));
+    return Math.max(0, gross - calcPosItemDiscount(item));
+}
+
+function calcBulkRowTotal(row: BulkRow): number {
+    return row.items.reduce(
+        (sum, it) =>
+            sum +
+            Math.max(
+                0,
+                Math.round(Number(it.quantity || 0) * Number(it.unit_price || 0)) - Number(it.discount_amount || 0),
+            ),
+        0,
+    );
+}
+
+function isBulkRowReady(row: BulkRow): boolean {
+    const hasItems = row.items.some((it) => it.material_name.trim() !== '' && Number(it.quantity || 0) > 0 && Number(it.unit_price || 0) > 0);
+    const hasAccountIfCash = row.payment_type === 'credit' || Boolean(row.account_id);
+    return Boolean(row.project_id) && Boolean(row.purchase_date) && hasItems && hasAccountIfCash;
+}
+
+function formatDateSlash(iso: string): string {
+    const parts = iso.split('-');
+    if (parts.length !== 3) {
+        return iso;
+    }
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function isImageUrl(url: string): boolean {
+    return /\.(png|jpe?g|webp|gif)$/i.test(url.split('?')[0] || '');
+}
+
+function makeUid(): string {
+    return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function loadDrafts(): SavedDraft[] {
+    try {
+        const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+        if (!raw) {
+            return [];
+        }
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+function saveDrafts(drafts: SavedDraft[]) {
+    try {
+        window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(drafts.slice(0, 20)));
+    } catch {
+        // Ignore storage quota errors
+    }
+}
+
 export default function ConstructionPurchasesIndex({
-    canViewFinancials,
     todayIso,
     projects,
     suppliers,
@@ -125,866 +266,2672 @@ export default function ConstructionPurchasesIndex({
     accounts,
     purchases,
 }: Props) {
-    const [tab, setTab] = useState<'pos' | 'bulk' | 'history'>('pos');
-    const [searchQuery, setSearchQuery] = useState('');
-    const [projectFilter, setProjectFilter] = useState('all');
+    const [mode, setMode] = useState<'main' | 'bulk'>('main');
+    const [tab, setTab] = useState<'pos' | 'history'>('pos');
 
-    const defaultProjectId = projects[0]?.id ? String(projects[0].id) : '';
-    const defaultAccountId = accounts[0]?.id ? String(accounts[0].id) : '';
+    // Drafts state (localStorage)
+    const [drafts, setDrafts] = useState<SavedDraft[]>([]);
+    const [draftModalOpen, setDraftModalOpen] = useState(false);
 
-    // TAB 1: POS FORM
-    const posForm = useForm({
-        project_id: defaultProjectId,
-        supplier_id: '',
-        supplier_name: '',
-        account_id: defaultAccountId,
-        purchase_date: todayIso,
-        invoice_number: '',
-        payment_type: 'cash' as 'cash' | 'credit',
-        due_date: '',
-        discount_type: 'fixed' as 'fixed' | 'percent',
-        discount_value: 0,
-        notes: '',
-        receipt: null as File | null,
-        items: [
-            {
-                material_id: '',
-                material_name: '',
-                category: 'Struktur',
-                quantity: 1,
-                unit: 'Sak',
-                unit_price: 0,
-                discount_amount: 0,
-            },
-        ] as PosItem[],
-    });
+    useEffect(() => {
+        setDrafts(loadDrafts());
+    }, []);
 
-    const posSubtotal = posForm.data.items.reduce(
-        (sum, it) => sum + Math.max(0, Math.round(Number(it.quantity || 0) * Number(it.unit_price || 0)) - Number(it.discount_amount || 0)),
-        0,
+    // ===== TAB 1: POS FORM STATE =====
+    const [posProjectId, setPosProjectId] = useState('');
+    const [posPaymentType, setPosPaymentType] = useState<'cash' | 'credit'>('cash');
+    const [posSupplierId, setPosSupplierId] = useState('');
+    const [posSupplierName, setPosSupplierName] = useState('');
+    const [posManualSupplier, setPosManualSupplier] = useState(suppliers.length === 0);
+    const [posDate, setPosDate] = useState(todayIso);
+    const [posInvoice, setPosInvoice] = useState('');
+    const [posNotes, setPosNotes] = useState('');
+    const [posDiscountType, setPosDiscountType] = useState<'fixed' | 'percent'>('fixed');
+    const [posDiscountValue, setPosDiscountValue] = useState(0);
+    const [posItems, setPosItems] = useState<PosItem[]>([]);
+
+    // Quick-add row state
+    const [qaMaterialId, setQaMaterialId] = useState('');
+    const [qaMaterialName, setQaMaterialName] = useState('');
+    const [qaManualMaterial, setQaManualMaterial] = useState(materials.length === 0);
+    const [qaCategory, setQaCategory] = useState('Material');
+    const [qaQty, setQaQty] = useState(1);
+    const [qaUnit, setQaUnit] = useState('');
+    const [qaPrice, setQaPrice] = useState(0);
+    const [qaDiscType, setQaDiscType] = useState<'fixed' | 'percent'>('fixed');
+    const [qaDiscVal, setQaDiscVal] = useState(0);
+
+    // Confirmation & Multi-photo popup state
+    const [confirmOpen, setConfirmOpen] = useState(false);
+    const [confirmAccountId, setConfirmAccountId] = useState(accounts[0]?.id ? String(accounts[0].id) : '');
+    const [confirmPaidAmount, setConfirmPaidAmount] = useState(0);
+    const [confirmDueDate, setConfirmDueDate] = useState('');
+    const [confirmReceipts, setConfirmReceipts] = useState<File[]>([]);
+    const [confirmPreviews, setConfirmPreviews] = useState<string[]>([]);
+    const [confirmDragActive, setConfirmDragActive] = useState(false);
+    const [posSubmitting, setPosSubmitting] = useState(false);
+    const confirmFileRef = useRef<HTMLInputElement | null>(null);
+
+    useEffect(() => {
+        const urls = confirmReceipts.map((f) => URL.createObjectURL(f));
+        setConfirmPreviews(urls);
+        return () => urls.forEach((u) => URL.revokeObjectURL(u));
+    }, [confirmReceipts]);
+
+    const posSubtotal = useMemo(
+        () => posItems.reduce((sum, it) => sum + calcPosItemTotal(it), 0),
+        [posItems],
     );
-    const posDiscountAmt =
-        posForm.data.discount_type === 'percent'
-            ? Math.round((posSubtotal * Math.min(100, Number(posForm.data.discount_value || 0))) / 100)
-            : Math.min(posSubtotal, Number(posForm.data.discount_value || 0));
+    const posDiscountAmt = useMemo(() => {
+        if (posDiscountType === 'percent') {
+            return Math.min(posSubtotal, Math.round((posSubtotal * Math.min(100, Math.max(0, posDiscountValue))) / 100));
+        }
+        return Math.min(posSubtotal, Math.max(0, Math.round(posDiscountValue)));
+    }, [posSubtotal, posDiscountType, posDiscountValue]);
     const posTotal = Math.max(0, posSubtotal - posDiscountAmt);
 
-    const updatePosItem = (idx: number, patch: Partial<PosItem>) => {
-        posForm.setData(
-            'items',
-            posForm.data.items.map((it, i) => (i === idx ? { ...it, ...patch } : it)),
+    // Auto-save POS draft in localStorage (debounced)
+    useEffect(() => {
+        const hasMeaningfulData = posItems.length > 0 || Boolean(posSupplierName.trim());
+        if (!hasMeaningfulData) {
+            return;
+        }
+        const timer = window.setTimeout(() => {
+            const proj = projects.find((p) => String(p.id) === posProjectId);
+            const autoDraft: SavedDraft = {
+                id: 'pos-auto',
+                kind: 'pos',
+                saved_at: new Date().toLocaleString('id-ID', {
+                    day: '2-digit',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                }),
+                project_label: proj ? `${proj.code} · ${proj.name}` : 'Belum pilih proyek',
+                supplier_label: posSupplierName.trim() || 'Belum pilih supplier',
+                items_count: posItems.length,
+                total_value: posTotal,
+                payload: {
+                    posProjectId,
+                    posPaymentType,
+                    posSupplierId,
+                    posSupplierName,
+                    posManualSupplier,
+                    posDate,
+                    posInvoice,
+                    posNotes,
+                    posDiscountType,
+                    posDiscountValue,
+                    posItems,
+                },
+            };
+            setDrafts((prev) => {
+                const next = [autoDraft, ...prev.filter((d) => d.id !== 'pos-auto')];
+                saveDrafts(next);
+                return next;
+            });
+        }, 700);
+        return () => window.clearTimeout(timer);
+    }, [
+        posProjectId,
+        posPaymentType,
+        posSupplierId,
+        posSupplierName,
+        posManualSupplier,
+        posDate,
+        posInvoice,
+        posNotes,
+        posDiscountType,
+        posDiscountValue,
+        posItems,
+        posTotal,
+        projects,
+    ]);
+
+    const handleAddPosItem = () => {
+        const name = qaMaterialName.trim();
+        if (!name || qaQty <= 0) {
+            return;
+        }
+        setPosItems((prev) => [
+            ...prev,
+            {
+                material_id: qaMaterialId,
+                material_name: name,
+                category: qaCategory || 'Material',
+                quantity: qaQty,
+                unit: qaUnit || 'Pcs',
+                unit_price: Math.max(0, Math.round(qaPrice)),
+                discount_type: qaDiscType,
+                discount_value: Math.max(0, qaDiscVal),
+            },
+        ]);
+        setQaMaterialId('');
+        setQaMaterialName('');
+        setQaQty(1);
+        setQaUnit('');
+        setQaPrice(0);
+        setQaDiscVal(0);
+    };
+
+    const resetPosForm = () => {
+        setPosProjectId('');
+        setPosPaymentType('cash');
+        setPosSupplierId('');
+        setPosSupplierName('');
+        setPosManualSupplier(suppliers.length === 0);
+        setPosDate(todayIso);
+        setPosInvoice('');
+        setPosNotes('');
+        setPosDiscountType('fixed');
+        setPosDiscountValue(0);
+        setPosItems([]);
+        setQaMaterialId('');
+        setQaMaterialName('');
+        setQaQty(1);
+        setQaUnit('');
+        setQaPrice(0);
+        setQaDiscVal(0);
+        setDrafts((prev) => {
+            const next = prev.filter((d) => d.id !== 'pos-auto');
+            saveDrafts(next);
+            return next;
+        });
+    };
+
+    const openPaymentConfirm = () => {
+        if (!posProjectId || !posSupplierName.trim() || posItems.length === 0 || posTotal <= 0) {
+            return;
+        }
+        setConfirmAccountId(accounts[0]?.id ? String(accounts[0].id) : '');
+        setConfirmPaidAmount(posPaymentType === 'cash' ? posTotal : 0);
+        setConfirmDueDate('');
+        setConfirmReceipts([]);
+        setConfirmOpen(true);
+    };
+
+    const submitPosConfirmed = (e: React.FormEvent) => {
+        e.preventDefault();
+        setPosSubmitting(true);
+        const fd = new FormData();
+        fd.append('project_id', posProjectId);
+        if (posSupplierId) {
+            fd.append('supplier_id', posSupplierId);
+        }
+        fd.append('supplier_name', posSupplierName.trim());
+        fd.append('purchase_date', posDate);
+        if (posInvoice.trim()) {
+            fd.append('invoice_number', posInvoice.trim());
+        }
+        fd.append('payment_type', posPaymentType);
+        fd.append('paid_amount', String(Math.max(0, Math.round(confirmPaidAmount))));
+        if (confirmAccountId && (posPaymentType === 'cash' || confirmPaidAmount > 0)) {
+            fd.append('account_id', confirmAccountId);
+        }
+        if (confirmDueDate) {
+            fd.append('due_date', confirmDueDate);
+        }
+        fd.append('discount_type', posDiscountType);
+        fd.append('discount_value', String(posDiscountValue || 0));
+        if (posNotes.trim()) {
+            fd.append('notes', posNotes.trim());
+        }
+        confirmReceipts.slice(0, 5).forEach((file) => {
+            fd.append('receipts[]', file);
+        });
+        posItems.forEach((it, idx) => {
+            if (it.material_id) {
+                fd.append(`items[${idx}][material_id]`, it.material_id);
+            }
+            fd.append(`items[${idx}][material_name]`, it.material_name);
+            fd.append(`items[${idx}][category]`, it.category || 'Material');
+            fd.append(`items[${idx}][quantity]`, String(it.quantity));
+            fd.append(`items[${idx}][unit]`, it.unit || 'Pcs');
+            fd.append(`items[${idx}][unit_price]`, String(Math.round(it.unit_price)));
+            fd.append(`items[${idx}][discount_amount]`, String(calcPosItemDiscount(it)));
+        });
+
+        router.post(route('construction.purchases.store'), fd, {
+            preserveScroll: true,
+            onSuccess: () => {
+                setConfirmOpen(false);
+                resetPosForm();
+                setTab('history');
+            },
+            onFinish: () => setPosSubmitting(false),
+        });
+    };
+
+    // ===== TAB 2: RIWAYAT PEMBELIAN STATE =====
+    const [supplierFilter, setSupplierFilter] = useState('all');
+    const [dateFilter, setDateFilter] = useState('');
+    const [statusFilter, setStatusFilter] = useState('all');
+    const [searchQuery, setSearchQuery] = useState('');
+    const [perPage, setPerPage] = useState(10);
+    const [page, setPage] = useState(1);
+
+    const [detailPurchaseId, setDetailPurchaseId] = useState<number | null>(null);
+    const [detailModalTab, setDetailModalTab] = useState<'summary' | 'items' | 'receipts'>('summary');
+    const [editPurchaseId, setEditPurchaseId] = useState<number | null>(null);
+    const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+    const [rowMenu, setRowMenu] = useState<{ id: number; top: number; left: number } | null>(null);
+    const menuRef = useRef<HTMLDivElement | null>(null);
+
+    useEffect(() => {
+        if (!rowMenu) {
+            return;
+        }
+        const close = (e: MouseEvent) => {
+            if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+                setRowMenu(null);
+            }
+        };
+        const closeOnKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setRowMenu(null);
+            }
+        };
+        const closeOnScroll = () => setRowMenu(null);
+        document.addEventListener('mousedown', close);
+        document.addEventListener('keydown', closeOnKey);
+        window.addEventListener('scroll', closeOnScroll, true);
+        return () => {
+            document.removeEventListener('mousedown', close);
+            document.removeEventListener('keydown', closeOnKey);
+            window.removeEventListener('scroll', closeOnScroll, true);
+        };
+    }, [rowMenu]);
+
+    const detailPurchase = useMemo(
+        () => purchases.find((p) => p.id === detailPurchaseId) ?? null,
+        [purchases, detailPurchaseId],
+    );
+    const editPurchase = useMemo(
+        () => purchases.find((p) => p.id === editPurchaseId) ?? null,
+        [purchases, editPurchaseId],
+    );
+
+    // Edit Modal state
+    const [editSupplierName, setEditSupplierName] = useState('');
+    const [editDate, setEditDate] = useState(todayIso);
+    const [editInvoice, setEditInvoice] = useState('');
+    const [editNotes, setEditNotes] = useState('');
+    const [editExistingReceipts, setEditExistingReceipts] = useState<string[]>([]);
+    const [editNewReceipts, setEditNewReceipts] = useState<File[]>([]);
+    const [editItems, setEditItems] = useState<Array<{
+        material_name: string;
+        category: string;
+        quantity: number;
+        unit: string;
+        unit_price: number;
+        discount_amount: number;
+    }>>([]);
+    const [editSubmitting, setEditSubmitting] = useState(false);
+
+    const openEditPurchase = (p: PurchaseRecord) => {
+        setEditSupplierName(p.supplier_name);
+        setEditDate(p.purchase_date);
+        setEditInvoice(p.invoice_number ?? '');
+        setEditNotes(p.notes ?? '');
+        setEditExistingReceipts(p.receipt_urls?.length ? p.receipt_urls : p.receipt_url ? [p.receipt_url] : []);
+        setEditNewReceipts([]);
+        setEditItems(
+            p.items.map((it) => ({
+                material_name: it.material_name,
+                category: it.category || 'Material',
+                quantity: it.quantity,
+                unit: it.unit,
+                unit_price: it.unit_price,
+                discount_amount: it.discount_amount,
+            })),
+        );
+        setEditPurchaseId(p.id);
+    };
+
+    const submitEditPurchase = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!editPurchase || editItems.length === 0) {
+            return;
+        }
+        setEditSubmitting(true);
+        const fd = new FormData();
+        fd.append('_method', 'put');
+        fd.append('supplier_name', editSupplierName.trim());
+        fd.append('purchase_date', editDate);
+        fd.append('invoice_number', editInvoice.trim());
+        fd.append('notes', editNotes.trim());
+        editExistingReceipts.forEach((url) => fd.append('existing_receipt_urls[]', url));
+        editNewReceipts.forEach((file) => fd.append('receipts[]', file));
+        editItems.forEach((it, idx) => {
+            fd.append(`items[${idx}][material_name]`, it.material_name);
+            fd.append(`items[${idx}][category]`, it.category || 'Material');
+            fd.append(`items[${idx}][quantity]`, String(it.quantity));
+            fd.append(`items[${idx}][unit]`, it.unit || 'Pcs');
+            fd.append(`items[${idx}][unit_price]`, String(Math.round(it.unit_price)));
+            fd.append(`items[${idx}][discount_amount]`, String(Math.round(it.discount_amount || 0)));
+        });
+        router.post(route('construction.purchases.update', editPurchase.id), fd, {
+            preserveScroll: true,
+            onSuccess: () => setEditPurchaseId(null),
+            onFinish: () => setEditSubmitting(false),
+        });
+    };
+
+    const supplierNamesInHistory = useMemo(
+        () => Array.from(new Set(purchases.map((p) => p.supplier_name))).sort(),
+        [purchases],
+    );
+
+    const filteredPurchases = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return purchases.filter((p) => {
+            if (supplierFilter !== 'all' && p.supplier_name !== supplierFilter) {
+                return false;
+            }
+            if (dateFilter && p.purchase_date !== dateFilter) {
+                return false;
+            }
+            if (statusFilter !== 'all' && p.payment_status !== statusFilter) {
+                return false;
+            }
+            if (!q) {
+                return true;
+            }
+            return (
+                p.ref_no.toLowerCase().includes(q) ||
+                (p.invoice_number ?? '').toLowerCase().includes(q) ||
+                p.project_code.toLowerCase().includes(q) ||
+                p.project_name.toLowerCase().includes(q) ||
+                p.supplier_name.toLowerCase().includes(q)
+            );
+        });
+    }, [purchases, supplierFilter, dateFilter, statusFilter, searchQuery]);
+
+    const totalPages = Math.max(1, Math.ceil(filteredPurchases.length / perPage));
+    const currentPage = Math.min(page, totalPages);
+    const pagedPurchases = filteredPurchases.slice((currentPage - 1) * perPage, currentPage * perPage);
+
+    const openRowMenu = (e: React.MouseEvent<HTMLButtonElement>, purchaseId: number) => {
+        e.stopPropagation();
+        if (rowMenu?.id === purchaseId) {
+            setRowMenu(null);
+            return;
+        }
+        const rect = e.currentTarget.getBoundingClientRect();
+        const menuW = 190;
+        const menuH = 140;
+        const top = window.innerHeight - rect.bottom < menuH ? Math.max(8, rect.top - menuH - 4) : rect.bottom + 6;
+        const left = Math.max(8, Math.min(window.innerWidth - menuW - 12, rect.right - menuW));
+        setRowMenu({ id: purchaseId, top, left });
+    };
+
+    const rowMenuPurchase = useMemo(
+        () => (rowMenu ? purchases.find((p) => p.id === rowMenu.id) ?? null : null),
+        [rowMenu, purchases],
+    );
+
+    const getStatusPill = (status: string) => {
+        if (status === 'paid') {
+            return (
+                <span className="inline-flex items-center rounded-md bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                    Paid
+                </span>
+            );
+        }
+        if (status === 'partial') {
+            return (
+                <span className="inline-flex items-center rounded-md bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
+                    Partial
+                </span>
+            );
+        }
+        return (
+            <span className="inline-flex items-center rounded-md bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
+                Unpaid
+            </span>
         );
     };
 
-    const selectCatalogMaterial = (idx: number, materialId: string) => {
-        const found = materials.find((m) => String(m.id) === materialId);
-        if (!found) {
-            updatePosItem(idx, { material_id: '' });
-            return;
-        }
-        updatePosItem(idx, {
-            material_id: String(found.id),
-            material_name: found.name,
-            category: found.category,
-            unit: found.unit,
-            unit_price: found.default_price,
-        });
-    };
-
-    const submitPos = (e: React.FormEvent) => {
-        e.preventDefault();
-        posForm.post(route('construction.purchases.store'), {
-            forceFormData: true,
-            preserveScroll: true,
-            onSuccess: () => {
-                posForm.reset('invoice_number', 'notes', 'receipt', 'discount_value');
-                posForm.setData('items', [
-                    {
-                        material_id: '',
-                        material_name: '',
-                        category: 'Struktur',
-                        quantity: 1,
-                        unit: 'Sak',
-                        unit_price: 0,
-                        discount_amount: 0,
-                    },
-                ]);
-                setTab('history');
-            },
-        });
-    };
-
-    // TAB 2: BULK INPUT NOTA ("Satu baris = satu nota")
-    const makeEmptyBulkRow = (): BulkRow => ({
-        project_id: defaultProjectId,
+    // ===== BULK INPUT STATE =====
+    const makeEmptyBulkRow = (overrides?: Partial<BulkRow>): BulkRow => ({
+        uid: makeUid(),
+        project_id: '',
         purchase_date: todayIso,
         supplier_id: '',
         supplier_name: '',
         invoice_number: '',
-        material_name: '',
-        category: 'Material',
-        quantity: 1,
-        unit: 'Ls',
-        total_amount: 0,
         payment_type: 'cash',
-        account_id: defaultAccountId,
+        account_id: '',
         due_date: '',
         notes: '',
         receipt: null,
+        receiptPreview: null,
+        items: [{ material_name: '', category: 'Material', quantity: 1, unit: 'Pcs', unit_price: 0, discount_amount: 0 }],
+        ...overrides,
     });
 
-    const [bulkRows, setBulkRows] = useState<BulkRow[]>([makeEmptyBulkRow(), makeEmptyBulkRow()]);
+    const [bulkRows, setBulkRows] = useState<BulkRow[]>([makeEmptyBulkRow()]);
+    const [expandedBulkUid, setExpandedBulkUid] = useState<string | null>(null);
     const [bulkSubmitting, setBulkSubmitting] = useState(false);
 
-    const updateBulkRow = (idx: number, patch: Partial<BulkRow>) => {
-        setBulkRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+    // Upload Banyak Foto Nota modal
+    const [multiPhotoOpen, setMultiPhotoOpen] = useState(false);
+    const [multiFiles, setMultiFiles] = useState<File[]>([]);
+    const [multiPreviews, setMultiPreviews] = useState<string[]>([]);
+    const [multiDragActive, setMultiDragActive] = useState(false);
+    const multiInputRef = useRef<HTMLInputElement | null>(null);
+
+    useEffect(() => {
+        const urls = multiFiles.map((f) => URL.createObjectURL(f));
+        setMultiPreviews(urls);
+        return () => urls.forEach((u) => URL.revokeObjectURL(u));
+    }, [multiFiles]);
+
+    const readyBulkRows = useMemo(() => bulkRows.filter(isBulkRowReady), [bulkRows]);
+    const bulkTotalItems = useMemo(
+        () => readyBulkRows.reduce((sum, r) => sum + r.items.filter((i) => i.material_name.trim() !== '').length, 0),
+        [readyBulkRows],
+    );
+    const bulkGrandTotal = useMemo(
+        () => readyBulkRows.reduce((sum, r) => sum + calcBulkRowTotal(r), 0),
+        [readyBulkRows],
+    );
+
+    const updateBulkRow = (uid: string, patch: Partial<BulkRow>) => {
+        setBulkRows((prev) => prev.map((r) => (r.uid === uid ? { ...r, ...patch } : r)));
     };
 
-    const handleSubmitBulk = (e: React.FormEvent) => {
-        e.preventDefault();
-        const validRows = bulkRows.filter((r) => r.project_id && r.material_name.trim() !== '' && r.total_amount > 0);
-        if (validRows.length === 0) return;
+    const handleAttachSingleBulkPhoto = (uid: string, fileList: FileList | null) => {
+        const file = fileList?.[0];
+        if (!file) {
+            return;
+        }
+        const preview = file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
+        updateBulkRow(uid, { receipt: file, receiptPreview: preview });
+    };
 
+    const handleAddMultiPhotosToRows = () => {
+        if (multiFiles.length === 0) {
+            return;
+        }
+        const newRows = multiFiles.map((file) =>
+            makeEmptyBulkRow({
+                receipt: file,
+                receiptPreview: file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
+            }),
+        );
+        setBulkRows((prev) => {
+            const isSingleEmpty =
+                prev.length === 1 &&
+                !prev[0].receipt &&
+                !prev[0].supplier_name &&
+                prev[0].items.every((i) => !i.material_name.trim() && i.unit_price === 0);
+            return isSingleEmpty ? newRows : [...prev, ...newRows];
+        });
+        setExpandedBulkUid(newRows[0]?.uid ?? null);
+        setMultiFiles([]);
+        setMultiPhotoOpen(false);
+    };
+
+    const handleSaveBulkDraft = () => {
+        const draft: SavedDraft = {
+            id: `bulk-${makeUid()}`,
+            kind: 'bulk',
+            saved_at: new Date().toLocaleString('id-ID', {
+                day: '2-digit',
+                month: 'short',
+                hour: '2-digit',
+                minute: '2-digit',
+            }),
+            project_label: `${bulkRows.length} baris nota`,
+            supplier_label: bulkRows.map((r) => r.supplier_name).filter(Boolean).join(', ') || 'Draft Bulk Input',
+            items_count: bulkRows.reduce((s, r) => s + r.items.length, 0),
+            total_value: bulkRows.reduce((s, r) => s + calcBulkRowTotal(r), 0),
+            payload: {
+                rows: bulkRows.map(({ receipt: _r, receiptPreview: _p, ...rest }) => rest),
+            },
+        };
+        setDrafts((prev) => {
+            const next = [draft, ...prev];
+            saveDrafts(next);
+            return next;
+        });
+        setDraftModalOpen(true);
+    };
+
+    const handleLoadDraft = (d: SavedDraft) => {
+        if (d.kind === 'pos') {
+            const p = d.payload as Record<string, any>;
+            setPosProjectId(p.posProjectId ?? '');
+            setPosPaymentType(p.posPaymentType ?? 'cash');
+            setPosSupplierId(p.posSupplierId ?? '');
+            setPosSupplierName(p.posSupplierName ?? '');
+            setPosManualSupplier(Boolean(p.posManualSupplier));
+            setPosDate(p.posDate ?? todayIso);
+            setPosInvoice(p.posInvoice ?? '');
+            setPosNotes(p.posNotes ?? '');
+            setPosDiscountType(p.posDiscountType ?? 'fixed');
+            setPosDiscountValue(Number(p.posDiscountValue ?? 0));
+            setPosItems(Array.isArray(p.posItems) ? p.posItems : []);
+            setMode('main');
+            setTab('pos');
+        } else {
+            const p = d.payload as { rows?: Array<Omit<BulkRow, 'receipt' | 'receiptPreview'>> };
+            const loaded = (p.rows ?? []).map((r) => ({ ...r, receipt: null, receiptPreview: null }));
+            if (loaded.length > 0) {
+                setBulkRows(loaded);
+                setExpandedBulkUid(loaded[0].uid);
+            }
+            setMode('bulk');
+        }
+        setDraftModalOpen(false);
+    };
+
+    const handleDeleteDraft = (id: string) => {
+        setDrafts((prev) => {
+            const next = prev.filter((d) => d.id !== id);
+            saveDrafts(next);
+            return next;
+        });
+    };
+
+    const handleSubmitBulk = () => {
+        if (readyBulkRows.length === 0) {
+            return;
+        }
         setBulkSubmitting(true);
         const fd = new FormData();
-        validRows.forEach((row, idx) => {
+        readyBulkRows.forEach((row, idx) => {
             fd.append(`rows[${idx}][project_id]`, row.project_id);
             fd.append(`rows[${idx}][purchase_date]`, row.purchase_date);
-            if (row.supplier_id) fd.append(`rows[${idx}][supplier_id]`, row.supplier_id);
-            if (row.supplier_name) fd.append(`rows[${idx}][supplier_name]`, row.supplier_name);
-            if (row.invoice_number) fd.append(`rows[${idx}][invoice_number]`, row.invoice_number);
-            fd.append(`rows[${idx}][material_name]`, row.material_name);
-            fd.append(`rows[${idx}][category]`, row.category || 'Material');
-            fd.append(`rows[${idx}][quantity]`, String(row.quantity || 1));
-            fd.append(`rows[${idx}][unit]`, row.unit || 'Ls');
-            fd.append(`rows[${idx}][total_amount]`, String(row.total_amount));
+            if (row.supplier_id) {
+                fd.append(`rows[${idx}][supplier_id]`, row.supplier_id);
+            }
+            fd.append(`rows[${idx}][supplier_name]`, row.supplier_name.trim() || 'Supplier');
+            if (row.invoice_number.trim()) {
+                fd.append(`rows[${idx}][invoice_number]`, row.invoice_number.trim());
+            }
             fd.append(`rows[${idx}][payment_type]`, row.payment_type);
-            if (row.payment_type === 'cash' && row.account_id) {
+            if (row.account_id && row.payment_type === 'cash') {
                 fd.append(`rows[${idx}][account_id]`, row.account_id);
             }
-            if (row.payment_type === 'credit' && row.due_date) {
+            if (row.due_date && row.payment_type === 'credit') {
                 fd.append(`rows[${idx}][due_date]`, row.due_date);
             }
-            if (row.notes) fd.append(`rows[${idx}][notes]`, row.notes);
-            if (row.receipt) fd.append(`rows[${idx}][receipt]`, row.receipt);
+            if (row.notes.trim()) {
+                fd.append(`rows[${idx}][notes]`, row.notes.trim());
+            }
+            if (row.receipt) {
+                fd.append(`rows[${idx}][receipt]`, row.receipt);
+            }
+            const validItems = row.items.filter((it) => it.material_name.trim() !== '' && Number(it.quantity || 0) > 0);
+            validItems.forEach((it, itemIdx) => {
+                fd.append(`rows[${idx}][items][${itemIdx}][material_name]`, it.material_name.trim());
+                fd.append(`rows[${idx}][items][${itemIdx}][category]`, it.category || 'Material');
+                fd.append(`rows[${idx}][items][${itemIdx}][quantity]`, String(it.quantity));
+                fd.append(`rows[${idx}][items][${itemIdx}][unit]`, it.unit || 'Pcs');
+                fd.append(`rows[${idx}][items][${itemIdx}][unit_price]`, String(Math.round(it.unit_price)));
+                fd.append(`rows[${idx}][items][${itemIdx}][discount_amount]`, String(Math.round(it.discount_amount || 0)));
+            });
         });
 
         router.post(route('construction.purchases.bulk'), fd, {
-            forceFormData: true,
             preserveScroll: true,
             onSuccess: () => {
                 setBulkRows([makeEmptyBulkRow()]);
+                setExpandedBulkUid(null);
+                setMode('main');
                 setTab('history');
             },
             onFinish: () => setBulkSubmitting(false),
         });
     };
 
-    const filteredPurchases = useMemo(() => {
-        const q = searchQuery.trim().toLowerCase();
-        return purchases.filter((p) => {
-            if (projectFilter !== 'all' && String(p.project_id) !== projectFilter) return false;
-            if (!q) return true;
-            return (
-                p.ref_no.toLowerCase().includes(q) ||
-                p.supplier_name.toLowerCase().includes(q) ||
-                p.project_name.toLowerCase().includes(q) ||
-                (p.invoice_number || '').toLowerCase().includes(q)
-            );
-        });
-    }, [purchases, searchQuery, projectFilter]);
+    const selectedPosProject = projects.find((p) => String(p.id) === posProjectId);
 
     return (
         <ConstructionShell
             activeNav="purchases"
             searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            searchPlaceholder="Cari nomor nota, supplier, atau proyek..."
+            onSearchChange={(val) => {
+                setSearchQuery(val);
+                setPage(1);
+            }}
+            searchPlaceholder="Cari kode, no. nota, proyek, atau supplier..."
         >
-            <Head title="Pembelian Material & Bulk Nota — RIM Konstruksi" />
+            <Head title="Pembelian — RIM Konstruksi" />
 
-            <div className="space-y-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                        <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                            Pembelian Material &amp; Bulk Input Nota
-                        </h1>
-                        <p className="text-xs text-slate-500">
-                            Input sekali: nota <strong>Lunas</strong> otomatis potong Kas/Bank, nota <strong>Kredit</strong> otomatis masuk Hutang Supplier, dan seluruh item teragregasi ke <strong>Material Proyek</strong>.
-                        </p>
+            {mode === 'bulk' ? (
+                /* ===== BULK INPUT PEMBELIAN (Ref Gambar 7) ===== */
+                <div className="space-y-5">
+                    <div className="flex items-start gap-3">
+                        <button
+                            type="button"
+                            onClick={() => setMode('main')}
+                            aria-label="Kembali ke Pembelian"
+                            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+                        >
+                            <ArrowLeft className="h-4 w-4" />
+                        </button>
+                        <div>
+                            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                                Bulk Input Pembelian
+                            </h1>
+                            <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px]">
+                                Catat banyak nota pembelian sekaligus, lalu simpan dalam satu kali proses.
+                            </p>
+                        </div>
                     </div>
-                    <div className="inline-flex rounded-full border border-slate-200 bg-white p-1 text-xs shadow-xs">
-                        {[
-                            { key: 'pos', label: 'Input Transaksi (POS)', icon: ShoppingCart },
-                            { key: 'bulk', label: 'Bulk Input Nota', icon: FileSpreadsheet },
-                            { key: 'history', label: `Riwayat (${purchases.length})`, icon: History },
-                        ].map((t) => {
-                            const Icon = t.icon;
-                            return (
-                                <button
-                                    key={t.key}
-                                    type="button"
-                                    onClick={() => setTab(t.key as typeof tab)}
-                                    className={cn(
-                                        'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-semibold transition',
-                                        tab === t.key
-                                            ? 'bg-[#12203B] text-white'
-                                            : 'text-slate-600 hover:text-slate-900',
-                                    )}
-                                >
-                                    <Icon className="h-3.5 w-3.5" />
-                                    {t.label}
-                                </button>
-                            );
-                        })}
-                    </div>
-                </div>
 
-                {/* TAB 1: POS */}
-                {tab === 'pos' && (
-                    <form
-                        onSubmit={submitPos}
-                        className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-                    >
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                            <div>
-                                <label className="text-xs font-semibold text-slate-700">Proyek *</label>
-                                <select
-                                    required
-                                    value={posForm.data.project_id}
-                                    onChange={(e) => posForm.setData('project_id', e.target.value)}
-                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
-                                >
-                                    <option value="">-- Pilih Proyek --</option>
-                                    {projects.map((p) => (
-                                        <option key={p.id} value={p.id}>
-                                            {p.code} · {p.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div>
-                                <label className="text-xs font-semibold text-slate-700">Jenis Pembelian *</label>
-                                <select
-                                    value={posForm.data.payment_type}
-                                    onChange={(e) =>
-                                        posForm.setData('payment_type', e.target.value as 'cash' | 'credit')
-                                    }
-                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold"
-                                >
-                                    <option value="cash">Beli Langsung / Lunas (Potong Kas)</option>
-                                    <option value="credit">Kredit / Hutang Supplier</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label className="text-xs font-semibold text-slate-700">Tanggal Transaksi *</label>
-                                <ConstructionDatePicker
-                                    required
-                                    value={posForm.data.purchase_date}
-                                    onChange={(val) => posForm.setData('purchase_date', val)}
-                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                />
-                            </div>
-                            <div>
-                                <label className="text-xs font-semibold text-slate-700">No. Nota / Invoice Toko</label>
-                                <input
-                                    type="text"
-                                    value={posForm.data.invoice_number}
-                                    onChange={(e) => posForm.setData('invoice_number', e.target.value)}
-                                    placeholder="Opsional"
-                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 font-mono text-xs"
-                                />
-                            </div>
-                            <div>
-                                <label className="text-xs font-semibold text-slate-700">Pilih Supplier (Master)</label>
-                                <select
-                                    value={posForm.data.supplier_id}
-                                    onChange={(e) => {
-                                        const sid = e.target.value;
-                                        const found = suppliers.find((s) => String(s.id) === sid);
-                                        posForm.setData((prev) => ({
-                                            ...prev,
-                                            supplier_id: sid,
-                                            supplier_name: found ? found.name : prev.supplier_name,
-                                        }));
-                                    }}
-                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
-                                >
-                                    <option value="">Ketik manual di samping...</option>
-                                    {suppliers.map((s) => (
-                                        <option key={s.id} value={s.id}>
-                                            {s.code} · {s.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div>
-                                <label className="text-xs font-semibold text-slate-700">Nama Supplier / Toko *</label>
-                                <input
-                                    type="text"
-                                    required
-                                    value={posForm.data.supplier_name}
-                                    onChange={(e) => posForm.setData('supplier_name', e.target.value)}
-                                    placeholder="TB Sinar Jaya"
-                                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                />
-                            </div>
-                            {posForm.data.payment_type === 'cash' ? (
+                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                                    <Layers className="h-4 w-4" />
+                                </span>
                                 <div>
-                                    <label className="text-xs font-semibold text-slate-700">Sumber Dana (Kas/Bank) *</label>
-                                    <select
-                                        required
-                                        value={posForm.data.account_id}
-                                        onChange={(e) => posForm.setData('account_id', e.target.value)}
-                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
-                                    >
-                                        <option value="">-- Pilih Rekening / Kas --</option>
-                                        {accounts.map((a) => (
-                                            <option key={a.id} value={a.id}>
-                                                {a.code} · {a.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                            ) : (
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Jatuh Tempo Hutang</label>
-                                    <ConstructionDatePicker
-                                        value={posForm.data.due_date}
-                                        onChange={(val) => posForm.setData('due_date', val)}
-                                        className="mt-1 h-10 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                    />
-                                </div>
-                            )}
-                            <div>
-                                <label className="text-xs font-semibold text-slate-700">Foto Nota / Struk</label>
-                                <label className="mt-1 flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 text-xs text-slate-600 hover:bg-slate-100">
-                                    <Upload className="h-3.5 w-3.5 text-[#1B3158]" />
-                                    <span className="truncate">
-                                        {posForm.data.receipt ? posForm.data.receipt.name : 'Upload JPG/PNG/PDF'}
-                                    </span>
-                                    <input
-                                        type="file"
-                                        accept="image/*,.pdf"
-                                        className="hidden"
-                                        onChange={(e) => posForm.setData('receipt', e.target.files?.[0] ?? null)}
-                                    />
-                                </label>
-                            </div>
-                        </div>
-
-                        {/* Item Builder Table */}
-                        <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
-                            <div className="mb-3 flex items-center justify-between">
-                                <p className="text-xs font-bold text-slate-900">Daftar Item Material</p>
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        posForm.setData('items', [
-                                            ...posForm.data.items,
-                                            {
-                                                material_id: '',
-                                                material_name: '',
-                                                category: 'Struktur',
-                                                quantity: 1,
-                                                unit: 'Pcs',
-                                                unit_price: 0,
-                                                discount_amount: 0,
-                                            },
-                                        ])
-                                    }
-                                    className="inline-flex items-center gap-1 rounded-full bg-[#12203B] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#1B3158]"
-                                >
-                                    <Plus className="h-3 w-3" /> Tambah Item
-                                </button>
-                            </div>
-                            <div className="space-y-2">
-                                {posForm.data.items.map((item, idx) => {
-                                    const lineTotal = Math.max(
-                                        0,
-                                        Math.round(Number(item.quantity || 0) * Number(item.unit_price || 0)) -
-                                            Number(item.discount_amount || 0),
-                                    );
-                                    return (
-                                        <div
-                                            key={idx}
-                                            className="grid grid-cols-12 items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5"
-                                        >
-                                            <select
-                                                value={item.material_id}
-                                                onChange={(e) => selectCatalogMaterial(idx, e.target.value)}
-                                                className="col-span-12 h-8 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] sm:col-span-2"
-                                            >
-                                                <option value="">Katalog...</option>
-                                                {materials.map((m) => (
-                                                    <option key={m.id} value={m.id}>
-                                                        {m.code} · {m.name}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                            <input
-                                                type="text"
-                                                required
-                                                value={item.material_name}
-                                                onChange={(e) =>
-                                                    updatePosItem(idx, { material_name: e.target.value })
-                                                }
-                                                placeholder="Nama Material *"
-                                                className="col-span-12 h-8 rounded-lg border border-slate-200 px-2 text-xs sm:col-span-3"
-                                            />
-                                            <input
-                                                type="number"
-                                                step="0.01"
-                                                min={0.01}
-                                                required
-                                                value={item.quantity}
-                                                onChange={(e) =>
-                                                    updatePosItem(idx, { quantity: Number(e.target.value || 0) })
-                                                }
-                                                placeholder="Qty"
-                                                className="font-num col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-right text-xs sm:col-span-1"
-                                            />
-                                            <input
-                                                type="text"
-                                                required
-                                                value={item.unit}
-                                                onChange={(e) => updatePosItem(idx, { unit: e.target.value })}
-                                                placeholder="Satuan"
-                                                className="col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-xs sm:col-span-1"
-                                            />
-                                            <RupiahInput
-                                                min={0}
-                                                required
-                                                value={item.unit_price}
-                                                onValueChange={(val) =>
-                                                    updatePosItem(idx, { unit_price: val })
-                                                }
-                                                placeholder="Harga Satuan"
-                                                className="col-span-4 h-8 rounded-lg border border-slate-200 px-2 text-right text-xs sm:col-span-2"
-                                            />
-                                            <div className="font-num col-span-10 text-right text-xs font-bold text-slate-900 sm:col-span-2">
-                                                {formatRp(lineTotal)}
-                                            </div>
-                                            <button
-                                                type="button"
-                                                disabled={posForm.data.items.length <= 1}
-                                                onClick={() =>
-                                                    posForm.setData(
-                                                        'items',
-                                                        posForm.data.items.filter((_, i) => i !== idx),
-                                                    )
-                                                }
-                                                className="col-span-2 flex justify-end text-rose-500 hover:text-rose-700 disabled:opacity-30 sm:col-span-1"
-                                            >
-                                                <Trash2 className="h-3.5 w-3.5" />
-                                            </button>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        </div>
-
-                        <div className="flex flex-col gap-4 border-t border-slate-100 pt-4 sm:flex-row sm:items-end sm:justify-between">
-                            <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
-                                <div>
-                                    <label className="text-[11px] font-semibold text-slate-600">Diskon Nota</label>
-                                    <div className="mt-1 flex gap-1.5">
-                                        <select
-                                            value={posForm.data.discount_type}
-                                            onChange={(e) =>
-                                                posForm.setData('discount_type', e.target.value as 'fixed' | 'percent')
-                                            }
-                                            className="h-9 rounded-xl border border-slate-200 bg-white px-2 text-xs"
-                                        >
-                                            <option value="fixed">Rp</option>
-                                            <option value="percent">%</option>
-                                        </select>
-                                        {posForm.data.discount_type === 'fixed' ? (
-                                            <RupiahInput
-                                                min={0}
-                                                value={posForm.data.discount_value}
-                                                onValueChange={(val) =>
-                                                    posForm.setData('discount_value', val)
-                                                }
-                                                className="h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
-                                            />
-                                        ) : (
-                                            <input
-                                                type="number"
-                                                min={0}
-                                                value={posForm.data.discount_value}
-                                                onChange={(e) =>
-                                                    posForm.setData('discount_value', Number(e.target.value || 0))
-                                                }
-                                                className="font-num h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
-                                            />
-                                        )}
-                                    </div>
-                                </div>
-                                <div className="sm:col-span-2">
-                                    <label className="text-[11px] font-semibold text-slate-600">Catatan</label>
-                                    <input
-                                        type="text"
-                                        value={posForm.data.notes}
-                                        onChange={(e) => posForm.setData('notes', e.target.value)}
-                                        placeholder="Catatan pengiriman atau area pekerjaan..."
-                                        className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                    />
+                                    <h2 className="text-[14.5px] font-bold text-slate-900">Daftar Nota</h2>
+                                    <p className="text-[11.5px] text-slate-400">Satu baris = satu nota</p>
                                 </div>
                             </div>
 
-                            <div className="flex items-center gap-4">
-                                <div className="text-right">
-                                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Total Transaksi</p>
-                                    <p className="font-num text-lg font-bold text-[#12203B]">
-                                        {formatRp(posTotal)}
-                                    </p>
-                                </div>
-                                <button
-                                    type="submit"
-                                    disabled={posForm.processing || posTotal <= 0}
-                                    className="rounded-full bg-[#C97A1A] px-6 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#B26A14] disabled:opacity-50"
-                                >
-                                    {posForm.processing ? 'Menyimpan...' : 'Simpan Transaksi'}
-                                </button>
-                            </div>
-                        </div>
-                    </form>
-                )}
-
-                {/* TAB 2: BULK INPUT NOTA */}
-                {tab === 'bulk' && (
-                    <form
-                        onSubmit={handleSubmitBulk}
-                        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-                    >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                                <h2 className="text-sm font-bold text-slate-900">
-                                    Bulk Input Nota (“Satu Baris = Satu Nota”)
-                                </h2>
-                                <p className="text-[11px] text-slate-500">
-                                    Cocok untuk input tumpukan nota belanja lapangan sekaligus lengkap dengan foto struk per baris.
-                                </p>
-                            </div>
                             <button
                                 type="button"
-                                onClick={() => setBulkRows((prev) => [...prev, makeEmptyBulkRow()])}
-                                className="inline-flex items-center gap-1 rounded-full bg-[#12203B] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1B3158]"
+                                onClick={() => setMultiPhotoOpen(true)}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/40 hover:text-blue-700"
                             >
-                                <Plus className="h-3.5 w-3.5" /> Tambah Baris Nota
+                                <ImagePlus className="h-3.5 w-3.5 text-slate-500" />
+                                Upload Banyak Foto
                             </button>
                         </div>
 
                         <div className="overflow-x-auto">
                             <table className="w-full min-w-[960px] text-left text-xs">
-                                <thead className="border-b border-slate-100 bg-slate-50 text-[10px] font-bold text-slate-500 uppercase">
+                                <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
                                     <tr>
-                                        <th className="px-2 py-2.5">Tanggal</th>
-                                        <th className="px-2 py-2.5">Proyek</th>
-                                        <th className="px-2 py-2.5">Supplier &amp; No. Nota</th>
-                                        <th className="px-2 py-2.5">Ringkasan Material *</th>
-                                        <th className="px-2 py-2.5">Bayar &amp; Rekening</th>
-                                        <th className="px-2 py-2.5 text-right">Total (Rp) *</th>
-                                        <th className="px-2 py-2.5">Foto</th>
-                                        <th className="px-2 py-2.5"></th>
+                                        <th className="w-16 px-4 py-3 text-center">Foto</th>
+                                        <th className="w-40 px-2 py-3">Tanggal</th>
+                                        <th className="w-44 px-2 py-3">Proyek</th>
+                                        <th className="px-3 py-3">Suplier · No. Nota</th>
+                                        <th className="w-28 px-2 py-3">Bayar</th>
+                                        <th className="w-44 px-2 py-3">Rekening / Jatuh Tempo</th>
+                                        <th className="w-28 px-3 py-3 text-right">Total</th>
+                                        <th className="w-20 px-2 py-3">Status</th>
+                                        <th className="w-16 px-3 py-3" />
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
-                                    {bulkRows.map((row, idx) => (
-                                        <tr key={idx}>
-                                            <td className="px-2 py-2 align-top">
-                                                <ConstructionDatePicker
-                                                    compact
-                                                    value={row.purchase_date}
-                                                    onChange={(val) =>
-                                                        updateBulkRow(idx, { purchase_date: val })
-                                                    }
-                                                    className="h-8 w-32 rounded-lg border border-slate-200 px-2 text-[11px]"
-                                                />
-                                            </td>
-                                            <td className="px-2 py-2 align-top">
-                                                <select
-                                                    value={row.project_id}
-                                                    onChange={(e) =>
-                                                        updateBulkRow(idx, { project_id: e.target.value })
-                                                    }
-                                                    className="h-8 w-40 rounded-lg border border-slate-200 bg-white px-2 text-[11px]"
+                                    {bulkRows.map((row) => {
+                                        const isExpanded = expandedBulkUid === row.uid;
+                                        const rowTotal = calcBulkRowTotal(row);
+                                        const ready = isBulkRowReady(row);
+                                        return (
+                                            <React.Fragment key={row.uid}>
+                                                <tr
+                                                    className={cn(
+                                                        'transition hover:bg-slate-50/60',
+                                                        isExpanded && 'bg-sky-50/35',
+                                                    )}
                                                 >
-                                                    {projects.map((p) => (
-                                                        <option key={p.id} value={p.id}>
-                                                            {p.code} · {p.name}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </td>
-                                            <td className="space-y-1 px-2 py-2 align-top">
-                                                <input
-                                                    type="text"
-                                                    value={row.supplier_name}
-                                                    onChange={(e) =>
-                                                        updateBulkRow(idx, { supplier_name: e.target.value })
-                                                    }
-                                                    placeholder="Nama Toko/Supplier"
-                                                    className="h-8 w-40 rounded-lg border border-slate-200 px-2 text-[11px]"
-                                                />
-                                                <input
-                                                    type="text"
-                                                    value={row.invoice_number}
-                                                    onChange={(e) =>
-                                                        updateBulkRow(idx, { invoice_number: e.target.value })
-                                                    }
-                                                    placeholder="No. Nota (opsional)"
-                                                    className="h-7 w-40 rounded-lg border border-slate-200 px-2 font-mono text-[10.5px]"
-                                                />
-                                            </td>
-                                            <td className="px-2 py-2 align-top">
-                                                <input
-                                                    type="text"
-                                                    value={row.material_name}
-                                                    onChange={(e) =>
-                                                        updateBulkRow(idx, { material_name: e.target.value })
-                                                    }
-                                                    placeholder="Misal: Semen 20 sak + Paku"
-                                                    className="h-8 w-48 rounded-lg border border-slate-200 px-2 text-[11px]"
-                                                />
-                                            </td>
-                                            <td className="space-y-1 px-2 py-2 align-top">
-                                                <select
-                                                    value={row.payment_type}
-                                                    onChange={(e) =>
-                                                        updateBulkRow(idx, {
-                                                            payment_type: e.target.value as 'cash' | 'credit',
-                                                        })
-                                                    }
-                                                    className="h-8 w-36 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-semibold"
-                                                >
-                                                    <option value="cash">Lunas</option>
-                                                    <option value="credit">Kredit / Hutang</option>
-                                                </select>
-                                                {row.payment_type === 'cash' ? (
-                                                    <select
-                                                        value={row.account_id}
-                                                        onChange={(e) =>
-                                                            updateBulkRow(idx, { account_id: e.target.value })
-                                                        }
-                                                        className="h-7 w-36 rounded-lg border border-slate-200 bg-white px-2 text-[10.5px]"
-                                                    >
-                                                        {accounts.map((a) => (
-                                                            <option key={a.id} value={a.id}>
-                                                                {a.code} · {a.name}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                ) : (
-                                                    <ConstructionDatePicker
-                                                        compact
-                                                        value={row.due_date}
-                                                        onChange={(val) =>
-                                                            updateBulkRow(idx, { due_date: val })
-                                                        }
-                                                        className="h-7 w-36 rounded-lg border border-slate-200 px-2 text-[10.5px]"
-                                                    />
-                                                )}
-                                            </td>
-                                            <td className="px-2 py-2 align-top">
-                                                <RupiahInput
-                                                    min={0}
-                                                    value={row.total_amount}
-                                                    onValueChange={(val) =>
-                                                        updateBulkRow(idx, {
-                                                            total_amount: val,
-                                                        })
-                                                    }
-                                                    className="h-8 w-36 rounded-lg border border-slate-200 px-2 text-right text-xs font-bold"
-                                                />
-                                            </td>
-                                            <td className="px-2 py-2 align-top">
-                                                <label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-dashed border-slate-300 px-2 text-[10.5px] text-slate-600 hover:bg-slate-50">
-                                                    <Upload className="h-3 w-3" />
-                                                    <span className="max-w-[70px] truncate">
-                                                        {row.receipt ? row.receipt.name : 'Struk'}
-                                                    </span>
-                                                    <input
-                                                        type="file"
-                                                        accept="image/*,.pdf"
-                                                        className="hidden"
-                                                        onChange={(e) =>
-                                                            updateBulkRow(idx, {
-                                                                receipt: e.target.files?.[0] ?? null,
-                                                            })
-                                                        }
-                                                    />
-                                                </label>
-                                            </td>
-                                            <td className="px-2 py-2 align-top">
-                                                <button
-                                                    type="button"
-                                                    disabled={bulkRows.length <= 1}
-                                                    onClick={() =>
-                                                        setBulkRows((prev) => prev.filter((_, i) => i !== idx))
-                                                    }
-                                                    className="mt-1 text-rose-500 hover:text-rose-700 disabled:opacity-30"
-                                                >
-                                                    <Trash2 className="h-3.5 w-3.5" />
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <div className="flex items-center justify-between border-t border-slate-100 pt-4">
-                            <p className="text-xs text-slate-600">
-                                Total Bulk:{' '}
-                                <strong className="font-num text-slate-900">
-                                    {formatRp(bulkRows.reduce((s, r) => s + Number(r.total_amount || 0), 0))}
-                                </strong>
-                            </p>
-                            <button
-                                type="submit"
-                                disabled={bulkSubmitting}
-                                className="rounded-full bg-[#C97A1A] px-6 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#B26A14] disabled:opacity-50"
-                            >
-                                {bulkSubmitting
-                                    ? 'Menyimpan...'
-                                    : `Simpan ${bulkRows.filter((r) => r.material_name.trim() !== '' && r.total_amount > 0).length} Nota`}
-                            </button>
-                        </div>
-                    </form>
-                )}
-
-                {/* TAB 3: HISTORY */}
-                {tab === 'history' && (
-                    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
-                            <p className="text-xs font-bold text-slate-900">
-                                Riwayat Pembelian ({filteredPurchases.length} transaksi)
-                            </p>
-                            <select
-                                value={projectFilter}
-                                onChange={(e) => setProjectFilter(e.target.value)}
-                                className="h-8 rounded-full border border-slate-200 bg-white px-3 text-xs"
-                            >
-                                <option value="all">Semua Proyek</option>
-                                {projects.map((p) => (
-                                    <option key={p.id} value={p.id}>
-                                        {p.code} · {p.name}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-left text-xs">
-                                <thead className="border-b border-slate-100 bg-slate-50 text-[10.5px] font-bold text-slate-500 uppercase">
-                                    <tr>
-                                        <th className="px-4 py-3">Tanggal</th>
-                                        <th className="px-4 py-3">Ref / Nota</th>
-                                        <th className="px-4 py-3">Proyek</th>
-                                        <th className="px-4 py-3">Supplier &amp; Item</th>
-                                        <th className="px-4 py-3">Status</th>
-                                        <th className="px-4 py-3 text-right">Total</th>
-                                        <th className="px-4 py-3 text-right">Aksi</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100">
-                                    {filteredPurchases.length === 0 ? (
-                                        <tr>
-                                            <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
-                                                Belum ada riwayat pembelian material.
-                                            </td>
-                                        </tr>
-                                    ) : (
-                                        filteredPurchases.map((p) => {
-                                            const pm = PAYMENT_STATUS_META[p.payment_status] ?? PAYMENT_STATUS_META.unpaid;
-                                            return (
-                                                <tr key={p.id} className="hover:bg-slate-50/70">
-                                                    <td className="px-4 py-3 whitespace-nowrap text-slate-600">
-                                                        {p.purchase_date_formatted}
-                                                    </td>
-                                                    <td className="px-4 py-3 font-mono font-bold text-[#12203B]">
-                                                        {p.ref_no}
-                                                        {p.invoice_number && (
-                                                            <p className="text-[10px] font-normal text-slate-400">
-                                                                Nota: {p.invoice_number}
-                                                            </p>
+                                                    <td className="px-4 py-3 text-center">
+                                                        {row.receiptPreview ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setLightboxUrl(row.receiptPreview)}
+                                                                className="mx-auto block h-9 w-9 overflow-hidden rounded-[8px] border border-slate-200"
+                                                                title="Lihat foto nota"
+                                                            >
+                                                                <img
+                                                                    src={row.receiptPreview}
+                                                                    alt="Nota"
+                                                                    className="h-full w-full object-cover"
+                                                                />
+                                                            </button>
+                                                        ) : (
+                                                            <label className="mx-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-[8px] border border-dashed border-slate-300 bg-slate-50 text-slate-400 transition hover:border-blue-400 hover:text-blue-600">
+                                                                <Camera className="h-4 w-4" />
+                                                                <input
+                                                                    type="file"
+                                                                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                                                                    onChange={(e) => {
+                                                                        handleAttachSingleBulkPhoto(row.uid, e.target.files);
+                                                                        e.target.value = '';
+                                                                    }}
+                                                                    className="hidden"
+                                                                />
+                                                            </label>
                                                         )}
                                                     </td>
-                                                    <td className="px-4 py-3">
-                                                        <span className="font-mono text-[10px] font-bold text-slate-500">
-                                                            {p.project_code}
-                                                        </span>
-                                                        <p className="font-semibold text-slate-900">{p.project_name}</p>
+                                                    <td className="px-2 py-3">
+                                                        <ConstructionDatePicker
+                                                            value={row.purchase_date}
+                                                            onChange={(v) => updateBulkRow(row.uid, { purchase_date: v })}
+                                                        />
                                                     </td>
-                                                    <td className="px-4 py-3">
-                                                        <p className="font-semibold text-slate-900">{p.supplier_name}</p>
-                                                        <p className="text-[10.5px] text-slate-500">
-                                                            {p.items
-                                                                .slice(0, 2)
-                                                                .map((i) => `${i.material_name} (${i.quantity} ${i.unit})`)
-                                                                .join(', ')}
-                                                            {p.items.length > 2 ? ` +${p.items.length - 2} lainnya` : ''}
-                                                        </p>
+                                                    <td className="px-2 py-3">
+                                                        <div className="relative">
+                                                            <select
+                                                                value={row.project_id}
+                                                                onChange={(e) => updateBulkRow(row.uid, { project_id: e.target.value })}
+                                                                className="h-9 w-full appearance-none rounded-[8px] border border-slate-200/90 bg-slate-50/70 pl-2.5 pr-7 text-xs font-medium text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
+                                                            >
+                                                                <option value="">Pilih proyek</option>
+                                                                {projects.map((p) => (
+                                                                    <option key={p.id} value={p.id}>
+                                                                        {p.code} · {p.name}
+                                                                    </option>
+                                                                ))}
+                                                            </select>
+                                                            <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                                        </div>
                                                     </td>
-                                                    <td className="px-4 py-3">
+                                                    <td className="px-3 py-3">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setExpandedBulkUid(isExpanded ? null : row.uid)}
+                                                            className="w-full text-left"
+                                                        >
+                                                            {row.supplier_name || row.invoice_number ? (
+                                                                <div>
+                                                                    <p className="font-semibold text-slate-800">
+                                                                        {row.supplier_name || 'Tanpa nama supplier'}
+                                                                    </p>
+                                                                    <p className="text-[11px] text-slate-400">
+                                                                        {row.invoice_number || 'Tanpa no. nota'} ·{' '}
+                                                                        {row.items.filter((i) => i.material_name.trim()).length} item
+                                                                    </p>
+                                                                </div>
+                                                            ) : (
+                                                                <span className="text-slate-400 hover:text-blue-600">
+                                                                    Klik baris untuk isi manual
+                                                                </span>
+                                                            )}
+                                                        </button>
+                                                    </td>
+                                                    <td className="px-2 py-3">
+                                                        <div className="relative">
+                                                            <select
+                                                                value={row.payment_type}
+                                                                onChange={(e) =>
+                                                                    updateBulkRow(row.uid, {
+                                                                        payment_type: e.target.value as 'cash' | 'credit',
+                                                                    })
+                                                                }
+                                                                className="h-9 w-full appearance-none rounded-[8px] border border-slate-200/90 bg-slate-50/70 pl-2.5 pr-7 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
+                                                            >
+                                                                <option value="cash">Lunas</option>
+                                                                <option value="credit">Kredit</option>
+                                                            </select>
+                                                            <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-2 py-3">
+                                                        {row.payment_type === 'cash' ? (
+                                                            <div className="relative">
+                                                                <select
+                                                                    value={row.account_id}
+                                                                    onChange={(e) => updateBulkRow(row.uid, { account_id: e.target.value })}
+                                                                    className="h-9 w-full appearance-none rounded-[8px] border border-slate-200/90 bg-slate-50/70 pl-2.5 pr-7 text-xs font-medium text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
+                                                                >
+                                                                    <option value="">Pilih rekening</option>
+                                                                    {accounts.map((a) => (
+                                                                        <option key={a.id} value={a.id}>
+                                                                            {a.name}
+                                                                        </option>
+                                                                    ))}
+                                                                </select>
+                                                                <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                                            </div>
+                                                        ) : (
+                                                            <ConstructionDatePicker
+                                                                value={row.due_date}
+                                                                onChange={(v) => updateBulkRow(row.uid, { due_date: v })}
+                                                                placeholder="Jatuh tempo..."
+                                                            />
+                                                        )}
+                                                    </td>
+                                                    <td className="font-num px-3 py-3 text-right font-bold text-slate-900">
+                                                        {formatRp(rowTotal)}
+                                                    </td>
+                                                    <td className="px-2 py-3">
                                                         <span
                                                             className={cn(
-                                                                'inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-semibold',
-                                                                pm.badgeClass,
+                                                                'inline-flex rounded-md px-2 py-0.5 text-[10.5px] font-semibold',
+                                                                ready
+                                                                    ? 'bg-emerald-50 text-emerald-700'
+                                                                    : 'bg-sky-50 text-sky-700',
                                                             )}
                                                         >
-                                                            {p.payment_type === 'cash' ? 'Lunas (Kas)' : pm.label}
+                                                            {ready ? 'Siap' : 'Baru'}
                                                         </span>
                                                     </td>
-                                                    <td className="font-num px-4 py-3 text-right font-bold text-slate-900">
-                                                        {formatRp(p.total_amount)}
-                                                    </td>
-                                                    <td className="px-4 py-3 text-right">
-                                                        <div className="inline-flex items-center gap-2">
-                                                            {p.receipt_url && (
-                                                                <a
-                                                                    href={p.receipt_url}
-                                                                    target="_blank"
-                                                                    rel="noreferrer"
-                                                                    title="Lihat Foto Nota"
-                                                                    className="text-[#1B3158] hover:underline"
-                                                                >
-                                                                    <ExternalLink className="h-3.5 w-3.5" />
-                                                                </a>
-                                                            )}
-                                                            {canViewFinancials && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        if (
-                                                                            confirm(
-                                                                                `Hapus nota ${p.ref_no}? Mutasi kas/hutang terkait juga akan dibatalkan.`,
-                                                                            )
-                                                                        ) {
-                                                                            router.delete(
-                                                                                route('construction.purchases.destroy', p.id),
-                                                                                { preserveScroll: true },
-                                                                            );
-                                                                        }
-                                                                    }}
-                                                                    className="text-slate-400 hover:text-rose-600"
-                                                                >
-                                                                    <Trash2 className="h-3.5 w-3.5" />
-                                                                </button>
-                                                            )}
+                                                    <td className="px-3 py-3 text-right">
+                                                        <div className="inline-flex items-center gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setExpandedBulkUid(isExpanded ? null : row.uid)}
+                                                                className="rounded-[6px] p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                                                title="Buka detail nota"
+                                                            >
+                                                                <ChevronDown
+                                                                    className={cn(
+                                                                        'h-4 w-4 transition-transform',
+                                                                        isExpanded && 'rotate-180',
+                                                                    )}
+                                                                />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    setBulkRows((prev) =>
+                                                                        prev.length === 1
+                                                                            ? [makeEmptyBulkRow()]
+                                                                            : prev.filter((r) => r.uid !== row.uid),
+                                                                    )
+                                                                }
+                                                                className="rounded-[6px] p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                                                title="Hapus baris"
+                                                            >
+                                                                <Trash2 className="h-3.5 w-3.5" />
+                                                            </button>
                                                         </div>
                                                     </td>
                                                 </tr>
-                                            );
-                                        })
-                                    )}
+
+                                                {isExpanded && (
+                                                    <tr className="bg-slate-50/70">
+                                                        <td colSpan={9} className="px-5 py-4">
+                                                            <div className="space-y-3 rounded-xl border border-slate-200/80 bg-white p-4">
+                                                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                                                    <div>
+                                                                        <label className={LABEL_CLASS}>Nama Supplier *</label>
+                                                                        <input
+                                                                            type="text"
+                                                                            list={`bulk-sup-${row.uid}`}
+                                                                            value={row.supplier_name}
+                                                                            onChange={(e) => {
+                                                                                const name = e.target.value;
+                                                                                const sup = suppliers.find((s) => s.name === name);
+                                                                                updateBulkRow(row.uid, {
+                                                                                    supplier_name: name,
+                                                                                    supplier_id: sup ? String(sup.id) : '',
+                                                                                });
+                                                                            }}
+                                                                            placeholder="Nama toko / supplier..."
+                                                                            className="h-9 w-full rounded-[8px] border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
+                                                                        />
+                                                                        <datalist id={`bulk-sup-${row.uid}`}>
+                                                                            {suppliers.map((s) => (
+                                                                                <option key={s.id} value={s.name} />
+                                                                            ))}
+                                                                        </datalist>
+                                                                    </div>
+                                                                    <div>
+                                                                        <label className={LABEL_CLASS}>No. Nota / Invoice</label>
+                                                                        <input
+                                                                            type="text"
+                                                                            value={row.invoice_number}
+                                                                            onChange={(e) =>
+                                                                                updateBulkRow(row.uid, { invoice_number: e.target.value })
+                                                                            }
+                                                                            placeholder="INV-..."
+                                                                            className="h-9 w-full rounded-[8px] border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
+                                                                        />
+                                                                    </div>
+                                                                    <div>
+                                                                        <label className={LABEL_CLASS}>Catatan</label>
+                                                                        <input
+                                                                            type="text"
+                                                                            value={row.notes}
+                                                                            onChange={(e) =>
+                                                                                updateBulkRow(row.uid, { notes: e.target.value })
+                                                                            }
+                                                                            placeholder="Catatan pengiriman..."
+                                                                            className="h-9 w-full rounded-[8px] border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-800 outline-none focus:border-blue-500 focus:bg-white"
+                                                                        />
+                                                                    </div>
+                                                                </div>
+
+                                                                <div className="space-y-2 border-t border-slate-100 pt-3">
+                                                                    <div className="flex items-center justify-between">
+                                                                        <p className="text-xs font-bold text-slate-700">
+                                                                            Daftar Item Nota
+                                                                        </p>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                updateBulkRow(row.uid, {
+                                                                                    items: [
+                                                                                        ...row.items,
+                                                                                        {
+                                                                                            material_name: '',
+                                                                                            category: 'Material',
+                                                                                            quantity: 1,
+                                                                                            unit: 'Pcs',
+                                                                                            unit_price: 0,
+                                                                                            discount_amount: 0,
+                                                                                        },
+                                                                                    ],
+                                                                                })
+                                                                            }
+                                                                            className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                                                        >
+                                                                            <Plus className="h-3 w-3" />
+                                                                            Tambah Item
+                                                                        </button>
+                                                                    </div>
+                                                                    {row.items.map((it, iIdx) => (
+                                                                        <div
+                                                                            key={`bulk-item-${row.uid}-${iIdx}`}
+                                                                            className="grid grid-cols-12 items-center gap-2"
+                                                                        >
+                                                                            <input
+                                                                                type="text"
+                                                                                value={it.material_name}
+                                                                                onChange={(e) =>
+                                                                                    updateBulkRow(row.uid, {
+                                                                                        items: row.items.map((x, k) =>
+                                                                                            k === iIdx
+                                                                                                ? { ...x, material_name: e.target.value }
+                                                                                                : x,
+                                                                                        ),
+                                                                                    })
+                                                                                }
+                                                                                placeholder="Nama material..."
+                                                                                className="col-span-5 h-9 rounded-[8px] border border-slate-200 bg-slate-50/70 px-2.5 text-xs outline-none focus:border-blue-500 focus:bg-white"
+                                                                            />
+                                                                            <input
+                                                                                type="number"
+                                                                                min={0.01}
+                                                                                step="0.01"
+                                                                                value={it.quantity}
+                                                                                onChange={(e) =>
+                                                                                    updateBulkRow(row.uid, {
+                                                                                        items: row.items.map((x, k) =>
+                                                                                            k === iIdx
+                                                                                                ? { ...x, quantity: Number(e.target.value || 0) }
+                                                                                                : x,
+                                                                                        ),
+                                                                                    })
+                                                                                }
+                                                                                className="font-num col-span-2 h-9 rounded-[8px] border border-slate-200 bg-slate-50/70 px-2 text-xs outline-none focus:border-blue-500 focus:bg-white"
+                                                                            />
+                                                                            <input
+                                                                                type="text"
+                                                                                value={it.unit}
+                                                                                onChange={(e) =>
+                                                                                    updateBulkRow(row.uid, {
+                                                                                        items: row.items.map((x, k) =>
+                                                                                            k === iIdx ? { ...x, unit: e.target.value } : x,
+                                                                                        ),
+                                                                                    })
+                                                                                }
+                                                                                placeholder="Satuan"
+                                                                                className="col-span-1 h-9 rounded-[8px] border border-slate-200 bg-slate-50/70 px-2 text-xs outline-none focus:border-blue-500 focus:bg-white"
+                                                                            />
+                                                                            <div className="col-span-3">
+                                                                                <RupiahInput
+                                                                                    value={it.unit_price}
+                                                                                    onValueChange={(val) =>
+                                                                                        updateBulkRow(row.uid, {
+                                                                                            items: row.items.map((x, k) =>
+                                                                                                k === iIdx ? { ...x, unit_price: val } : x,
+                                                                                            ),
+                                                                                        })
+                                                                                    }
+                                                                                    className="h-9 w-full rounded-[8px] border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-semibold outline-none focus:border-blue-500 focus:bg-white"
+                                                                                />
+                                                                            </div>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() =>
+                                                                                    updateBulkRow(row.uid, {
+                                                                                        items:
+                                                                                            row.items.length === 1
+                                                                                                ? row.items
+                                                                                                : row.items.filter((_, k) => k !== iIdx),
+                                                                                    })
+                                                                                }
+                                                                                className="col-span-1 flex h-8 w-full items-center justify-center rounded-[6px] text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                                                            >
+                                                                                <Trash2 className="h-3.5 w-3.5" />
+                                                                            </button>
+                                                                        </div>
+                                                                    ))}
+                                                                </div>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                )}
+                                            </React.Fragment>
+                                        );
+                                    })}
                                 </tbody>
                             </table>
                         </div>
+
+                        <div className="p-4">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const next = makeEmptyBulkRow();
+                                    setBulkRows((prev) => [...prev, next]);
+                                    setExpandedBulkUid(next.uid);
+                                }}
+                                className="flex h-11 w-full items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-slate-300 bg-slate-50/40 text-xs font-semibold text-slate-700 transition hover:border-blue-400 hover:bg-blue-50/30 hover:text-blue-700"
+                            >
+                                <Plus className="h-3.5 w-3.5" />
+                                Tambah Baris Nota
+                            </button>
+                        </div>
                     </div>
-                )}
-            </div>
+
+                    {/* Sticky Bottom Summary Bar */}
+                    <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-xs">
+                        <div className="flex items-center gap-4">
+                            <div>
+                                <p className="text-[11.5px] text-slate-500">
+                                    {readyBulkRows.length} nota siap · {bulkTotalItems} barang
+                                </p>
+                                <p className="font-num text-xl font-bold text-[#0F3D91]">
+                                    {formatRp(bulkGrandTotal)}
+                                </p>
+                            </div>
+                            <span className="hidden text-xs text-slate-400 sm:inline">
+                                {readyBulkRows.length === 0
+                                    ? 'Belum ada nota siap disimpan'
+                                    : `${readyBulkRows.length} nota siap diproses sekaligus`}
+                            </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={handleSaveBulkDraft}
+                                className="inline-flex h-9 items-center rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                            >
+                                Simpan ke Draft
+                            </button>
+                            <button
+                                type="button"
+                                disabled={bulkSubmitting || readyBulkRows.length === 0}
+                                onClick={handleSubmitBulk}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-xs transition hover:brightness-105 disabled:opacity-45"
+                            >
+                                {bulkSubmitting ? 'Menyimpan...' : `Simpan ${readyBulkRows.length} Nota`}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            ) : (
+                /* ===== MAIN PEMBELIAN PAGE (Ref Gambar 3, 4 & 5) ===== */
+                <div className="space-y-5">
+                    {/* Header */}
+                    <div>
+                        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Pembelian</h1>
+                        <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px]">
+                            Pusat input transaksi pengadaan Proyek. Data otomatis tersinkron ke Master Data dan Hutang.
+                        </p>
+                    </div>
+
+                    {/* Toolbar */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 bg-slate-100/80 p-1">
+                            <button
+                                type="button"
+                                onClick={() => setTab('pos')}
+                                className={cn(
+                                    'rounded-full px-4 py-1.5 text-xs font-semibold transition',
+                                    tab === 'pos'
+                                        ? 'bg-white text-blue-600 shadow-xs'
+                                        : 'text-slate-600 hover:text-slate-900',
+                                )}
+                            >
+                                Input Transaksi
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setTab('history')}
+                                className={cn(
+                                    'rounded-full px-4 py-1.5 text-xs font-semibold transition',
+                                    tab === 'history'
+                                        ? 'bg-white text-blue-600 shadow-xs'
+                                        : 'text-slate-600 hover:text-slate-900',
+                                )}
+                            >
+                                Riwayat Pembelian
+                            </button>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setDraftModalOpen(true)}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+                            >
+                                <FileText className="h-3.5 w-3.5 text-slate-500" />
+                                Draft
+                                {drafts.length > 0 && (
+                                    <span className="rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">
+                                        {drafts.length}
+                                    </span>
+                                )}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setMode('bulk')}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
+                            >
+                                <Layers className="h-3.5 w-3.5" />
+                                Bulk Input
+                            </button>
+                        </div>
+                    </div>
+
+                    {tab === 'pos' ? (
+                        <div className="space-y-4">
+                            {/* Card 1: Informasi Transaksi */}
+                            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+                                <div className="mb-4 flex items-center gap-2.5">
+                                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-600">
+                                        <Receipt className="h-4 w-4" />
+                                    </span>
+                                    <h2 className="text-[14.5px] font-bold text-slate-900">Informasi Transaksi</h2>
+                                </div>
+
+                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                                    <div>
+                                        <label className={LABEL_CLASS}>
+                                            Proyek <span className="text-rose-500">*</span>
+                                        </label>
+                                        <div className="relative">
+                                            <select
+                                                value={posProjectId}
+                                                onChange={(e) => setPosProjectId(e.target.value)}
+                                                className={SELECT_CLASS}
+                                            >
+                                                <option value="">Pilih Proyek</option>
+                                                {projects.map((p) => (
+                                                    <option key={p.id} value={p.id}>
+                                                        {p.code} · {p.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className={LABEL_CLASS}>
+                                            Jenis Pembelian <span className="text-rose-500">*</span>
+                                        </label>
+                                        <div className="relative">
+                                            <select
+                                                value={posPaymentType}
+                                                onChange={(e) =>
+                                                    setPosPaymentType(e.target.value as 'cash' | 'credit')
+                                                }
+                                                className={SELECT_CLASS}
+                                            >
+                                                <option value="cash">Beli Langsung / Lunas</option>
+                                                <option value="credit">Kredit / Tempo (Hutang)</option>
+                                            </select>
+                                            <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className={LABEL_CLASS}>
+                                            Supplier <span className="text-rose-500">*</span>
+                                        </label>
+                                        {suppliers.length > 0 && !posManualSupplier ? (
+                                            <div className="relative">
+                                                <select
+                                                    value={posSupplierId}
+                                                    onChange={(e) => {
+                                                        if (e.target.value === '__manual__') {
+                                                            setPosManualSupplier(true);
+                                                            setPosSupplierId('');
+                                                            setPosSupplierName('');
+                                                            return;
+                                                        }
+                                                        const sup = suppliers.find((s) => String(s.id) === e.target.value);
+                                                        setPosSupplierId(e.target.value);
+                                                        setPosSupplierName(sup?.name ?? '');
+                                                    }}
+                                                    className={SELECT_CLASS}
+                                                >
+                                                    <option value="">Pilih Supplier</option>
+                                                    {suppliers.map((s) => (
+                                                        <option key={s.id} value={s.id}>
+                                                            {s.name}
+                                                        </option>
+                                                    ))}
+                                                    <option value="__manual__">+ Ketik nama supplier baru...</option>
+                                                </select>
+                                                <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                            </div>
+                                        ) : (
+                                            <div className="flex items-center gap-2">
+                                                <input
+                                                    type="text"
+                                                    value={posSupplierName}
+                                                    onChange={(e) => setPosSupplierName(e.target.value)}
+                                                    placeholder="Nama toko / supplier..."
+                                                    className={INPUT_CLASS}
+                                                />
+                                                {suppliers.length > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setPosManualSupplier(false)}
+                                                        className="h-10 shrink-0 rounded-[8px] border border-slate-200 px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                                                    >
+                                                        Daftar
+                                                    </button>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+                                    <div>
+                                        <label className={LABEL_CLASS}>
+                                            Tanggal Transaksi <span className="text-rose-500">*</span>
+                                        </label>
+                                        <ConstructionDatePicker
+                                            value={posDate}
+                                            onChange={setPosDate}
+                                            placeholder="Pilih tanggal..."
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className={LABEL_CLASS}>Nomor Invoice / POS</label>
+                                        <input
+                                            type="text"
+                                            value={posInvoice}
+                                            onChange={(e) => setPosInvoice(e.target.value)}
+                                            placeholder="INV-XXX-XXXX"
+                                            className={INPUT_CLASS}
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Card 2: Detail Item & Pembayaran */}
+                            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
+                                <div className="mb-4 flex items-center gap-2.5">
+                                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
+                                        <ShoppingBag className="h-4 w-4" />
+                                    </span>
+                                    <h2 className="text-[14.5px] font-bold text-slate-900">Detail Item &amp; Pembayaran</h2>
+                                </div>
+
+                                {/* Quick-Add Bar */}
+                                <div className="mb-4 grid grid-cols-12 items-end gap-3">
+                                    <div className="col-span-12 lg:col-span-3">
+                                        <label className={LABEL_CLASS}>
+                                            Cari Material <span className="text-rose-500">*</span>
+                                        </label>
+                                        {materials.length > 0 && !qaManualMaterial ? (
+                                            <div className="relative">
+                                                <select
+                                                    value={qaMaterialId}
+                                                    onChange={(e) => {
+                                                        if (e.target.value === '__manual__') {
+                                                            setQaManualMaterial(true);
+                                                            setQaMaterialId('');
+                                                            setQaMaterialName('');
+                                                            return;
+                                                        }
+                                                        const found = materials.find((m) => String(m.id) === e.target.value);
+                                                        setQaMaterialId(e.target.value);
+                                                        setQaMaterialName(found?.name ?? '');
+                                                        setQaCategory(found?.category ?? 'Material');
+                                                        if (found?.unit) {
+                                                            setQaUnit(found.unit);
+                                                        }
+                                                        if (found?.default_price) {
+                                                            setQaPrice(found.default_price);
+                                                        }
+                                                    }}
+                                                    className={SELECT_CLASS}
+                                                >
+                                                    <option value="">Cari Material...</option>
+                                                    {materials.map((m) => (
+                                                        <option key={m.id} value={m.id}>
+                                                            {m.name}
+                                                        </option>
+                                                    ))}
+                                                    <option value="__manual__">+ Ketik material manual...</option>
+                                                </select>
+                                                <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                            </div>
+                                        ) : (
+                                            <div className="flex items-center gap-1.5">
+                                                <input
+                                                    type="text"
+                                                    value={qaMaterialName}
+                                                    onChange={(e) => setQaMaterialName(e.target.value)}
+                                                    placeholder="Nama material..."
+                                                    className={INPUT_CLASS}
+                                                />
+                                                {materials.length > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setQaManualMaterial(false)}
+                                                        className="h-10 shrink-0 rounded-[8px] border border-slate-200 px-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                                                    >
+                                                        Katalog
+                                                    </button>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="col-span-4 lg:col-span-1">
+                                        <label className={LABEL_CLASS}>
+                                            Jumlah <span className="text-rose-500">*</span>
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min={0.01}
+                                            step="0.01"
+                                            value={qaQty}
+                                            onChange={(e) => setQaQty(Number(e.target.value || 0))}
+                                            className={cn(INPUT_CLASS, 'font-num')}
+                                        />
+                                    </div>
+
+                                    <div className="col-span-8 lg:col-span-2">
+                                        <label className={LABEL_CLASS}>
+                                            Satuan <span className="text-rose-500">*</span>
+                                        </label>
+                                        <div className="relative">
+                                            <select
+                                                value={qaUnit}
+                                                onChange={(e) => setQaUnit(e.target.value)}
+                                                className={SELECT_CLASS}
+                                            >
+                                                <option value="">Pilih Satuan...</option>
+                                                {UNIT_OPTIONS.map((u) => (
+                                                    <option key={u} value={u}>
+                                                        {u}
+                                                    </option>
+                                                ))}
+                                                {qaUnit && !UNIT_OPTIONS.includes(qaUnit) && (
+                                                    <option value={qaUnit}>{qaUnit}</option>
+                                                )}
+                                            </select>
+                                            <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                        </div>
+                                    </div>
+
+                                    <div className="col-span-6 lg:col-span-2">
+                                        <label className={LABEL_CLASS}>
+                                            Harga Satuan <span className="text-rose-500">*</span>
+                                        </label>
+                                        <RupiahInput
+                                            value={qaPrice}
+                                            onValueChange={setQaPrice}
+                                            className={INPUT_CLASS}
+                                        />
+                                    </div>
+
+                                    <div className="col-span-6 lg:col-span-2">
+                                        <label className={LABEL_CLASS}>Potongan (Diskon)</label>
+                                        <div className="flex h-10 items-center overflow-hidden rounded-[8px] border border-slate-200/90 bg-slate-50/70 focus-within:border-blue-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-500/15">
+                                            {qaDiscType === 'fixed' ? (
+                                                <RupiahInput
+                                                    value={qaDiscVal}
+                                                    onValueChange={setQaDiscVal}
+                                                    className="h-full w-full border-0 bg-transparent px-2.5 text-[12.5px] font-medium text-slate-800 outline-none"
+                                                />
+                                            ) : (
+                                                <input
+                                                    type="number"
+                                                    min={0}
+                                                    max={100}
+                                                    value={qaDiscVal}
+                                                    onChange={(e) => setQaDiscVal(Number(e.target.value || 0))}
+                                                    className="font-num h-full w-full border-0 bg-transparent px-2.5 text-[12.5px] font-medium text-slate-800 outline-none"
+                                                />
+                                            )}
+                                            <div className="flex shrink-0 items-center border-l border-slate-200 bg-white p-0.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setQaDiscType('fixed')}
+                                                    className={cn(
+                                                        'rounded-[5px] px-1.5 py-1 text-[10.5px] font-bold transition',
+                                                        qaDiscType === 'fixed'
+                                                            ? 'bg-sky-50 text-blue-600'
+                                                            : 'text-slate-400 hover:text-slate-700',
+                                                    )}
+                                                >
+                                                    Rp
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setQaDiscType('percent')}
+                                                    className={cn(
+                                                        'rounded-[5px] px-1.5 py-1 text-[10.5px] font-bold transition',
+                                                        qaDiscType === 'percent'
+                                                            ? 'bg-sky-50 text-blue-600'
+                                                            : 'text-slate-400 hover:text-slate-700',
+                                                    )}
+                                                >
+                                                    %
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="col-span-12 lg:col-span-2">
+                                        <button
+                                            type="button"
+                                            disabled={!qaMaterialName.trim() || qaQty <= 0}
+                                            onClick={handleAddPosItem}
+                                            className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0B71D9] to-[#0F49A8] px-4 text-xs font-semibold text-white shadow-xs transition hover:brightness-105 disabled:opacity-45"
+                                        >
+                                            <Plus className="h-3.5 w-3.5" />
+                                            Tambah
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Deep Royal-Blue Header Table */}
+                                <div className="overflow-hidden rounded-xl border border-slate-200/80">
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full min-w-[680px] text-left text-xs">
+                                            <thead className="bg-gradient-to-r from-[#0A53A6] to-[#122666] text-[10.5px] font-bold tracking-wider text-white uppercase">
+                                                <tr>
+                                                    <th className="px-4 py-3">Material</th>
+                                                    <th className="px-3 py-3 text-center">Qty</th>
+                                                    <th className="px-3 py-3">Satuan</th>
+                                                    <th className="px-3 py-3 text-right">Harga</th>
+                                                    <th className="px-3 py-3 text-right">Diskon</th>
+                                                    <th className="px-4 py-3 text-right">Total</th>
+                                                    <th className="w-10 px-3 py-3" />
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-100">
+                                                {posItems.length === 0 ? (
+                                                    <tr>
+                                                        <td colSpan={7} className="px-5 py-16 text-center">
+                                                            <Package className="mx-auto mb-2.5 h-10 w-10 text-slate-200" />
+                                                            <p className="text-[14px] font-bold text-slate-800">
+                                                                Daftar Item Masih Kosong
+                                                            </p>
+                                                            <p className="mx-auto mt-1 max-w-xs text-xs text-slate-400">
+                                                                Pilih material di baris atas dan klik &apos;Tambah&apos; untuk memasukkannya ke dalam daftar belanja ini.
+                                                            </p>
+                                                        </td>
+                                                    </tr>
+                                                ) : (
+                                                    posItems.map((it, idx) => (
+                                                        <tr key={`pos-it-${idx}`} className="transition hover:bg-slate-50/60">
+                                                            <td className="px-4 py-3 font-semibold text-slate-900">
+                                                                {it.material_name}
+                                                            </td>
+                                                            <td className="font-num px-3 py-3 text-center font-medium text-slate-700">
+                                                                {it.quantity}
+                                                            </td>
+                                                            <td className="px-3 py-3 text-slate-600">{it.unit}</td>
+                                                            <td className="font-num px-3 py-3 text-right text-slate-700">
+                                                                {formatRp(it.unit_price)}
+                                                            </td>
+                                                            <td className="font-num px-3 py-3 text-right text-rose-600">
+                                                                {calcPosItemDiscount(it) > 0
+                                                                    ? `- ${formatRp(calcPosItemDiscount(it))}`
+                                                                    : '-'}
+                                                            </td>
+                                                            <td className="font-num px-4 py-3 text-right font-bold text-slate-900">
+                                                                {formatRp(calcPosItemTotal(it))}
+                                                            </td>
+                                                            <td className="px-3 py-3 text-center">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setPosItems((prev) => prev.filter((_, i) => i !== idx))
+                                                                    }
+                                                                    className="rounded-[6px] p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                                                                >
+                                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                                </button>
+                                                            </td>
+                                                        </tr>
+                                                    ))
+                                                )}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+
+                                {/* Footer Summary (Ref Gambar 4) */}
+                                <div className="mt-6 flex flex-col justify-between gap-6 border-t border-dashed border-slate-200 pt-5 lg:flex-row">
+                                    <div className="w-full max-w-sm">
+                                        <label className={LABEL_CLASS}>Catatan Pembelian (Opsional)</label>
+                                        <textarea
+                                            rows={3}
+                                            value={posNotes}
+                                            onChange={(e) => setPosNotes(e.target.value)}
+                                            placeholder="Misal: Barang dikirim bertahap..."
+                                            className="w-full rounded-[8px] border border-slate-200/90 bg-slate-50/70 px-3 py-2.5 text-[13px] text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15"
+                                        />
+                                    </div>
+
+                                    <div className="w-full max-w-sm space-y-3">
+                                        <div className="flex items-center justify-between text-[13px]">
+                                            <span className="font-semibold text-slate-700">Subtotal Belanja</span>
+                                            <span className="font-num font-bold text-slate-900">
+                                                {formatRp(posSubtotal)}
+                                            </span>
+                                        </div>
+
+                                        <div className="flex items-center justify-between gap-3 text-[13px]">
+                                            <span className="text-slate-500">Potongan / Diskon</span>
+                                            <div className="flex h-9 w-44 items-center overflow-hidden rounded-[8px] border border-slate-200/90 bg-slate-50/70 focus-within:border-blue-500 focus-within:bg-white">
+                                                {posDiscountType === 'fixed' ? (
+                                                    <RupiahInput
+                                                        value={posDiscountValue}
+                                                        onValueChange={setPosDiscountValue}
+                                                        className="h-full w-full border-0 bg-transparent px-2.5 text-xs font-medium text-slate-800 outline-none"
+                                                    />
+                                                ) : (
+                                                    <input
+                                                        type="number"
+                                                        min={0}
+                                                        max={100}
+                                                        value={posDiscountValue}
+                                                        onChange={(e) => setPosDiscountValue(Number(e.target.value || 0))}
+                                                        className="font-num h-full w-full border-0 bg-transparent px-2.5 text-xs font-medium text-slate-800 outline-none"
+                                                    />
+                                                )}
+                                                <div className="flex shrink-0 items-center border-l border-slate-200 bg-white p-0.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setPosDiscountType('fixed')}
+                                                        className={cn(
+                                                            'rounded-[5px] px-1.5 py-0.5 text-[10px] font-bold',
+                                                            posDiscountType === 'fixed'
+                                                                ? 'bg-sky-50 text-blue-600'
+                                                                : 'text-slate-400',
+                                                        )}
+                                                    >
+                                                        Rp
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setPosDiscountType('percent')}
+                                                        className={cn(
+                                                            'rounded-[5px] px-1.5 py-0.5 text-[10px] font-bold',
+                                                            posDiscountType === 'percent'
+                                                                ? 'bg-sky-50 text-blue-600'
+                                                                : 'text-slate-400',
+                                                        )}
+                                                    >
+                                                        %
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+                                            <span className="text-[14px] font-bold text-slate-900">Total Transaksi</span>
+                                            <span className="font-num text-2xl font-bold text-[#0F52BA]">
+                                                {formatRp(posTotal)}
+                                            </span>
+                                        </div>
+
+                                        <div className="flex items-center justify-end gap-2.5 pt-1">
+                                            <button
+                                                type="button"
+                                                onClick={resetPosForm}
+                                                className="inline-flex h-10 items-center justify-center rounded-[8px] border border-slate-200 bg-white px-5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                                            >
+                                                Reset Form
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={
+                                                    !posProjectId ||
+                                                    !posSupplierName.trim() ||
+                                                    posItems.length === 0 ||
+                                                    posTotal <= 0
+                                                }
+                                                onClick={openPaymentConfirm}
+                                                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-6 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-45"
+                                            >
+                                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                                Simpan Transaksi
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                        /* ===== TAB 2: RIWAYAT PEMBELIAN (Ref Gambar 5) ===== */
+                        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+                            <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
+                                <div className="flex items-center gap-2.5">
+                                    <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+                                        <Clock className="h-4 w-4" />
+                                    </span>
+                                    <h2 className="text-[14.5px] font-bold text-slate-900">
+                                        Riwayat Transaksi Terakhir
+                                    </h2>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <div className="relative">
+                                        <select
+                                            value={supplierFilter}
+                                            onChange={(e) => {
+                                                setSupplierFilter(e.target.value);
+                                                setPage(1);
+                                            }}
+                                            className="h-9 appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                        >
+                                            <option value="all">Semua Supplier</option>
+                                            {supplierNamesInHistory.map((name) => (
+                                                <option key={name} value={name}>
+                                                    {name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                        <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                    </div>
+
+                                    <div className="w-36">
+                                        <ConstructionDatePicker
+                                            value={dateFilter}
+                                            onChange={(v) => {
+                                                setDateFilter(v);
+                                                setPage(1);
+                                            }}
+                                            placeholder="Pilih Tanggal"
+                                        />
+                                    </div>
+
+                                    <div className="relative">
+                                        <select
+                                            value={statusFilter}
+                                            onChange={(e) => {
+                                                setStatusFilter(e.target.value);
+                                                setPage(1);
+                                            }}
+                                            className="h-9 appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                        >
+                                            <option value="all">Semua Status</option>
+                                            <option value="paid">Paid / Lunas</option>
+                                            <option value="partial">Partial / Sebagian</option>
+                                            <option value="unpaid">Unpaid / Belum Bayar</option>
+                                        </select>
+                                        <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                    </div>
+
+                                    <div className="relative">
+                                        <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                        <input
+                                            type="text"
+                                            value={searchQuery}
+                                            onChange={(e) => {
+                                                setSearchQuery(e.target.value);
+                                                setPage(1);
+                                            }}
+                                            placeholder="Cari kode, no. nota, proyek..."
+                                            className="h-9 w-52 rounded-[8px] border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                        <tr>
+                                            <th className="px-5 py-3">Tanggal</th>
+                                            <th className="px-4 py-3">No. Invoice / Ref</th>
+                                            <th className="px-4 py-3">Proyek</th>
+                                            <th className="px-4 py-3">Supplier</th>
+                                            <th className="px-4 py-3">Status</th>
+                                            <th className="px-4 py-3 text-right">Total Nominal</th>
+                                            <th className="px-5 py-3 text-right">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {pagedPurchases.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={7} className="px-5 py-16 text-center">
+                                                    <ShoppingCart className="mx-auto mb-2.5 h-9 w-9 text-slate-300" />
+                                                    <p className="text-sm font-bold text-slate-700">
+                                                        Belum Ada Transaksi Pembelian
+                                                    </p>
+                                                    <p className="mt-1 text-xs text-slate-400">
+                                                        Transaksi pembelian yang Anda simpan akan muncul di sini.
+                                                    </p>
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            pagedPurchases.map((p) => (
+                                                <tr key={p.id} className="transition hover:bg-slate-50/60">
+                                                    <td className="whitespace-nowrap px-5 py-3.5 text-slate-600">
+                                                        {formatDateSlash(p.purchase_date)}
+                                                    </td>
+                                                    <td className="px-4 py-3.5">
+                                                        <span className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                                                            {p.ref_no}
+                                                        </span>
+                                                    </td>
+                                                    <td className="px-4 py-3.5">
+                                                        <span className="inline-block rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
+                                                            {p.project_code}
+                                                        </span>
+                                                    </td>
+                                                    <td className="px-4 py-3.5 font-semibold text-slate-800">
+                                                        {p.supplier_name}
+                                                    </td>
+                                                    <td className="px-4 py-3.5">{getStatusPill(p.payment_status)}</td>
+                                                    <td className="font-num px-4 py-3.5 text-right font-bold text-slate-900">
+                                                        {formatRp(p.total_amount)}
+                                                    </td>
+                                                    <td className="px-5 py-3.5 text-right">
+                                                        <div className="inline-flex items-center gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setDetailModalTab('summary');
+                                                                    setDetailPurchaseId(p.id);
+                                                                }}
+                                                                title="Lihat Detail"
+                                                                className="rounded-[8px] p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900"
+                                                            >
+                                                                <Eye className="h-4 w-4" />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => openRowMenu(e, p.id)}
+                                                                title="Aksi lainnya"
+                                                                className={cn(
+                                                                    'rounded-[8px] p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-900',
+                                                                    rowMenu?.id === p.id && 'bg-slate-100 text-slate-900',
+                                                                )}
+                                                            >
+                                                                <MoreHorizontal className="h-4 w-4" />
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            {/* Pagination */}
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+                                <div className="flex items-center gap-2.5">
+                                    <div className="relative">
+                                        <select
+                                            value={perPage}
+                                            onChange={(e) => {
+                                                setPerPage(Number(e.target.value));
+                                                setPage(1);
+                                            }}
+                                            className="h-8 appearance-none rounded-[8px] border border-slate-200 bg-white pl-2.5 pr-7 text-xs font-semibold text-slate-700"
+                                        >
+                                            <option value={10}>10</option>
+                                            <option value={25}>25</option>
+                                            <option value={50}>50</option>
+                                        </select>
+                                        <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3 w-3 -translate-y-1/2 text-slate-400" />
+                                    </div>
+                                    <span>
+                                        Menampilkan {pagedPurchases.length} dari {filteredPurchases.length} data
+                                    </span>
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        disabled={currentPage <= 1}
+                                        onClick={() => setPage((p) => Math.max(1, p - 1))}
+                                        className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-40"
+                                    >
+                                        <ChevronLeft className="h-4 w-4" />
+                                    </button>
+                                    <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-[8px] bg-[#0F52BA] px-2.5 text-xs font-bold text-white">
+                                        {currentPage}
+                                    </span>
+                                    <span className="px-1 text-slate-400">/ {totalPages}</span>
+                                    <button
+                                        type="button"
+                                        disabled={currentPage >= totalPages}
+                                        onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                                        className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-40"
+                                    >
+                                        <ChevronRight className="h-4 w-4" />
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* Floating Row Dropdown */}
+            {rowMenu && rowMenuPurchase && (
+                <div
+                    ref={menuRef}
+                    style={{ top: rowMenu.top, left: rowMenu.left }}
+                    className="fixed z-[90] w-[190px] rounded-xl border border-slate-200/90 bg-white p-1.5 shadow-xl shadow-slate-900/10"
+                >
+                    <button
+                        type="button"
+                        onClick={() => {
+                            const p = rowMenuPurchase;
+                            setRowMenu(null);
+                            setDetailModalTab('summary');
+                            setDetailPurchaseId(p.id);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-[8px] px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                        <Eye className="h-3.5 w-3.5 text-slate-400" />
+                        Lihat Detail
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            const p = rowMenuPurchase;
+                            setRowMenu(null);
+                            openEditPurchase(p);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-[8px] px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                        <Edit3 className="h-3.5 w-3.5 text-slate-400" />
+                        Edit Transaksi
+                    </button>
+                    <div className="my-1 border-t border-slate-100" />
+                    <button
+                        type="button"
+                        onClick={() => {
+                            const p = rowMenuPurchase;
+                            setRowMenu(null);
+                            if (confirm(`Hapus transaksi ${p.ref_no}? Mutasi kas / hutang terkait ikut dibatalkan.`)) {
+                                router.delete(route('construction.purchases.destroy', p.id), { preserveScroll: true });
+                            }
+                        }}
+                        className="flex w-full items-center gap-2 rounded-[8px] px-3 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50"
+                    >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Hapus
+                    </button>
+                </div>
+            )}
+
+            {/* MODAL: Draft Pembelian (Ref Gambar 6) */}
+            {draftModalOpen && (
+                <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
+                    <div className="flex max-h-[88vh] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl bg-[#EDF1F7] shadow-2xl">
+                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
+                                    <ShoppingCart className="h-4 w-4" />
+                                </span>
+                                <div>
+                                    <h3 className="text-[17px] font-bold tracking-tight text-slate-900">
+                                        Draft Pembelian
+                                    </h3>
+                                    <p className="mt-0.5 text-xs text-slate-500">
+                                        Isian pembelian yang belum disimpan, tersimpan otomatis di perangkat ini.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setDraftModalOpen(false)}
+                                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300/70 bg-white text-slate-500 hover:text-slate-800"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto px-6 pb-4">
+                            <div className="overflow-hidden rounded-xl border border-slate-200/70 bg-white shadow-2xs">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="border-b border-slate-100 bg-slate-50/90 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                        <tr>
+                                            <th className="px-4 py-3">Disimpan</th>
+                                            <th className="px-3 py-3">Proyek</th>
+                                            <th className="px-3 py-3">Supplier</th>
+                                            <th className="px-3 py-3 text-center">Item</th>
+                                            <th className="px-4 py-3 text-right">Nilai Barang</th>
+                                            <th className="px-4 py-3 text-right">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {drafts.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={6} className="px-5 py-16 text-center">
+                                                    <FileText className="mx-auto mb-2.5 h-10 w-10 text-slate-200" />
+                                                    <p className="text-[14px] font-bold text-slate-900">Belum ada draft.</p>
+                                                    <p className="mx-auto mt-1 max-w-xs text-xs text-slate-400">
+                                                        Isian pembelian baru tersimpan otomatis di sini sampai Anda menyimpannya.
+                                                    </p>
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            drafts.map((d) => (
+                                                <tr key={d.id} className="hover:bg-slate-50/60">
+                                                    <td className="whitespace-nowrap px-4 py-3 text-slate-500">
+                                                        {d.saved_at}
+                                                    </td>
+                                                    <td className="px-3 py-3 font-medium text-slate-800">
+                                                        {d.project_label}
+                                                    </td>
+                                                    <td className="px-3 py-3 text-slate-700">{d.supplier_label}</td>
+                                                    <td className="font-num px-3 py-3 text-center font-semibold">
+                                                        {d.items_count}
+                                                    </td>
+                                                    <td className="font-num px-4 py-3 text-right font-bold text-slate-900">
+                                                        {formatRp(d.total_value)}
+                                                    </td>
+                                                    <td className="px-4 py-3 text-right">
+                                                        <div className="inline-flex items-center gap-1.5">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleLoadDraft(d)}
+                                                                className="rounded-[6px] bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                                                            >
+                                                                Muat
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleDeleteDraft(d.id)}
+                                                                className="rounded-[6px] p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                                            >
+                                                                <Trash2 className="h-3.5 w-3.5" />
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center justify-end border-t border-slate-200/80 bg-[#F4F7FB] px-6 py-3.5">
+                            <button
+                                type="button"
+                                onClick={() => setDraftModalOpen(false)}
+                                className="inline-flex h-9 items-center rounded-[8px] border border-slate-200 bg-white px-5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+                            >
+                                Tutup
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: Upload Banyak Foto Nota (Ref Gambar 8) */}
+            {multiPhotoOpen && (
+                <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
+                    <div className="flex max-h-[90vh] w-full max-w-[680px] flex-col overflow-hidden rounded-2xl bg-[#EDF1F7] shadow-2xl">
+                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
+                                    <ShoppingCart className="h-4 w-4" />
+                                </span>
+                                <div>
+                                    <h3 className="text-[17px] font-bold tracking-tight text-slate-900">
+                                        Upload Banyak Foto Nota
+                                    </h3>
+                                    <p className="mt-0.5 text-xs text-slate-500">
+                                        Tiap foto akan menjadi satu baris nota di Daftar Nota.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setMultiPhotoOpen(false)}
+                                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300/70 bg-white text-slate-500 hover:text-slate-800"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto px-6 pb-4">
+                            <div className="rounded-xl border border-slate-200/70 bg-white p-4 shadow-2xs">
+                                <input
+                                    ref={multiInputRef}
+                                    type="file"
+                                    multiple
+                                    accept="image/jpeg,image/png,image/webp"
+                                    onChange={(e) => {
+                                        const incoming = Array.from(e.target.files ?? []);
+                                        setMultiFiles((prev) => [...prev, ...incoming].slice(0, 30));
+                                        e.target.value = '';
+                                    }}
+                                    className="hidden"
+                                />
+
+                                <div
+                                    onClick={() => multiInputRef.current?.click()}
+                                    onDragOver={(e) => {
+                                        e.preventDefault();
+                                        setMultiDragActive(true);
+                                    }}
+                                    onDragLeave={() => setMultiDragActive(false)}
+                                    onDrop={(e) => {
+                                        e.preventDefault();
+                                        setMultiDragActive(false);
+                                        const incoming = Array.from(e.dataTransfer.files).filter((f) =>
+                                            f.type.startsWith('image/'),
+                                        );
+                                        setMultiFiles((prev) => [...prev, ...incoming].slice(0, 30));
+                                    }}
+                                    className={cn(
+                                        'flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/40 px-6 py-16 text-center transition hover:border-blue-400 hover:bg-sky-50/40',
+                                        multiDragActive && 'border-blue-500 bg-sky-50',
+                                    )}
+                                >
+                                    <ImagePlus className="mb-3 h-8 w-8 text-slate-400" />
+                                    <p className="text-[13.5px] font-bold text-slate-800">
+                                        Klik atau seret foto nota ke sini
+                                    </p>
+                                    <p className="mt-1 text-xs text-slate-400">
+                                        JPG, PNG, WEBP · maks 5 MB per foto · sampai 30 foto
+                                    </p>
+                                </div>
+
+                                {multiFiles.length > 0 && (
+                                    <div className="mt-4 flex flex-wrap gap-2.5">
+                                        {multiFiles.map((file, idx) => (
+                                            <div
+                                                key={`mp-${idx}-${file.name}`}
+                                                className="relative h-16 w-16 overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
+                                            >
+                                                {multiPreviews[idx] && (
+                                                    <img
+                                                        src={multiPreviews[idx]}
+                                                        alt={file.name}
+                                                        className="h-full w-full object-cover"
+                                                    />
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        setMultiFiles((prev) => prev.filter((_, i) => i !== idx));
+                                                    }}
+                                                    className="absolute top-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-slate-900/75 text-white hover:bg-rose-600"
+                                                >
+                                                    <X className="h-2.5 w-2.5" />
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 bg-[#F4F7FB] px-6 py-3.5">
+                            <span className="text-xs font-medium text-slate-500">
+                                {multiFiles.length} foto dipilih
+                            </span>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setMultiPhotoOpen(false)}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                    <X className="h-3.5 w-3.5 text-rose-500" />
+                                    Batal
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={multiFiles.length === 0}
+                                    onClick={handleAddMultiPhotosToRows}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-xs transition hover:brightness-105 disabled:opacity-45"
+                                >
+                                    <Plus className="h-3.5 w-3.5" />
+                                    Tambahkan ke Daftar Nota
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: Konfirmasi Pembayaran & Upload Nota */}
+            {confirmOpen && (
+                <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
+                    <form
+                        onSubmit={submitPosConfirmed}
+                        className="flex max-h-[92vh] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl bg-[#EDF1F7] shadow-2xl"
+                    >
+                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-emerald-600 shadow-2xs">
+                                    <Wallet className="h-4 w-4" />
+                                </span>
+                                <div>
+                                    <h3 className="text-[17px] font-bold text-slate-900">
+                                        Konfirmasi &amp; Bukti Nota
+                                    </h3>
+                                    <p className="text-xs text-slate-500">
+                                        {selectedPosProject?.name} · {posSupplierName}
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setConfirmOpen(false)}
+                                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300/70 bg-white text-slate-500 hover:text-slate-800"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <div className="flex-1 space-y-3 overflow-y-auto px-6 pb-4">
+                            <div className="rounded-xl border border-slate-200/70 bg-white p-4 shadow-2xs">
+                                <div className="mb-3 flex items-center justify-between rounded-[8px] bg-slate-50 px-3 py-2 text-xs">
+                                    <span className="text-slate-500">Total Tagihan</span>
+                                    <span className="font-num text-sm font-bold text-[#0F52BA]">
+                                        {formatRp(posTotal)}
+                                    </span>
+                                </div>
+
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label className={LABEL_CLASS}>Nominal Dibayar Sekarang</label>
+                                        <RupiahInput
+                                            value={confirmPaidAmount}
+                                            max={posTotal}
+                                            onValueChange={setConfirmPaidAmount}
+                                            className={INPUT_CLASS}
+                                        />
+                                    </div>
+                                    {(posPaymentType === 'cash' || confirmPaidAmount > 0) && (
+                                        <div>
+                                            <label className={LABEL_CLASS}>Sumber Dana (Kas/Bank) *</label>
+                                            <div className="relative">
+                                                <select
+                                                    required
+                                                    value={confirmAccountId}
+                                                    onChange={(e) => setConfirmAccountId(e.target.value)}
+                                                    className={SELECT_CLASS}
+                                                >
+                                                    <option value="">Pilih rekening...</option>
+                                                    {accounts.map((a) => (
+                                                        <option key={a.id} value={a.id}>
+                                                            {a.name} ({formatRp(a.balance)})
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {confirmPaidAmount < posTotal && (
+                                    <div className="mt-3 sm:w-1/2 sm:pr-1.5">
+                                        <label className={LABEL_CLASS}>Jatuh Tempo Sisa Hutang</label>
+                                        <ConstructionDatePicker
+                                            value={confirmDueDate}
+                                            onChange={setConfirmDueDate}
+                                            placeholder="Pilih tanggal..."
+                                        />
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="rounded-xl border border-slate-200/70 bg-white p-4 shadow-2xs">
+                                <label className={LABEL_CLASS}>Upload Foto Nota (Opsional · maks 5 foto)</label>
+                                <input
+                                    ref={confirmFileRef}
+                                    type="file"
+                                    multiple
+                                    accept="image/png,image/jpeg,image/webp,application/pdf"
+                                    onChange={(e) => {
+                                        const incoming = Array.from(e.target.files ?? []);
+                                        setConfirmReceipts((prev) => [...prev, ...incoming].slice(0, 5));
+                                        e.target.value = '';
+                                    }}
+                                    className="hidden"
+                                />
+                                <div
+                                    onDragOver={(e) => {
+                                        e.preventDefault();
+                                        setConfirmDragActive(true);
+                                    }}
+                                    onDragLeave={() => setConfirmDragActive(false)}
+                                    onDrop={(e) => {
+                                        e.preventDefault();
+                                        setConfirmDragActive(false);
+                                        setConfirmReceipts((prev) =>
+                                            [...prev, ...Array.from(e.dataTransfer.files)].slice(0, 5),
+                                        );
+                                    }}
+                                    className={cn(
+                                        'flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/50 px-4 py-6 text-center',
+                                        confirmDragActive && 'border-blue-500 bg-sky-50',
+                                    )}
+                                >
+                                    <UploadCloud className="mb-2 h-7 w-7 text-sky-400" />
+                                    <p className="text-xs font-bold text-slate-800">Tarik foto nota ke sini</p>
+                                    <p className="mt-0.5 text-[11px] text-slate-400">JPG, PNG, PDF (maks 5MB)</p>
+                                    <button
+                                        type="button"
+                                        onClick={() => confirmFileRef.current?.click()}
+                                        className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                    >
+                                        <FolderOpen className="h-3.5 w-3.5 text-blue-600" />
+                                        Pilih File
+                                    </button>
+                                </div>
+
+                                {confirmReceipts.length > 0 && (
+                                    <div className="mt-2.5 flex flex-wrap gap-2">
+                                        {confirmReceipts.map((file, idx) => (
+                                            <div
+                                                key={`cr-${idx}-${file.name}`}
+                                                className="relative h-14 w-14 overflow-hidden rounded-lg border border-slate-200 bg-slate-100"
+                                            >
+                                                {file.type.startsWith('image/') && confirmPreviews[idx] ? (
+                                                    <img
+                                                        src={confirmPreviews[idx]}
+                                                        alt={file.name}
+                                                        className="h-full w-full object-cover"
+                                                    />
+                                                ) : (
+                                                    <div className="flex h-full w-full items-center justify-center">
+                                                        <FileText className="h-5 w-5 text-slate-500" />
+                                                    </div>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setConfirmReceipts((prev) => prev.filter((_, i) => i !== idx))
+                                                    }
+                                                    className="absolute top-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-slate-900/75 text-white hover:bg-rose-600"
+                                                >
+                                                    <X className="h-2.5 w-2.5" />
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 border-t border-slate-200/80 bg-[#F4F7FB] px-6 py-3.5">
+                            <button
+                                type="button"
+                                onClick={() => setConfirmOpen(false)}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={posSubmitting}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white shadow-xs hover:brightness-105 disabled:opacity-50"
+                            >
+                                <Check className="h-3.5 w-3.5" />
+                                {posSubmitting ? 'Menyimpan...' : 'Konfirmasi & Simpan'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {/* MODAL: 3-Tab Detail Transaksi Pembelian */}
+            {detailPurchase && (
+                <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
+                    <div className="flex max-h-[90vh] w-full max-w-[660px] flex-col overflow-hidden rounded-2xl bg-[#EDF1F7] shadow-2xl">
+                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3">
+                            <div>
+                                <div className="flex items-center gap-2">
+                                    <h3 className="text-[17px] font-bold text-slate-900">Detail Transaksi Pembelian</h3>
+                                    <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700">
+                                        {detailPurchase.ref_no}
+                                    </span>
+                                </div>
+                                <p className="mt-0.5 text-xs text-slate-500">
+                                    {detailPurchase.project_code} · {detailPurchase.project_name}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setDetailPurchaseId(null)}
+                                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300/70 bg-white text-slate-500 hover:text-slate-800"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <div className="px-6 pb-3">
+                            <div className="inline-flex items-center gap-1 rounded-full bg-white p-1 shadow-2xs">
+                                {[
+                                    { id: 'summary', label: 'Ringkasan' },
+                                    { id: 'items', label: `Item Barang (${detailPurchase.items.length})` },
+                                    { id: 'receipts', label: `Foto Nota (${detailPurchase.receipt_urls?.length ?? 0})` },
+                                ].map((t) => (
+                                    <button
+                                        key={t.id}
+                                        type="button"
+                                        onClick={() => setDetailModalTab(t.id as 'summary' | 'items' | 'receipts')}
+                                        className={cn(
+                                            'rounded-full px-3.5 py-1 text-xs font-semibold transition',
+                                            detailModalTab === t.id
+                                                ? 'bg-blue-600 text-white'
+                                                : 'text-slate-600 hover:text-slate-900',
+                                        )}
+                                    >
+                                        {t.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto px-6 pb-4">
+                            <div className="rounded-xl border border-slate-200/70 bg-white p-5 shadow-2xs">
+                                {detailModalTab === 'summary' && (
+                                    <div className="grid grid-cols-2 gap-3 text-xs">
+                                        <div className="rounded-[8px] bg-slate-50 p-3">
+                                            <p className="text-slate-400">Supplier</p>
+                                            <p className="mt-0.5 font-bold text-slate-900">{detailPurchase.supplier_name}</p>
+                                        </div>
+                                        <div className="rounded-[8px] bg-slate-50 p-3">
+                                            <p className="text-slate-400">Tanggal</p>
+                                            <p className="mt-0.5 font-bold text-slate-900">{detailPurchase.purchase_date_formatted}</p>
+                                        </div>
+                                        <div className="rounded-[8px] bg-slate-50 p-3">
+                                            <p className="text-slate-400">No. Invoice</p>
+                                            <p className="mt-0.5 font-bold text-slate-900">{detailPurchase.invoice_number || '-'}</p>
+                                        </div>
+                                        <div className="rounded-[8px] bg-slate-50 p-3">
+                                            <p className="text-slate-400">Status</p>
+                                            <div className="mt-1">{getStatusPill(detailPurchase.payment_status)}</div>
+                                        </div>
+                                        <div className="rounded-[8px] bg-slate-50 p-3">
+                                            <p className="text-slate-400">Total Tagihan</p>
+                                            <p className="font-num mt-0.5 text-sm font-bold text-[#0F52BA]">
+                                                {formatRp(detailPurchase.total_amount)}
+                                            </p>
+                                        </div>
+                                        <div className="rounded-[8px] bg-slate-50 p-3">
+                                            <p className="text-slate-400">Sudah Dibayar / Sisa</p>
+                                            <p className="font-num mt-0.5 font-bold text-emerald-700">
+                                                {formatRp(detailPurchase.paid_amount)}{' '}
+                                                <span className="text-slate-400">/ {formatRp(detailPurchase.remaining_amount)}</span>
+                                            </p>
+                                        </div>
+                                        {detailPurchase.notes && (
+                                            <div className="col-span-2 rounded-[8px] bg-slate-50 p-3">
+                                                <p className="text-slate-400">Catatan</p>
+                                                <p className="mt-0.5 text-slate-700">{detailPurchase.notes}</p>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                {detailModalTab === 'items' && (
+                                    <table className="w-full text-left text-xs">
+                                        <thead className="border-b border-slate-100 text-[10.5px] font-bold text-slate-500 uppercase">
+                                            <tr>
+                                                <th className="py-2">Material</th>
+                                                <th className="py-2 text-center">Qty</th>
+                                                <th className="py-2 text-right">Harga</th>
+                                                <th className="py-2 text-right">Total</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-100">
+                                            {detailPurchase.items.map((it) => (
+                                                <tr key={it.id}>
+                                                    <td className="py-2.5 font-semibold text-slate-800">{it.material_name}</td>
+                                                    <td className="font-num py-2.5 text-center text-slate-600">
+                                                        {it.quantity} {it.unit}
+                                                    </td>
+                                                    <td className="font-num py-2.5 text-right text-slate-600">
+                                                        {formatRp(it.unit_price)}
+                                                    </td>
+                                                    <td className="font-num py-2.5 text-right font-bold text-slate-900">
+                                                        {formatRp(it.total_price)}
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                )}
+
+                                {detailModalTab === 'receipts' && (
+                                    <div>
+                                        {(!detailPurchase.receipt_urls || detailPurchase.receipt_urls.length === 0) ? (
+                                            <p className="py-8 text-center text-xs text-slate-400">
+                                                Belum ada foto nota yang diunggah.
+                                            </p>
+                                        ) : (
+                                            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                                                {detailPurchase.receipt_urls.map((url, idx) =>
+                                                    isImageUrl(url) ? (
+                                                        <button
+                                                            key={`det-rc-${idx}`}
+                                                            type="button"
+                                                            onClick={() => setLightboxUrl(url)}
+                                                            className="h-28 overflow-hidden rounded-xl border border-slate-200 bg-slate-50"
+                                                        >
+                                                            <img src={url} alt={`Nota ${idx + 1}`} className="h-full w-full object-cover" />
+                                                        </button>
+                                                    ) : (
+                                                        <a
+                                                            key={`det-rc-${idx}`}
+                                                            href={url}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                            className="flex h-28 flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-blue-600 hover:bg-blue-50"
+                                                        >
+                                                            <FileText className="mb-1 h-6 w-6" />
+                                                            Buka PDF #{idx + 1}
+                                                        </a>
+                                                    ),
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 border-t border-slate-200/80 bg-[#F4F7FB] px-6 py-3.5">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const p = detailPurchase;
+                                    setDetailPurchaseId(null);
+                                    openEditPurchase(p);
+                                }}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                                <Edit3 className="h-3.5 w-3.5" />
+                                Edit
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setDetailPurchaseId(null)}
+                                className="inline-flex h-9 items-center rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white"
+                            >
+                                Tutup
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL: Edit Transaksi Pembelian */}
+            {editPurchase && (
+                <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
+                    <form
+                        onSubmit={submitEditPurchase}
+                        className="flex max-h-[92vh] w-full max-w-[680px] flex-col overflow-hidden rounded-2xl bg-[#EDF1F7] shadow-2xl"
+                    >
+                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3">
+                            <div>
+                                <h3 className="text-[17px] font-bold text-slate-900">Edit Transaksi Pembelian</h3>
+                                <p className="text-xs text-slate-500">{editPurchase.ref_no}</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setEditPurchaseId(null)}
+                                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300/70 bg-white text-slate-500 hover:text-slate-800"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <div className="flex-1 space-y-3 overflow-y-auto px-6 pb-4">
+                            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/70 bg-white p-4 sm:grid-cols-3">
+                                <div>
+                                    <label className={LABEL_CLASS}>Supplier *</label>
+                                    <input
+                                        type="text"
+                                        required
+                                        value={editSupplierName}
+                                        onChange={(e) => setEditSupplierName(e.target.value)}
+                                        className={INPUT_CLASS}
+                                    />
+                                </div>
+                                <div>
+                                    <label className={LABEL_CLASS}>Tanggal *</label>
+                                    <ConstructionDatePicker value={editDate} onChange={setEditDate} />
+                                </div>
+                                <div>
+                                    <label className={LABEL_CLASS}>No. Invoice</label>
+                                    <input
+                                        type="text"
+                                        value={editInvoice}
+                                        onChange={(e) => setEditInvoice(e.target.value)}
+                                        className={INPUT_CLASS}
+                                    />
+                                </div>
+                                <div className="sm:col-span-3">
+                                    <label className={LABEL_CLASS}>Catatan</label>
+                                    <input
+                                        type="text"
+                                        value={editNotes}
+                                        onChange={(e) => setEditNotes(e.target.value)}
+                                        className={INPUT_CLASS}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="space-y-2 rounded-xl border border-slate-200/70 bg-white p-4">
+                                <div className="flex items-center justify-between">
+                                    <h4 className="text-xs font-bold text-slate-800">Item Barang</h4>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setEditItems((prev) => [
+                                                ...prev,
+                                                { material_name: '', category: 'Material', quantity: 1, unit: 'Pcs', unit_price: 0, discount_amount: 0 },
+                                            ])
+                                        }
+                                        className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                    >
+                                        <Plus className="h-3 w-3" />
+                                        Tambah Item
+                                    </button>
+                                </div>
+                                {editItems.map((it, idx) => (
+                                    <div key={`ed-it-${idx}`} className="grid grid-cols-12 items-center gap-2">
+                                        <input
+                                            type="text"
+                                            required
+                                            value={it.material_name}
+                                            onChange={(e) =>
+                                                setEditItems((prev) =>
+                                                    prev.map((x, k) => (k === idx ? { ...x, material_name: e.target.value } : x)),
+                                                )
+                                            }
+                                            className="col-span-5 h-9 rounded-[8px] border border-slate-200 bg-slate-50/70 px-2.5 text-xs"
+                                        />
+                                        <input
+                                            type="number"
+                                            min={0.01}
+                                            step="0.01"
+                                            value={it.quantity}
+                                            onChange={(e) =>
+                                                setEditItems((prev) =>
+                                                    prev.map((x, k) => (k === idx ? { ...x, quantity: Number(e.target.value || 0) } : x)),
+                                                )
+                                            }
+                                            className="font-num col-span-2 h-9 rounded-[8px] border border-slate-200 bg-slate-50/70 px-2 text-xs"
+                                        />
+                                        <input
+                                            type="text"
+                                            value={it.unit}
+                                            onChange={(e) =>
+                                                setEditItems((prev) =>
+                                                    prev.map((x, k) => (k === idx ? { ...x, unit: e.target.value } : x)),
+                                                )
+                                            }
+                                            className="col-span-1 h-9 rounded-[8px] border border-slate-200 bg-slate-50/70 px-2 text-xs"
+                                        />
+                                        <div className="col-span-3">
+                                            <RupiahInput
+                                                value={it.unit_price}
+                                                onValueChange={(val) =>
+                                                    setEditItems((prev) =>
+                                                        prev.map((x, k) => (k === idx ? { ...x, unit_price: val } : x)),
+                                                    )
+                                                }
+                                                className="h-9 w-full rounded-[8px] border border-slate-200 bg-slate-50/70 px-2 text-xs font-semibold"
+                                            />
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setEditItems((prev) => (prev.length === 1 ? prev : prev.filter((_, k) => k !== idx)))
+                                            }
+                                            className="col-span-1 flex h-8 w-full items-center justify-center rounded-[6px] text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                        >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 border-t border-slate-200/80 bg-[#F4F7FB] px-6 py-3.5">
+                            <button
+                                type="button"
+                                onClick={() => setEditPurchaseId(null)}
+                                className="inline-flex h-9 items-center rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={editSubmitting}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white disabled:opacity-50"
+                            >
+                                <Check className="h-3.5 w-3.5" />
+                                {editSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {lightboxUrl && (
+                <ImageLightbox images={[{ url: lightboxUrl }]} onClose={() => setLightboxUrl(null)} />
+            )}
         </ConstructionShell>
     );
 }

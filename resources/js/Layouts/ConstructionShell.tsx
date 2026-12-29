@@ -18,7 +18,6 @@ import {
     Menu,
     Search,
     ShoppingBasket,
-    Sparkles,
     X,
 } from 'lucide-react';
 import { MemberAvatar } from '@/Components/dashboard/member-avatar';
@@ -37,7 +36,6 @@ import { PageProps } from '@/types';
 
 export type ConstructionNavId =
     | 'dashboard'
-    | 'ai'
     | 'projects'
     | 'purchases'
     | 'office'
@@ -154,13 +152,6 @@ export function ConstructionShell({
                     label: 'Dashboard',
                     href: route('construction.index'),
                     icon: LayoutGrid,
-                },
-                {
-                    id: 'ai',
-                    label: 'RIM AI',
-                    href: route('construction.ai.index'),
-                    icon: Sparkles,
-                    hidden: !isAdmin,
                 },
                 {
                     id: 'projects',

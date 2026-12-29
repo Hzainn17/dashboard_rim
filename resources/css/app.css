@@ -100,3 +100,21 @@
     letter-spacing: -0.02em;
   }
 }
+
+/* Hide native scrollbars on modals/dialogs while keeping wheel/trackpad/touch scrolling */
+.no-scrollbar,
+div[class*="fixed"][class*="inset-0"] [class*="overflow-y-auto"],
+div[class*="fixed"][class*="inset-0"] [class*="overflow-auto"],
+[role="dialog"],
+[role="dialog"] [class*="overflow-y-auto"] {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar,
+div[class*="fixed"][class*="inset-0"] [class*="overflow-y-auto"]::-webkit-scrollbar,
+div[class*="fixed"][class*="inset-0"] [class*="overflow-auto"]::-webkit-scrollbar,
+[role="dialog"]::-webkit-scrollbar,
+[role="dialog"] [class*="overflow-y-auto"]::-webkit-scrollbar {
+  display: none;
+}

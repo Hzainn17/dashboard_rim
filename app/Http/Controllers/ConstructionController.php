@@ -592,6 +592,13 @@ class ConstructionController extends Controller
                 'total_amount' => (int) $p->total_amount,
                 'notes' => $p->notes,
                 'receipt_url' => $p->receipt_url,
+                'receipt_urls' => $p->resolvedReceiptUrls(),
+                'paid_amount' => $p->payment_type === 'cash'
+                    ? (int) $p->total_amount
+                    : (int) ($p->debt?->paid_amount ?? 0),
+                'remaining_amount' => $p->payment_type === 'cash'
+                    ? 0
+                    : (int) ($p->debt?->remainingAmount() ?? $p->total_amount),
                 'items_count' => $p->items->count(),
                 'items' => $p->items->map(fn ($it): array => [
                     'id' => $it->id,
@@ -606,6 +613,9 @@ class ConstructionController extends Controller
             ])
             ->values();
 
+        $accountBalanceMap = collect($this->finance->computeAccountBalances()['accounts'])
+            ->pluck('balance', 'id');
+
         $accounts = ConstructionAccount::query()
             ->where('is_active', true)
             ->when(! $canViewFinancials, fn ($q) => $q->where('account_type', 'petty_cash'))
@@ -617,6 +627,7 @@ class ConstructionController extends Controller
                 'code' => $a->code,
                 'name' => $a->name,
                 'account_type' => $a->account_type,
+                'balance' => (int) ($accountBalanceMap->get($a->id, $a->opening_balance)),
             ])->values();
 
         return Inertia::render('Construction/Purchases/Index', [
@@ -788,11 +799,18 @@ class ConstructionController extends Controller
             'rows.*.supplier_id' => ['nullable', 'exists:construction_suppliers,id'],
             'rows.*.supplier_name' => ['nullable', 'string', 'max:255'],
             'rows.*.invoice_number' => ['nullable', 'string', 'max:100'],
-            'rows.*.material_name' => ['required', 'string', 'max:255'],
+            'rows.*.material_name' => ['required_without:rows.*.items', 'nullable', 'string', 'max:255'],
             'rows.*.category' => ['nullable', 'string', 'max:64'],
             'rows.*.quantity' => ['nullable', 'numeric', 'gt:0'],
             'rows.*.unit' => ['nullable', 'string', 'max:32'],
-            'rows.*.total_amount' => ['required', 'integer', 'min:1'],
+            'rows.*.total_amount' => ['required_without:rows.*.items', 'nullable', 'integer', 'min:1'],
+            'rows.*.items' => ['nullable', 'array', 'min:1'],
+            'rows.*.items.*.material_name' => ['required', 'string', 'max:255'],
+            'rows.*.items.*.category' => ['nullable', 'string', 'max:64'],
+            'rows.*.items.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'rows.*.items.*.unit' => ['required', 'string', 'max:32'],
+            'rows.*.items.*.unit_price' => ['required', 'integer', 'min:0'],
+            'rows.*.items.*.discount_amount' => ['nullable', 'integer', 'min:0'],
             'rows.*.payment_type' => ['required', Rule::in(['cash', 'credit'])],
             'rows.*.account_id' => ['nullable', 'exists:construction_accounts,id'],
             'rows.*.due_date' => ['nullable', 'date'],
@@ -811,17 +829,38 @@ class ConstructionController extends Controller
                     abort(422, 'Baris #'.($idx + 1).': Rekening/Kas wajib dipilih untuk nota Lunas.');
                 }
 
-                $qty = max(0.01, (float) ($row['quantity'] ?? 1));
-                $total = (int) $row['total_amount'];
-                $unitPrice = (int) round($total / $qty);
-
                 $receiptFile = $request->file("rows.{$idx}.receipt");
                 $receiptUrl = $this->finance->storeUpload($receiptFile, 'bulk_prc');
+                $supplierName = trim((string) ($row['supplier_name'] ?? ''));
+
+                if (! empty($row['items']) && is_array($row['items'])) {
+                    $itemsPayload = array_values(array_map(static fn (array $it): array => [
+                        'material_name' => trim((string) $it['material_name']),
+                        'category' => ! empty($it['category']) ? trim((string) $it['category']) : 'Material',
+                        'quantity' => max(0.01, (float) $it['quantity']),
+                        'unit' => trim((string) ($it['unit'] ?: 'Ls')),
+                        'unit_price' => max(0, (int) $it['unit_price']),
+                        'discount_amount' => max(0, (int) ($it['discount_amount'] ?? 0)),
+                    ], $row['items']));
+                } else {
+                    $qty = max(0.01, (float) ($row['quantity'] ?? 1));
+                    $total = (int) ($row['total_amount'] ?? 0);
+                    $unitPrice = (int) round($total / $qty);
+
+                    $itemsPayload = [[
+                        'material_name' => trim((string) ($row['material_name'] ?? 'Material')),
+                        'category' => $row['category'] ?? 'Material',
+                        'quantity' => $qty,
+                        'unit' => $row['unit'] ?? 'Ls',
+                        'unit_price' => $unitPrice,
+                        'discount_amount' => 0,
+                    ]];
+                }
 
                 $this->finance->recordPurchase([
                     'project_id' => $project->id,
                     'supplier_id' => $row['supplier_id'] ?? null,
-                    'supplier_name' => $row['supplier_name'] ?? null,
+                    'supplier_name' => $supplierName !== '' ? $supplierName : 'Supplier',
                     'account_id' => $row['account_id'] ?? null,
                     'purchase_date' => $row['purchase_date'],
                     'invoice_number' => $row['invoice_number'] ?? null,
@@ -831,14 +870,8 @@ class ConstructionController extends Controller
                     'discount_value' => 0,
                     'notes' => $row['notes'] ?? null,
                     'receipt_url' => $receiptUrl,
-                    'items' => [[
-                        'material_name' => $row['material_name'],
-                        'category' => $row['category'] ?? 'Material',
-                        'quantity' => $qty,
-                        'unit' => $row['unit'] ?? 'Ls',
-                        'unit_price' => $unitPrice,
-                        'discount_amount' => 0,
-                    ]],
+                    'receipt_urls' => $receiptUrl ? [$receiptUrl] : [],
+                    'items' => $itemsPayload,
                 ], $user->id);
 
                 $createdCount++;

@@ -154,8 +154,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/kantor/migrasi-data', [ConstructionGlobalController::class, 'storeOfficeMigration'])->name('office.migration.store');
         Route::get('/laporan', [ConstructionGlobalController::class, 'reports'])->name('reports.index');
         Route::get('/laporan/csv', [ConstructionGlobalController::class, 'exportReportCsv'])->name('reports.csv');
-        Route::get('/ai', [ConstructionGlobalController::class, 'ai'])->name('ai.index');
-        Route::post('/ai/query', [ConstructionGlobalController::class, 'aiQuery'])->name('ai.query');
         Route::post('/master-data/seed-defaults', [ConstructionController::class, 'seedDefaults'])->name('master-data.seed');
         Route::post('/master-data/accounts', [ConstructionController::class, 'storeAccount'])->name('accounts.store');
         Route::put('/master-data/accounts/{account}', [ConstructionController::class, 'updateAccount'])->name('accounts.update');

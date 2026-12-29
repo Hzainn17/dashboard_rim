@@ -169,47 +169,6 @@ class ConstructionGlobalModulesTest extends TestCase
                 ->has('pnlProjects', 1)
                 ->where('pnlProjects.0.name', 'Villa Dago Atas')
             );
-
-        $this->actingAs($admin)
-            ->get(route('construction.ai.index'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Construction/Ai/Index')
-                ->where('quickStats.total_cash', 150000000)
-                ->where('quickStats.unpaid_payables', 12500000)
-                ->where('quickStats.open_advances', 750000)
-                ->has('suggestedPrompts', 8)
-            );
-    }
-
-    public function test_ai_query_endpoint_returns_live_structured_answers_for_intents(): void
-    {
-        $admin = User::factory()->admin()->create();
-        $this->seedSampleData($admin);
-
-        $this->actingAs($admin)
-            ->postJson(route('construction.ai.query'), ['query' => 'Cek hutang jatuh tempo'])
-            ->assertOk()
-            ->assertJsonPath('intent', 'debts')
-            ->assertJsonCount(1, 'rows')
-            ->assertJsonPath('rows.0.title', 'TB Maju Jaya');
-
-        $this->actingAs($admin)
-            ->postJson(route('construction.ai.query'), ['query' => 'Ringkasan saldo kas & bank'])
-            ->assertOk()
-            ->assertJsonPath('intent', 'cash')
-            ->assertJsonCount(1, 'rows');
-
-        $this->actingAs($admin)
-            ->postJson(route('construction.ai.query'), ['query' => 'Proyek dengan margin terendah'])
-            ->assertOk()
-            ->assertJsonPath('intent', 'margin')
-            ->assertJsonCount(1, 'rows');
-
-        $this->actingAs($admin)
-            ->postJson(route('construction.ai.query'), ['query' => 'apa kabar hari ini'])
-            ->assertOk()
-            ->assertJsonPath('intent', 'summary');
     }
 
     public function test_company_reports_csv_export_streams_valid_csv(): void
@@ -250,7 +209,5 @@ class ConstructionGlobalModulesTest extends TestCase
         $this->actingAs($fieldWorker)->get(route('construction.office.workforce'))->assertForbidden();
         $this->actingAs($fieldWorker)->get(route('construction.reports.index'))->assertForbidden();
         $this->actingAs($fieldWorker)->get(route('construction.reports.csv'))->assertForbidden();
-        $this->actingAs($fieldWorker)->get(route('construction.ai.index'))->assertForbidden();
-        $this->actingAs($fieldWorker)->postJson(route('construction.ai.query'), ['query' => 'saldo kas'])->assertForbidden();
     }
 }

@@ -886,7 +886,7 @@ class ConstructionProjectController extends Controller
             'estimated_budget' => ['required', 'integer', 'min:0'],
             'retention_percent' => ['nullable', 'numeric', 'min:0', 'max:50'],
             'construction_type' => ['nullable', 'string', 'max:64'],
-            'status' => ['required', Rule::in(['planning', 'ongoing', 'on_hold', 'done'])],
+            'status' => ['required', Rule::in(['planning', 'ongoing', 'review', 'retention', 'done_unpaid', 'on_hold', 'done'])],
             'progress_percent' => ['required', 'integer', 'min:0', 'max:100'],
             'due_date' => ['nullable', 'date'],
         ]);

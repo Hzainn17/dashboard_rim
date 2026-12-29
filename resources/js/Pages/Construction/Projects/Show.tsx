@@ -7,6 +7,8 @@ import {
     Boxes,
     Building2,
     Calendar,
+    Check,
+    ChevronDown,
     ClipboardCheck,
     FileBarChart2,
     FileText,
@@ -21,6 +23,7 @@ import {
     ShoppingCart,
     Sparkles,
     Trash2,
+    TrendingUp,
     Wallet,
     Wrench,
     X,
@@ -1132,100 +1135,189 @@ export default function ConstructionProjectShow({
                 )}
             </div>
 
-            {/* MODAL: ATUR KONTRAK & PROGRES */}
+            {/* MODAL: ATUR KONTRAK & PROGRES (Holsite 1:1) */}
             {settingsModal && (
-                <div
-                    onClick={() => setSettingsModal(false)}
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
-                >
-                    <div
-                        onClick={(e) => e.stopPropagation()}
-                        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            settingsForm.put(route('construction.projects.settings', project.id), {
+                                preserveScroll: true,
+                                onSuccess: () => setSettingsModal(false),
+                            });
+                        }}
+                        className="flex max-h-[92vh] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl bg-[#EDF1F7] shadow-2xl"
                     >
-                        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                            <h2 className="text-sm font-bold text-slate-900">Pengaturan Kontrak &amp; Progres</h2>
-                            <button type="button" onClick={() => setSettingsModal(false)} className="text-slate-400">
+                        {/* Header */}
+                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
+                                    <Settings2 className="h-4 w-4" />
+                                </span>
+                                <div>
+                                    <h2 className="text-[17px] font-bold tracking-tight text-slate-900">
+                                        Pengaturan Kontrak &amp; Progres
+                                    </h2>
+                                    <p className="mt-0.5 text-xs text-slate-500">
+                                        {project.project_code} — {project.name}
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setSettingsModal(false)}
+                                aria-label="Tutup"
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-300/70 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
+                            >
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                settingsForm.put(route('construction.projects.settings', project.id), {
-                                    preserveScroll: true,
-                                    onSuccess: () => setSettingsModal(false),
-                                });
-                            }}
-                            className="space-y-3.5 p-5"
-                        >
-                            <div>
-                                <label className="text-xs font-semibold text-slate-700">Nilai Kontrak</label>
-                                <RupiahInput
-                                    min={0}
-                                    required
-                                    value={settingsForm.data.estimated_budget}
-                                    onValueChange={(val) => settingsForm.setData('estimated_budget', val)}
-                                    className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs font-bold"
-                                />
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Retensi (%)</label>
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        max={50}
-                                        step="0.5"
-                                        value={settingsForm.data.retention_percent}
-                                        onChange={(e) => settingsForm.setData('retention_percent', Number(e.target.value || 0))}
-                                        className="font-num mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                    />
+
+                        {/* Body Cards */}
+                        <div className="flex-1 space-y-3 overflow-y-auto px-6 pb-4">
+                            {/* Card 1: Detail Kontrak */}
+                            <div className="rounded-xl border border-slate-200/70 bg-white p-4 shadow-2xs">
+                                <div className="mb-3.5 flex items-center gap-2">
+                                    <Wallet className="h-4 w-4 text-emerald-600" />
+                                    <h3 className="text-[13.5px] font-bold text-slate-900">Detail Kontrak</h3>
                                 </div>
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Progres Fisik (%)</label>
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        max={100}
-                                        value={settingsForm.data.progress_percent}
-                                        onChange={(e) => settingsForm.setData('progress_percent', Number(e.target.value || 0))}
-                                        className="font-num mt-1 h-9 w-full rounded-xl border border-slate-200 px-3 text-xs"
-                                    />
-                                </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Status</label>
-                                    <select
-                                        value={settingsForm.data.status}
-                                        onChange={(e) => settingsForm.setData('status', e.target.value)}
-                                        className="mt-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
-                                    >
-                                        <option value="planning">Persiapan</option>
-                                        <option value="ongoing">Aktif</option>
-                                        <option value="on_hold">Ditahan</option>
-                                        <option value="done">Selesai</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="text-xs font-semibold text-slate-700">Target Selesai</label>
-                                    <ConstructionDatePicker
-                                        value={settingsForm.data.due_date}
-                                        onChange={(val) => settingsForm.setData('due_date', val)}
-                                        className="mt-1 h-9 w-full rounded-xl border border-slate-200 px-2.5 text-xs"
-                                    />
+
+                                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+                                    <div className="sm:col-span-2">
+                                        <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                                            Nilai Kontrak <span className="text-rose-500">*</span>
+                                        </label>
+                                        <RupiahInput
+                                            min={0}
+                                            required
+                                            value={settingsForm.data.estimated_budget}
+                                            onValueChange={(val) => settingsForm.setData('estimated_budget', val)}
+                                            className="h-10 w-full rounded-[8px] border border-slate-200/90 bg-slate-50/70 px-3 text-[13px] font-bold text-slate-800 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                                            Retensi (%)
+                                        </label>
+                                        <div className="relative flex items-center">
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                max={50}
+                                                step="0.5"
+                                                value={settingsForm.data.retention_percent}
+                                                onChange={(e) =>
+                                                    settingsForm.setData('retention_percent', Number(e.target.value || 0))
+                                                }
+                                                className="font-num h-10 w-full rounded-[8px] border border-slate-200/90 bg-slate-50/70 pl-3 pr-7 text-[13px] font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15"
+                                            />
+                                            <span className="pointer-events-none absolute right-2.5 text-xs font-semibold text-slate-400">
+                                                %
+                                            </span>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
-                            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-                                <button type="button" onClick={() => setSettingsModal(false)} className="rounded-full border px-4 py-2 text-xs">
-                                    Batal
-                                </button>
-                                <button type="submit" disabled={settingsForm.processing} className="rounded-full bg-[#12203B] px-5 py-2 text-xs font-semibold text-white">
-                                    Simpan
-                                </button>
+
+                            {/* Card 2: Status & Progres Lapangan */}
+                            <div className="rounded-xl border border-slate-200/70 bg-white p-4 shadow-2xs">
+                                <div className="mb-3.5 flex items-center gap-2">
+                                    <TrendingUp className="h-4 w-4 text-violet-600" />
+                                    <h3 className="text-[13.5px] font-bold text-slate-900">Status &amp; Progres Lapangan</h3>
+                                </div>
+
+                                <div className="space-y-3.5">
+                                    <div>
+                                        <div className="mb-1.5 flex items-center justify-between">
+                                            <label className="text-xs font-semibold text-slate-700">
+                                                Progres Fisik (%)
+                                            </label>
+                                            <span className="font-num text-xs font-bold text-blue-600">
+                                                {Math.min(100, Math.max(0, Number(settingsForm.data.progress_percent || 0)))}%
+                                            </span>
+                                        </div>
+                                        <div className="relative flex items-center">
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                max={100}
+                                                value={settingsForm.data.progress_percent}
+                                                onChange={(e) =>
+                                                    settingsForm.setData('progress_percent', Number(e.target.value || 0))
+                                                }
+                                                className="font-num h-10 w-full rounded-[8px] border border-slate-200/90 bg-slate-50/70 pl-3 pr-8 text-[13px] font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15"
+                                            />
+                                            <span className="pointer-events-none absolute right-3 text-xs font-semibold text-slate-400">
+                                                %
+                                            </span>
+                                        </div>
+                                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                                            <div
+                                                className="h-full rounded-full bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] transition-all duration-300"
+                                                style={{
+                                                    width: `${Math.min(100, Math.max(0, Number(settingsForm.data.progress_percent || 0)))}%`,
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                                        <div>
+                                            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                                                Status Proyek
+                                            </label>
+                                            <div className="relative">
+                                                <select
+                                                    value={settingsForm.data.status}
+                                                    onChange={(e) => settingsForm.setData('status', e.target.value)}
+                                                    className="h-10 w-full appearance-none rounded-[8px] border border-slate-200/90 bg-slate-50/70 pl-3 pr-9 text-[13px] font-medium text-slate-800 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15"
+                                                >
+                                                    <option value="planning">Persiapan</option>
+                                                    <option value="ongoing">Sedang Berjalan</option>
+                                                    <option value="review">Inspeksi / BAST</option>
+                                                    <option value="retention">Masa Retensi</option>
+                                                    <option value="done_unpaid">Menunggu Pelunasan</option>
+                                                    <option value="on_hold">Ditunda</option>
+                                                    <option value="done">Selesai</option>
+                                                </select>
+                                                <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                                                Target Selesai
+                                            </label>
+                                            <ConstructionDatePicker
+                                                value={settingsForm.data.due_date}
+                                                onChange={(val) => settingsForm.setData('due_date', val)}
+                                                placeholder="Pilih tanggal..."
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
-                        </form>
-                    </div>
+                        </div>
+
+                        {/* Footer */}
+                        <div className="flex items-center justify-end gap-2 border-t border-slate-200/80 bg-[#F4F7FB] px-6 py-3.5">
+                            <button
+                                type="button"
+                                onClick={() => setSettingsModal(false)}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                            >
+                                <X className="h-3.5 w-3.5 text-rose-500" />
+                                Batal
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={settingsForm.processing}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-xs transition hover:brightness-105 disabled:opacity-50"
+                            >
+                                <Check className="h-3.5 w-3.5" />
+                                {settingsForm.processing ? 'Menyimpan...' : 'Simpan Perubahan'}
+                            </button>
+                        </div>
+                    </form>
                 </div>
             )}
 
