@@ -793,4 +793,120 @@ class ConstructionPhase3Test extends TestCase
         $this->assertSame(1_200_000, (int) $debt->fresh()->total_amount);
         $this->assertSame(800_000, $debt->fresh()->remainingAmount());
     }
+
+    public function test_subcontract_holsite_direct_payment_progress_edit_complete_attachments_and_multi_proof(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $this->actingAs($admin)->post(route('construction.master-data.seed'))->assertRedirect();
+        $bank = ConstructionAccount::query()->where('account_type', 'bank')->firstOrFail();
+        $bank->update(['opening_balance' => 200_000_000]);
+
+        $project = Project::factory()->create([
+            'project_code' => 'PRJ-088',
+            'name' => 'Rumah Test Subkon Holsite',
+            'project_type' => 'pembangunan',
+            'estimated_budget' => 500_000_000,
+            'owner_id' => $admin->id,
+        ]);
+
+        // 1. Direct payment subcontract forces retention = 0 and auto-creates 1 Pelunasan Kontrak term
+        $this->actingAs($admin)->post(route('construction.projects.subcontracts.store', $project), [
+            'vendor_name' => 'Mang Budi Ramdani',
+            'contract_type' => 'borongan',
+            'payment_type' => 'direct',
+            'scope_title' => 'Sipil dan Arsitektur',
+            'contract_value' => 120_000_000,
+            'retention_percent' => 10,
+            'start_date' => '2026-11-13',
+            'end_date' => '2027-07-13',
+            'payment_schedule_date' => '2026-12-20',
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $spk = ConstructionSubcontract::query()->where('project_id', $project->id)->firstOrFail();
+        $this->assertSame('direct', $spk->payment_type);
+        $this->assertSame(0.0, (float) $spk->retention_percent);
+        $this->assertSame(1, $spk->terms()->count());
+        $term = $spk->terms()->firstOrFail();
+        $this->assertSame('Pelunasan Kontrak', $term->name);
+        $this->assertSame(120_000_000, $term->amount);
+        $this->assertSame('2026-12-20', $term->target_date?->format('Y-m-d'));
+
+        // 2. Edit subcontract updates progress_percent directly
+        $this->actingAs($admin)->put(route('construction.projects.subcontracts.update', [$project, $spk]), [
+            'vendor_name' => 'Mang Budi Ramdani',
+            'contract_type' => 'borongan',
+            'payment_type' => 'direct',
+            'scope_title' => 'Sipil, Arsitektur & MEP',
+            'contract_value' => 120_000_000,
+            'start_date' => '2026-11-13',
+            'end_date' => '2027-07-13',
+            'status' => 'active',
+            'progress_percent' => 45,
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $spk->refresh();
+        $this->assertSame(45, $spk->progress_percent);
+        $this->assertSame('Sipil, Arsitektur & MEP', $spk->scope_title);
+
+        // 3. Upload multiple SPK attachments & delete the first one
+        $att1 = UploadedFile::fake()->create('spk-signed.pdf', 120, 'application/pdf');
+        $att2 = UploadedFile::fake()->image('rab-lampiran.jpg');
+
+        $this->actingAs($admin)->post(route('construction.projects.subcontracts.attachments.store', [$project, $spk]), [
+            'files' => [$att1, $att2],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $spk->refresh();
+        $this->assertCount(2, $spk->attachments);
+        $firstFilePath = public_path(ltrim($spk->attachments[0]['url'], '/'));
+        $secondFileUrl = $spk->attachments[1]['url'];
+        $this->assertFileExists($firstFilePath);
+
+        $this->actingAs($admin)->delete(route('construction.projects.subcontracts.attachments.destroy', [$project, $spk, 0]))
+            ->assertRedirect()->assertSessionHas('success');
+
+        $spk->refresh();
+        $this->assertCount(1, $spk->attachments);
+        $this->assertSame($secondFileUrl, $spk->attachments[0]['url']);
+        $this->assertFileDoesNotExist($firstFilePath);
+
+        // Clean up remaining fake attachment
+        $secondFilePath = public_path(ltrim($secondFileUrl, '/'));
+        if (file_exists($secondFilePath)) {
+            @unlink($secondFilePath);
+        }
+
+        // 4. Record payment with multiple transfer proof photos
+        $p1 = UploadedFile::fake()->image('tf-1.jpg');
+        $p2 = UploadedFile::fake()->image('tf-2.png');
+
+        $this->actingAs($admin)->post(route('construction.projects.subcontracts.payments.store', [$project, $spk]), [
+            'term_id' => $term->id,
+            'account_id' => $bank->id,
+            'payment_date' => '2026-12-29',
+            'amount' => 8_000_000,
+            'notes' => 'Transfer bertahap 1',
+            'proofs' => [$p1, $p2],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $payment = ConstructionSubcontractPayment::query()->where('subcontract_id', $spk->id)->firstOrFail();
+        $this->assertSame(8_000_000, $payment->amount);
+        $this->assertCount(2, $payment->proof_urls);
+        $this->assertSame($payment->proof_urls[0], $payment->proof_url);
+
+        foreach ($payment->proof_urls as $url) {
+            $fp = public_path(ltrim($url, '/'));
+            if (file_exists($fp)) {
+                @unlink($fp);
+            }
+        }
+
+        // 5. Mark contract completed (1-click action)
+        $this->actingAs($admin)->patch(route('construction.projects.subcontracts.complete', [$project, $spk]))
+            ->assertRedirect()->assertSessionHas('success');
+
+        $spk->refresh();
+        $this->assertSame('completed', $spk->status);
+        $this->assertSame(100, $spk->progress_percent);
+    }
 }

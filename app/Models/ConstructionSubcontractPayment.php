@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'ref_no', 'project_id', 'subcontract_id', 'term_id', 'account_id',
-    'payment_date', 'amount', 'reference_number', 'notes', 'proof_url',
+    'payment_date', 'amount', 'reference_number', 'notes', 'proof_url', 'proof_urls',
     'transaction_id', 'created_by',
 ])]
 class ConstructionSubcontractPayment extends Model
@@ -21,6 +21,7 @@ class ConstructionSubcontractPayment extends Model
         return [
             'payment_date' => 'date',
             'amount' => 'integer',
+            'proof_urls' => 'array',
         ];
     }
 

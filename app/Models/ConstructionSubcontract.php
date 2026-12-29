@@ -9,8 +9,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'ref_no', 'project_id', 'supplier_id', 'vendor_name', 'contract_type',
-    'scope_title', 'scope_notes', 'contract_value', 'retention_percent',
-    'progress_percent', 'start_date', 'end_date', 'status', 'created_by',
+    'payment_type', 'scope_title', 'scope_notes', 'contract_value', 'retention_percent',
+    'progress_percent', 'start_date', 'end_date', 'payment_schedule_date',
+    'status', 'attachments', 'created_by',
 ])]
 class ConstructionSubcontract extends Model
 {
@@ -21,6 +22,14 @@ class ConstructionSubcontract extends Model
         'borongan' => 'Borongan',
         'volume' => 'Harga Satuan / Volume',
         'lumpsum' => 'Lump Sum',
+    ];
+
+    /**
+     * @var array<string, string>
+     */
+    public const PAYMENT_TYPES = [
+        'termin' => 'Bertahap (Termin)',
+        'direct' => 'Bayar Lunas (Direct Payment)',
     ];
 
     /**
@@ -43,6 +52,8 @@ class ConstructionSubcontract extends Model
             'progress_percent' => 'integer',
             'start_date' => 'date',
             'end_date' => 'date',
+            'payment_schedule_date' => 'date',
+            'attachments' => 'array',
         ];
     }
 

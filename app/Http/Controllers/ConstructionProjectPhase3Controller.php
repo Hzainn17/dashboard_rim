@@ -20,6 +20,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -49,12 +50,14 @@ class ConstructionProjectPhase3Controller extends Controller
             'supplier_id' => ['nullable', 'exists:construction_suppliers,id'],
             'vendor_name' => ['nullable', 'string', 'max:255'],
             'contract_type' => ['required', Rule::in(array_keys(ConstructionSubcontract::CONTRACT_TYPES))],
+            'payment_type' => ['nullable', Rule::in(array_keys(ConstructionSubcontract::PAYMENT_TYPES))],
             'scope_title' => ['required', 'string', 'max:255'],
             'scope_notes' => ['nullable', 'string', 'max:2000'],
             'contract_value' => ['required', 'integer', 'min:1'],
             'retention_percent' => ['nullable', 'numeric', 'min:0', 'max:50'],
             'start_date' => ['required', 'date'],
             'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
+            'payment_schedule_date' => ['nullable', 'date'],
             'terms' => ['nullable', 'array'],
             'terms.*.name' => ['required_with:terms', 'string', 'max:120'],
             'terms.*.percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
@@ -88,18 +91,122 @@ class ConstructionProjectPhase3Controller extends Controller
             'supplier_id' => ['nullable', 'exists:construction_suppliers,id'],
             'vendor_name' => ['nullable', 'string', 'max:255'],
             'contract_type' => ['required', Rule::in(array_keys(ConstructionSubcontract::CONTRACT_TYPES))],
+            'payment_type' => ['nullable', Rule::in(array_keys(ConstructionSubcontract::PAYMENT_TYPES))],
             'scope_title' => ['required', 'string', 'max:255'],
             'scope_notes' => ['nullable', 'string', 'max:2000'],
             'contract_value' => ['required', 'integer', 'min:1'],
             'retention_percent' => ['nullable', 'numeric', 'min:0', 'max:50'],
+            'progress_percent' => ['nullable', 'integer', 'min:0', 'max:100'],
             'start_date' => ['required', 'date'],
             'end_date' => ['nullable', 'date'],
+            'payment_schedule_date' => ['nullable', 'date'],
             'status' => ['required', Rule::in(array_keys(ConstructionSubcontract::STATUSES))],
         ]);
 
         $this->phase3->updateSubcontract($subcontract, $validated);
 
         return redirect()->back()->with('success', "Kontrak SPK {$subcontract->ref_no} berhasil diperbarui.");
+    }
+
+    public function completeSubcontract(
+        Request $request,
+        Project $project,
+        ConstructionSubcontract $subcontract,
+    ): RedirectResponse {
+        $user = $this->authorizeProject($request, $project);
+        abort_unless($subcontract->project_id === $project->id, 404);
+
+        $subcontract->update([
+            'status' => 'completed',
+            'progress_percent' => 100,
+        ]);
+
+        ActivityLog::record(
+            action: 'construction_subcontract_completed',
+            description: "{$user->name} menandai kontrak SPK {$subcontract->ref_no} ({$subcontract->vendor_name}) selesai.",
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Kontrak SPK {$subcontract->ref_no} ditandai selesai.");
+    }
+
+    public function storeSubcontractAttachments(
+        Request $request,
+        Project $project,
+        ConstructionSubcontract $subcontract,
+    ): RedirectResponse {
+        $user = $this->authorizeProject($request, $project);
+        abort_unless($subcontract->project_id === $project->id, 404);
+
+        $request->validate([
+            'files' => ['required', 'array', 'min:1', 'max:10'],
+            'files.*' => ['file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
+        ]);
+
+        $attachments = is_array($subcontract->attachments) ? array_values($subcontract->attachments) : [];
+        $uploadedFiles = $request->file('files', []);
+
+        foreach ($uploadedFiles as $file) {
+            if (! $file) {
+                continue;
+            }
+            $originalName = $file->getClientOriginalName();
+            $size = (int) $file->getSize();
+            $mime = (string) ($file->getClientMimeType() ?: $file->getMimeType() ?: 'application/octet-stream');
+            $url = $this->finance->storeUpload($file, 'spk');
+
+            if ($url) {
+                $attachments[] = [
+                    'name' => $originalName,
+                    'url' => $url,
+                    'size' => $size,
+                    'mime' => $mime,
+                    'uploaded_at' => Carbon::now()->format('d M Y H:i'),
+                ];
+            }
+        }
+
+        $subcontract->update(['attachments' => $attachments]);
+
+        ActivityLog::record(
+            action: 'construction_subcontract_attachment_uploaded',
+            description: "{$user->name} mengunggah ".count($uploadedFiles)." lampiran pada kontrak SPK {$subcontract->ref_no}.",
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', count($uploadedFiles)." lampiran SPK {$subcontract->ref_no} berhasil diunggah.");
+    }
+
+    public function destroySubcontractAttachment(
+        Request $request,
+        Project $project,
+        ConstructionSubcontract $subcontract,
+        int $index,
+    ): RedirectResponse {
+        $this->authorizeProject($request, $project);
+        abort_unless($subcontract->project_id === $project->id, 404);
+
+        $attachments = is_array($subcontract->attachments) ? array_values($subcontract->attachments) : [];
+        abort_unless(array_key_exists($index, $attachments), 404);
+
+        $target = $attachments[$index];
+        $url = is_array($target) ? (string) ($target['url'] ?? '') : '';
+
+        if ($url !== '' && Str::startsWith($url, '/uploads/construction/')) {
+            $baseDir = realpath(public_path('uploads/construction'));
+            $fullPath = public_path(ltrim($url, '/'));
+            $realFile = realpath($fullPath);
+            if ($baseDir && $realFile && Str::startsWith($realFile, $baseDir.DIRECTORY_SEPARATOR) && File::exists($realFile)) {
+                File::delete($realFile);
+            }
+        }
+
+        unset($attachments[$index]);
+        $subcontract->update(['attachments' => array_values($attachments)]);
+
+        return redirect()->back()->with('success', "Lampiran SPK {$subcontract->ref_no} berhasil dihapus.");
     }
 
     public function destroySubcontract(
@@ -179,9 +286,26 @@ class ConstructionProjectPhase3Controller extends Controller
             'reference_number' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:500'],
             'proof' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            'proofs' => ['nullable', 'array', 'max:5'],
+            'proofs.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
         ]);
 
-        $validated['proof_url'] = $this->finance->storeUpload($request->file('proof'), 'sbp');
+        $proofUrls = [];
+        foreach ($request->file('proofs', []) as $proofFile) {
+            $stored = $this->finance->storeUpload($proofFile, 'sbp');
+            if ($stored) {
+                $proofUrls[] = $stored;
+            }
+        }
+        if ($request->hasFile('proof')) {
+            $singleProof = $this->finance->storeUpload($request->file('proof'), 'sbp');
+            if ($singleProof) {
+                array_unshift($proofUrls, $singleProof);
+            }
+        }
+        $proofUrls = array_slice(array_values(array_unique($proofUrls)), 0, 5);
+        $validated['proof_urls'] = $proofUrls;
+        $validated['proof_url'] = $proofUrls[0] ?? null;
         $payment = $this->phase3->recordSubcontractPayment($subcontract, $validated, $user->id);
 
         ActivityLog::record(

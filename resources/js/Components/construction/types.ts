@@ -243,6 +243,14 @@ export interface SubcontractProgressRow {
     creator_name: string;
 }
 
+export interface SubcontractAttachment {
+    name: string;
+    url: string;
+    size: number;
+    mime: string;
+    uploaded_at: string;
+}
+
 export interface SubcontractPaymentRow {
     id: number;
     ref_no: string;
@@ -255,6 +263,7 @@ export interface SubcontractPaymentRow {
     reference_number: string | null;
     notes: string | null;
     proof_url: string | null;
+    proof_urls?: string[];
 }
 
 export interface SubcontractRow {
@@ -263,6 +272,7 @@ export interface SubcontractRow {
     supplier_id: number | null;
     vendor_name: string;
     contract_type: string;
+    payment_type?: 'termin' | 'direct';
     scope_title: string;
     scope_notes: string | null;
     contract_value: number;
@@ -272,7 +282,9 @@ export interface SubcontractRow {
     start_date_formatted: string;
     end_date: string | null;
     end_date_formatted: string | null;
+    payment_schedule_date?: string | null;
     status: 'active' | 'completed' | 'cancelled';
+    attachments?: SubcontractAttachment[];
     paid_amount: number;
     remaining_amount: number;
     terms: SubcontractTermRow[];

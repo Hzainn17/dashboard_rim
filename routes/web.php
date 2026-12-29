@@ -102,8 +102,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Phase 3: Subcontracts (SPK), Equipment Rentals & Project Reports Export
         Route::post('/proyek/{project}/subcontracts', [ConstructionProjectPhase3Controller::class, 'storeSubcontract'])->name('projects.subcontracts.store');
         Route::put('/proyek/{project}/subcontracts/{subcontract}', [ConstructionProjectPhase3Controller::class, 'updateSubcontract'])->name('projects.subcontracts.update');
+        Route::patch('/proyek/{project}/subcontracts/{subcontract}/complete', [ConstructionProjectPhase3Controller::class, 'completeSubcontract'])->name('projects.subcontracts.complete');
         Route::delete('/proyek/{project}/subcontracts/{subcontract}', [ConstructionProjectPhase3Controller::class, 'destroySubcontract'])->name('projects.subcontracts.destroy');
         Route::put('/proyek/{project}/subcontracts/{subcontract}/terms', [ConstructionProjectPhase3Controller::class, 'syncSubcontractTerms'])->name('projects.subcontracts.terms.sync');
+        Route::post('/proyek/{project}/subcontracts/{subcontract}/attachments', [ConstructionProjectPhase3Controller::class, 'storeSubcontractAttachments'])->name('projects.subcontracts.attachments.store');
+        Route::delete('/proyek/{project}/subcontracts/{subcontract}/attachments/{index}', [ConstructionProjectPhase3Controller::class, 'destroySubcontractAttachment'])->name('projects.subcontracts.attachments.destroy');
         Route::post('/proyek/{project}/subcontracts/{subcontract}/progress', [ConstructionProjectPhase3Controller::class, 'storeSubcontractProgress'])->name('projects.subcontracts.progress.store');
         Route::post('/proyek/{project}/subcontracts/{subcontract}/payments', [ConstructionProjectPhase3Controller::class, 'storeSubcontractPayment'])->name('projects.subcontracts.payments.store');
         Route::delete('/proyek/{project}/subcontracts/{subcontract}/payments/{payment}', [ConstructionProjectPhase3Controller::class, 'destroySubcontractPayment'])->name('projects.subcontracts.payments.destroy');

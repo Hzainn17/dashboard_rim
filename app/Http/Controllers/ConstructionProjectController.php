@@ -587,6 +587,7 @@ class ConstructionProjectController extends Controller
                     'supplier_id' => $s->supplier_id,
                     'vendor_name' => $s->vendor_name,
                     'contract_type' => $s->contract_type,
+                    'payment_type' => $s->payment_type ?: 'termin',
                     'scope_title' => $s->scope_title,
                     'scope_notes' => $s->scope_notes,
                     'contract_value' => (int) $s->contract_value,
@@ -596,7 +597,9 @@ class ConstructionProjectController extends Controller
                     'start_date_formatted' => $s->start_date->format('d M Y'),
                     'end_date' => $s->end_date?->format('Y-m-d'),
                     'end_date_formatted' => $s->end_date?->format('d M Y'),
+                    'payment_schedule_date' => $s->payment_schedule_date?->format('Y-m-d'),
                     'status' => $s->status,
+                    'attachments' => is_array($s->attachments) ? array_values($s->attachments) : [],
                     'paid_amount' => $s->paidAmount(),
                     'remaining_amount' => $s->remainingAmount(),
                     'terms' => $s->terms->map(fn ($t): array => [
@@ -632,6 +635,7 @@ class ConstructionProjectController extends Controller
                         'reference_number' => $sp->reference_number,
                         'notes' => $sp->notes,
                         'proof_url' => $sp->proof_url,
+                        'proof_urls' => ! empty($sp->proof_urls) ? array_values($sp->proof_urls) : ($sp->proof_url ? [$sp->proof_url] : []),
                     ])->values()->all(),
                 ])->values()->all()
             : [];

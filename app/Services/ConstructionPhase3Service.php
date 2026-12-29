@@ -42,38 +42,62 @@ class ConstructionPhase3Service
                 $vendorName = 'Subkontraktor';
             }
 
+            $paymentType = ($data['payment_type'] ?? 'termin') === 'direct' ? 'direct' : 'termin';
+            $scheduleDate = ! empty($data['payment_schedule_date'])
+                ? Carbon::parse((string) $data['payment_schedule_date'])->format('Y-m-d')
+                : null;
+            $endDate = ! empty($data['end_date'])
+                ? Carbon::parse((string) $data['end_date'])->format('Y-m-d')
+                : null;
+
             $subcontract = ConstructionSubcontract::query()->create([
                 'ref_no' => $this->finance->nextMonthlyRef('construction_subcontracts', 'SPK', $startDate),
                 'project_id' => $project->id,
                 'supplier_id' => $supplier?->id,
                 'vendor_name' => $vendorName,
                 'contract_type' => (string) ($data['contract_type'] ?? 'borongan'),
+                'payment_type' => $paymentType,
                 'scope_title' => trim((string) $data['scope_title']),
                 'scope_notes' => ! empty($data['scope_notes']) ? trim((string) $data['scope_notes']) : null,
                 'contract_value' => (int) ($data['contract_value'] ?? 0),
-                'retention_percent' => (float) ($data['retention_percent'] ?? 0),
+                'retention_percent' => $paymentType === 'direct' ? 0 : (float) ($data['retention_percent'] ?? 0),
                 'progress_percent' => 0,
                 'start_date' => $startDate->format('Y-m-d'),
-                'end_date' => ! empty($data['end_date']) ? Carbon::parse((string) $data['end_date'])->format('Y-m-d') : null,
+                'end_date' => $endDate,
+                'payment_schedule_date' => $scheduleDate,
                 'status' => 'active',
                 'created_by' => $userId,
             ]);
 
-            foreach ($data['terms'] ?? [] as $idx => $term) {
-                $amount = (int) ($term['amount'] ?? 0);
-                if ($amount <= 0) {
-                    continue;
-                }
+            $terms = $data['terms'] ?? [];
+            if ($paymentType === 'direct' && empty($terms)) {
                 ConstructionSubcontractTerm::query()->create([
                     'subcontract_id' => $subcontract->id,
-                    'name' => trim((string) $term['name']),
-                    'percentage' => (float) ($term['percentage'] ?? 0),
-                    'amount' => $amount,
-                    'required_progress_percent' => max(0, min(100, (int) ($term['required_progress_percent'] ?? 0))),
-                    'target_date' => ! empty($term['target_date']) ? Carbon::parse((string) $term['target_date'])->format('Y-m-d') : null,
-                    'notes' => ! empty($term['notes']) ? trim((string) $term['notes']) : null,
-                    'sort_order' => $idx + 1,
+                    'name' => 'Pelunasan Kontrak',
+                    'percentage' => 100,
+                    'amount' => (int) $subcontract->contract_value,
+                    'required_progress_percent' => 0,
+                    'target_date' => $scheduleDate ?? $endDate,
+                    'notes' => 'Pembayaran lunas (Direct Payment)',
+                    'sort_order' => 1,
                 ]);
+            } else {
+                foreach ($terms as $idx => $term) {
+                    $amount = (int) ($term['amount'] ?? 0);
+                    if ($amount <= 0) {
+                        continue;
+                    }
+                    ConstructionSubcontractTerm::query()->create([
+                        'subcontract_id' => $subcontract->id,
+                        'name' => trim((string) $term['name']),
+                        'percentage' => (float) ($term['percentage'] ?? 0),
+                        'amount' => $amount,
+                        'required_progress_percent' => max(0, min(100, (int) ($term['required_progress_percent'] ?? 0))),
+                        'target_date' => ! empty($term['target_date']) ? Carbon::parse((string) $term['target_date'])->format('Y-m-d') : null,
+                        'notes' => ! empty($term['notes']) ? trim((string) $term['notes']) : null,
+                        'sort_order' => $idx + 1,
+                    ]);
+                }
             }
 
             return $subcontract->load(['terms', 'payments', 'progressLogs']);
@@ -92,18 +116,32 @@ class ConstructionPhase3Service
             : null;
         $vendorName = trim((string) ($data['vendor_name'] ?? $supplier?->name ?? $subcontract->vendor_name));
 
-        $subcontract->update([
+        $paymentType = array_key_exists('payment_type', $data) && $data['payment_type'] !== null
+            ? ($data['payment_type'] === 'direct' ? 'direct' : 'termin')
+            : ($subcontract->payment_type ?: 'termin');
+
+        $payload = [
             'supplier_id' => $supplier?->id ?? $subcontract->supplier_id,
             'vendor_name' => $vendorName !== '' ? $vendorName : $subcontract->vendor_name,
             'contract_type' => $data['contract_type'] ?? $subcontract->contract_type,
+            'payment_type' => $paymentType,
             'scope_title' => isset($data['scope_title']) ? trim((string) $data['scope_title']) : $subcontract->scope_title,
             'scope_notes' => array_key_exists('scope_notes', $data) ? ($data['scope_notes'] ? trim((string) $data['scope_notes']) : null) : $subcontract->scope_notes,
             'contract_value' => (int) ($data['contract_value'] ?? $subcontract->contract_value),
-            'retention_percent' => (float) ($data['retention_percent'] ?? $subcontract->retention_percent),
+            'retention_percent' => $paymentType === 'direct' ? 0 : (float) ($data['retention_percent'] ?? $subcontract->retention_percent),
             'start_date' => ! empty($data['start_date']) ? Carbon::parse((string) $data['start_date'])->format('Y-m-d') : $subcontract->start_date,
             'end_date' => array_key_exists('end_date', $data) ? ($data['end_date'] ? Carbon::parse((string) $data['end_date'])->format('Y-m-d') : null) : $subcontract->end_date,
+            'payment_schedule_date' => array_key_exists('payment_schedule_date', $data)
+                ? ($data['payment_schedule_date'] ? Carbon::parse((string) $data['payment_schedule_date'])->format('Y-m-d') : null)
+                : $subcontract->payment_schedule_date,
             'status' => $data['status'] ?? $subcontract->status,
-        ]);
+        ];
+
+        if (array_key_exists('progress_percent', $data) && $data['progress_percent'] !== null && $data['progress_percent'] !== '') {
+            $payload['progress_percent'] = max(0, min(100, (int) $data['progress_percent']));
+        }
+
+        $subcontract->update($payload);
 
         return $subcontract;
     }
@@ -205,6 +243,14 @@ class ConstructionPhase3Service
             $date = Carbon::parse((string) $data['payment_date']);
             $amount = max(1, (int) $data['amount']);
             $refNo = $this->finance->nextMonthlyRef('construction_subcontract_payments', 'SBP', $date);
+            $proofUrls = array_values(array_filter(array_map(
+                static fn ($u): string => trim((string) $u),
+                is_array($data['proof_urls'] ?? null) ? $data['proof_urls'] : []
+            )));
+            $primaryProof = $proofUrls[0] ?? ($data['proof_url'] ?? null);
+            if ($primaryProof && empty($proofUrls)) {
+                $proofUrls = [$primaryProof];
+            }
 
             $tx = $this->finance->recordTransaction([
                 'ref_no' => $refNo,
@@ -215,7 +261,7 @@ class ConstructionPhase3Service
                 'category' => 'subkon',
                 'amount' => $amount,
                 'description' => "Pembayaran Subkon ({$subcontract->ref_no}) — {$term->name} ({$subcontract->vendor_name})",
-                'receipt_url' => $data['proof_url'] ?? null,
+                'receipt_url' => $primaryProof,
                 'source_type' => 'subcontract_payment',
             ], $userId);
 
@@ -229,7 +275,8 @@ class ConstructionPhase3Service
                 'amount' => $amount,
                 'reference_number' => ! empty($data['reference_number']) ? trim((string) $data['reference_number']) : null,
                 'notes' => ! empty($data['notes']) ? trim((string) $data['notes']) : null,
-                'proof_url' => $data['proof_url'] ?? null,
+                'proof_url' => $primaryProof,
+                'proof_urls' => ! empty($proofUrls) ? $proofUrls : null,
                 'transaction_id' => $tx->id,
                 'created_by' => $userId,
             ]);
