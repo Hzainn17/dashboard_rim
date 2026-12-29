@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\Attendance;
 use App\Models\ConstructionClientPayment;
+use App\Models\ConstructionClientTerm;
 use App\Models\ConstructionDailyReport;
 use App\Models\ConstructionDebt;
 use App\Models\ConstructionEquipment;
@@ -237,56 +238,201 @@ class ConstructionGlobalController extends Controller
     public function officeClientPayments(Request $request): Response
     {
         $this->authorizeWorkspace($request);
+        $today = Carbon::today();
+        $todayIso = $today->format('Y-m-d');
         $accountBalances = $this->finance->computeAccountBalances();
         $projectVirtualBalances = $accountBalances['project_virtual_balances'];
         $projects = $this->accessibleFieldProjects();
+        $projects->load(['constructionClientTerms.payments']);
+
+        $idMonthsShort = [
+            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
+            5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
+            9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        ];
+
+        $accounts = collect($accountBalances['accounts'])
+            ->map(fn (array $acc): array => [
+                'id' => (int) $acc['id'],
+                'code' => (string) $acc['code'],
+                'name' => (string) $acc['name'],
+                'account_type' => (string) ($acc['account_type'] ?? 'bank'),
+                'bank_name' => $acc['bank_name'] ?? null,
+                'balance' => (int) ($acc['balance'] ?? 0),
+            ])
+            ->values()
+            ->all();
 
         $totalContractValue = 0;
         $totalClientPaid = 0;
         $totalClientReceivable = 0;
+        $overdueTotal = 0;
 
         $projectOptions = [];
+        $projectContractById = [];
+        $termMapById = [];
+
         foreach ($projects as $project) {
+            $projectCode = $project->resolvedProjectCode();
             $metrics = $this->finance->computeProjectMetrics($project, $projectVirtualBalances);
-            $totalContractValue += (int) $metrics['contract_value'];
-            $totalClientPaid += (int) $metrics['client_paid'];
-            $totalClientReceivable += (int) $metrics['client_receivable'];
+            $contractValue = (int) $metrics['contract_value'];
+            $clientPaid = (int) $metrics['client_paid'];
+            $clientReceivable = (int) $metrics['client_receivable'];
+
+            $totalContractValue += $contractValue;
+            $totalClientPaid += $clientPaid;
+            $totalClientReceivable += $clientReceivable;
+            $projectContractById[$project->id] = $contractValue;
+
+            $terms = $project->constructionClientTerms
+                ->sortBy([['sort_order', 'asc'], ['id', 'asc']])
+                ->values()
+                ->map(function (ConstructionClientTerm $t, int $idx) use ($projectCode, $today, &$overdueTotal): array {
+                    $seq = (int) ($t->sort_order ?: ($idx + 1));
+                    $remaining = $t->remainingAmount();
+                    if ($t->target_date !== null && $t->target_date->lt($today) && $remaining > 0) {
+                        $overdueTotal += $remaining;
+                    }
+
+                    return [
+                        'id' => $t->id,
+                        'code' => sprintf('MS-%s-%d', $projectCode, $seq),
+                        'invoice_ref' => sprintf('INV-%s-%02d', $projectCode, $seq),
+                        'name' => $t->name,
+                        'percentage' => (float) $t->percentage,
+                        'amount' => (int) $t->amount,
+                        'paid_amount' => $t->paidAmount(),
+                        'remaining_amount' => $remaining,
+                        'status' => $t->computedStatus(),
+                        'payments_count' => $t->payments->count(),
+                        'target_date' => $t->target_date?->format('Y-m-d'),
+                        'target_date_formatted' => $t->target_date?->format('d M Y'),
+                        'notes' => $t->notes,
+                        'sort_order' => (int) $t->sort_order,
+                    ];
+                })
+                ->values()
+                ->all();
+
+            foreach ($terms as $termRow) {
+                $termMapById[$termRow['id']] = $termRow;
+            }
+
             $projectOptions[] = [
                 'id' => $project->id,
-                'code' => $project->resolvedProjectCode(),
+                'code' => $projectCode,
                 'name' => $project->name,
+                'client_name' => $project->client_name,
+                'client_phone' => $project->client_phone,
+                'contract_value' => $contractValue,
+                'client_paid' => $clientPaid,
+                'client_receivable' => $clientReceivable,
+                'terms' => $terms,
             ];
         }
 
-        $payments = ConstructionClientPayment::query()
-            ->with(['project:id,name,project_code', 'term:id,name', 'account:id,name,code'])
+        $paymentModels = ConstructionClientPayment::query()
+            ->with([
+                'project:id,name,project_code,client_name,client_phone,estimated_budget',
+                'term:id,name,amount,sort_order',
+                'account:id,name,code,bank_name,account_type',
+                'transaction:id,ref_no,transaction_date,amount,description',
+            ])
+            ->whereIn('project_id', $projects->pluck('id'))
             ->orderByDesc('payment_date')
             ->orderByDesc('id')
-            ->limit(100)
-            ->get()
-            ->map(fn (ConstructionClientPayment $p): array => [
-                'id' => $p->id,
-                'ref_no' => $p->ref_no,
-                'project_id' => $p->project_id,
-                'project_code' => $p->project?->resolvedProjectCode() ?? '-',
-                'project_name' => $p->project?->name ?? '-',
-                'term_name' => $p->term?->name ?? 'Pembayaran Langsung',
-                'account_name' => $p->account?->name ?? '-',
-                'payment_date' => $p->payment_date?->format('Y-m-d'),
-                'payment_date_formatted' => $p->payment_date?->translatedFormat('d M Y') ?? '-',
-                'amount' => (int) $p->amount,
-                'reference_number' => $p->reference_number,
-                'receipt_url' => route('construction.projects.payments.receipt', [$p->project_id, $p->id]),
-            ])
+            ->limit(250)
+            ->get();
+
+        $remainingAfterById = [];
+        foreach ($paymentModels->groupBy('project_id') as $projId => $group) {
+            $contractVal = $projectContractById[(int) $projId] ?? 0;
+            $runningTotal = 0;
+            $chronological = $group->sortBy([
+                ['payment_date', 'asc'],
+                ['id', 'asc'],
+            ]);
+            foreach ($chronological as $cp) {
+                $runningTotal += (int) $cp->amount;
+                $remainingAfterById[$cp->id] = max(0, $contractVal - $runningTotal);
+            }
+        }
+
+        $payments = $paymentModels
+            ->map(function (ConstructionClientPayment $p) use ($termMapById, $idMonthsShort, $projectContractById, $remainingAfterById): array {
+                $proj = $p->project;
+                $projectCode = $proj?->resolvedProjectCode() ?? '-';
+                $contractValue = $projectContractById[$p->project_id] ?? (int) ($proj?->estimated_budget ?? 0);
+                $termRow = $termMapById[$p->term_id] ?? null;
+                $termSeq = (int) ($p->term?->sort_order ?: 1);
+
+                $payDate = $p->payment_date;
+                $shortMonth = $payDate ? ($idMonthsShort[(int) $payDate->month] ?? $payDate->format('M')) : '';
+                $accountName = $p->account?->name ?? 'Rekening';
+                $bankName = $p->account?->bank_name;
+                $paymentMethod = $bankName ?: ($p->account?->account_type === 'petty_cash' ? 'Kas Tunai' : $accountName);
+                $accountDisplay = ($bankName && stripos($accountName, $bankName) === false)
+                    ? "{$accountName} ({$bankName})"
+                    : $accountName;
+
+                $tx = $p->transaction;
+                $linkedTransaction = null;
+                if ($tx) {
+                    $txDate = $tx->transaction_date;
+                    $txMonth = $txDate ? ($idMonthsShort[(int) $txDate->month] ?? $txDate->format('M')) : '';
+                    $linkedTransaction = [
+                        'id' => $tx->id,
+                        'ref_no' => $tx->ref_no,
+                        'transaction_date_formatted' => $txDate ? ($txDate->format('d')." {$txMonth} ".$txDate->format('Y')) : '-',
+                        'description' => $tx->description,
+                        'amount' => (int) $tx->amount,
+                    ];
+                }
+
+                return [
+                    'id' => $p->id,
+                    'ref_no' => $p->ref_no,
+                    'project_id' => $p->project_id,
+                    'project_code' => $projectCode,
+                    'project_name' => $proj?->name ?? '-',
+                    'client_name' => $proj?->client_name ?? 'Klien',
+                    'client_phone' => $proj?->client_phone,
+                    'term_id' => $p->term_id,
+                    'term_code' => $termRow['code'] ?? sprintf('MS-%s-%d', $projectCode, $termSeq),
+                    'term_name' => $p->term?->name ?? 'Pembayaran Langsung',
+                    'term_amount' => (int) ($p->term?->amount ?? ($termRow['amount'] ?? 0)),
+                    'term_status' => $termRow['status'] ?? 'unpaid',
+                    'account_id' => $p->account_id,
+                    'account_name' => $accountName,
+                    'account_bank_name' => $bankName,
+                    'payment_method' => $paymentMethod,
+                    'account_display' => $accountDisplay,
+                    'payment_date' => $payDate?->format('Y-m-d') ?? '',
+                    'payment_date_formatted' => $payDate ? ($payDate->format('d')." {$shortMonth} ".$payDate->format('Y')) : '-',
+                    'payment_date_slash' => $payDate?->format('j/n/Y') ?? '-',
+                    'amount' => (int) $p->amount,
+                    'reference_number' => $p->reference_number,
+                    'notes' => $p->notes,
+                    'proof_url' => $p->proof_url,
+                    'invoice_ref' => $termRow['invoice_ref'] ?? sprintf('INV-%s-%02d', $projectCode, $termSeq),
+                    'contract_value' => $contractValue,
+                    'remaining_after_payment' => $remainingAfterById[$p->id] ?? max(0, $contractValue - (int) $p->amount),
+                    'linked_transaction' => $linkedTransaction,
+                    'receipt_url' => route('construction.projects.payments.receipt', [$p->project_id, $p->id]),
+                ];
+            })
             ->values();
 
         return Inertia::render('Construction/Office/ClientPayments', [
+            'todayIso' => $todayIso,
             'summary' => [
                 'total_contract_value' => $totalContractValue,
                 'total_client_paid' => $totalClientPaid,
                 'total_client_receivable' => $totalClientReceivable,
+                'overdue_total' => $overdueTotal,
                 'payments_count' => $payments->count(),
             ],
+            'accounts' => $accounts,
             'projects' => $projectOptions,
             'payments' => $payments,
         ]);

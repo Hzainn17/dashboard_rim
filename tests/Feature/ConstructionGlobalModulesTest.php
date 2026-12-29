@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\ConstructionAccount;
+use App\Models\ConstructionClientPayment;
+use App\Models\ConstructionClientTerm;
 use App\Models\ConstructionDebt;
 use App\Models\ConstructionPurchase;
 use App\Models\ConstructionWorker;
@@ -104,6 +106,10 @@ class ConstructionGlobalModulesTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Construction/Office/ClientPayments')
                 ->where('summary.total_contract_value', 500000000)
+                ->has('summary.overdue_total')
+                ->has('todayIso')
+                ->has('accounts', 1)
+                ->has('projects.0.terms')
             );
 
         $this->actingAs($admin)
@@ -190,6 +196,56 @@ class ConstructionGlobalModulesTest extends TestCase
         $agingResponse->assertOk();
         $agingCsv = $agingResponse->streamedContent();
         $this->assertStringContainsString('TB Maju Jaya', $agingCsv);
+    }
+
+    public function test_client_payment_receipt_preview_supports_paper_and_unsigned_mode(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $data = $this->seedSampleData($admin);
+
+        $term = ConstructionClientTerm::query()->create([
+            'project_id' => $data['project']->id,
+            'name' => 'DP 30%',
+            'percentage' => 30,
+            'amount' => 150000000,
+            'target_date' => now()->subDays(5)->format('Y-m-d'),
+            'sort_order' => 1,
+        ]);
+
+        $payment = ConstructionClientPayment::query()->create([
+            'ref_no' => 'KWT-202612-001',
+            'project_id' => $data['project']->id,
+            'term_id' => $term->id,
+            'account_id' => $data['account']->id,
+            'payment_date' => now()->format('Y-m-d'),
+            'amount' => 50000000,
+            'created_by' => $admin->id,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('construction.office.client-payments'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Construction/Office/ClientPayments')
+                ->where('summary.overdue_total', 100000000)
+                ->where('payments.0.ref_no', 'KWT-202612-001')
+                ->where('payments.0.term_status', 'partial')
+            );
+
+        $previewResponse = $this->actingAs($admin)
+            ->get(route('construction.projects.payments.receipt', [
+                $data['project']->id,
+                $payment->id,
+                'preview' => 1,
+                'signed_by' => 'none',
+                'paper' => 'letter',
+                'filename' => 'Kwitansi-Test',
+            ]));
+
+        $previewResponse->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $previewResponse->headers->get('content-type'));
+        $this->assertStringContainsString('inline', (string) $previewResponse->headers->get('content-disposition'));
+        $this->assertStringContainsString('Kwitansi-Test.pdf', (string) $previewResponse->headers->get('content-disposition'));
     }
 
     public function test_non_admin_field_worker_is_forbidden_from_global_construction_modules(): void

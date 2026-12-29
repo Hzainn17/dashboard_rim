@@ -7,6 +7,7 @@ import {
     ArrowLeftRight,
     ArrowUpRight,
     BarChart3,
+    Calculator,
     ChevronDown,
     ChevronLeft,
     ChevronRight,
@@ -14,9 +15,11 @@ import {
     Landmark,
     Layers,
     Pencil,
+    PieChart,
     Plus,
     Search,
     Trash2,
+    TrendingUp,
     Wallet,
     X,
 } from 'lucide-react';
@@ -59,8 +62,11 @@ interface TransactionRow {
 interface CashflowMonth {
     month_key: string;
     label: string;
+    short_label?: string;
     inflow: number;
     outflow: number;
+    receivable?: number;
+    payable?: number;
     net: number;
     status: string;
 }
@@ -85,6 +91,86 @@ interface Props extends PageProps {
 }
 
 const PAGE_SIZE = 12;
+
+function niceAxisMax(maxVal: number): number {
+    if (maxVal <= 0) {
+        return 100_000_000;
+    }
+    const rough = maxVal * 1.18;
+    const magnitude = Math.pow(10, Math.floor(Math.log10(rough)));
+    const normalized = rough / magnitude;
+    if (normalized <= 1.5) {
+        return 1.5 * magnitude;
+    }
+    if (normalized <= 2) {
+        return 2 * magnitude;
+    }
+    if (normalized <= 3) {
+        return 3 * magnitude;
+    }
+    if (normalized <= 5) {
+        return 5 * magnitude;
+    }
+    if (normalized <= 7.5) {
+        return 7.5 * magnitude;
+    }
+    return 10 * magnitude;
+}
+
+function formatAxisTick(val: number): string {
+    if (val <= 0) {
+        return '0';
+    }
+    if (val >= 1_000_000_000) {
+        const b = val / 1_000_000_000;
+        return `${Number.isInteger(b) ? b : b.toFixed(1)}M`;
+    }
+    if (val >= 1_000_000) {
+        const m = val / 1_000_000;
+        return `${Number.isInteger(m) ? m : m.toFixed(1)}Jt`;
+    }
+    if (val >= 1_000) {
+        return `${Math.round(val / 1_000)}Rb`;
+    }
+    return String(Math.round(val));
+}
+
+function formatDonutCenter(val: number): { num: string; unit: string } {
+    const abs = Math.abs(val);
+    const sign = val < 0 ? '-' : '';
+    if (abs >= 1_000_000_000) {
+        return { num: `${sign}${(abs / 1_000_000_000).toFixed(1)}`, unit: 'M' };
+    }
+    if (abs >= 1_000_000) {
+        return { num: `${sign}${(abs / 1_000_000).toFixed(1)}`, unit: 'jt' };
+    }
+    if (abs >= 1_000) {
+        return { num: `${sign}${Math.round(abs / 1_000)}`, unit: 'rb' };
+    }
+    return { num: `${sign}${Math.round(abs)}`, unit: '' };
+}
+
+function buildSmoothLinePath(
+    pts: Array<{ x: number; y: number }>,
+    topY: number,
+    baseY: number,
+): string {
+    if (pts.length === 0) {
+        return '';
+    }
+    if (pts.length === 1) {
+        return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    }
+    const clampY = (y: number) => Math.max(topY, Math.min(baseY, y));
+    let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const midX = (p0.x + p1.x) / 2;
+        d += ` C ${midX.toFixed(1)} ${clampY(p0.y).toFixed(1)}, ${midX.toFixed(1)} ${clampY(p1.y).toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+    }
+    return d;
+}
 
 function MiniSparkline({ values, stroke }: { values: number[]; stroke: string }) {
     const series = values.length >= 2 ? values : [0, 0, 0, 0];
@@ -134,6 +220,7 @@ export default function ConstructionFinanceIndex({
     const [editingCard, setEditingCard] = useState<BankCardAccount | null>(null);
     const [cardDefaultType, setCardDefaultType] = useState<'bank' | 'petty_cash'>('bank');
     const [mergeSource, setMergeSource] = useState<BankCardAccount | null>(null);
+    const [hoveredMonthIdx, setHoveredMonthIdx] = useState<number | null>(null);
 
     const mergeForm = useForm({
         target_account_id: '',
@@ -625,20 +712,95 @@ export default function ConstructionFinanceIndex({
         </div>
     );
 
+    // Cashflow 12-month aggregates & interactive chart geometry (parity with ProjectFinanceTab)
+    const total12mInflow = useMemo(
+        () => cashflow12m.reduce((sum, m) => sum + m.inflow, 0),
+        [cashflow12m],
+    );
+    const total12mOutflow = useMemo(
+        () => cashflow12m.reduce((sum, m) => sum + m.outflow, 0),
+        [cashflow12m],
+    );
+    const net12m = total12mInflow - total12mOutflow;
+    const latestMonth = cashflow12m.length > 0 ? cashflow12m[cashflow12m.length - 1] : null;
+    const monthInflow = latestMonth?.inflow ?? 0;
+    const monthOutflow = latestMonth?.outflow ?? 0;
+    const monthNet = monthInflow - monthOutflow;
+
+    const compInflow = total12mInflow;
+    const compOutflow = total12mOutflow;
+    const compReceivable = summary.pending_receivables;
+    const compPayable = summary.unpaid_payables;
+    const compTotal = compInflow + compReceivable + compOutflow + compPayable;
+
+    const chartW = 760;
+    const chartH = 264;
+    const padL = 52;
+    const padR = 20;
+    const padT = 18;
+    const padB = 34;
+    const plotW = chartW - padL - padR;
+    const plotH = chartH - padT - padB;
+    const baseY = padT + plotH;
+
+    const maxSeriesVal = Math.max(0, ...cashflow12m.flatMap((m) => [m.inflow, m.outflow]));
+    const axisMax = niceAxisMax(maxSeriesVal);
+    const yTicks = [0, axisMax / 3, (axisMax * 2) / 3, axisMax];
+
+    const chartPoints = useMemo(() => {
+        const count = Math.max(1, cashflow12m.length);
+        return cashflow12m.map((m, idx) => {
+            const x = count === 1 ? padL + plotW / 2 : padL + (idx / (count - 1)) * plotW;
+            const yIn = baseY - (m.inflow / axisMax) * plotH;
+            const yOut = baseY - (m.outflow / axisMax) * plotH;
+            return { ...m, x, yIn, yOut };
+        });
+    }, [cashflow12m, axisMax, baseY, padL, plotH, plotW]);
+
+    const inflowLinePath = buildSmoothLinePath(
+        chartPoints.map((p) => ({ x: p.x, y: p.yIn })),
+        padT,
+        baseY,
+    );
+    const outflowLinePath = buildSmoothLinePath(
+        chartPoints.map((p) => ({ x: p.x, y: p.yOut })),
+        padT,
+        baseY,
+    );
+    const inflowAreaPath =
+        chartPoints.length > 0
+            ? `${inflowLinePath} L ${chartPoints[chartPoints.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L ${chartPoints[0].x.toFixed(1)} ${baseY.toFixed(1)} Z`
+            : '';
+    const outflowAreaPath =
+        chartPoints.length > 0
+            ? `${outflowLinePath} L ${chartPoints[chartPoints.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L ${chartPoints[0].x.toFixed(1)} ${baseY.toFixed(1)} Z`
+            : '';
+
+    const donutSegments = useMemo(() => {
+        const raw = [
+            { label: 'Pemasukan (Aktual)', value: compInflow, color: '#10B981' },
+            { label: 'Piutang (Terhutang)', value: compReceivable, color: '#38BDF8' },
+            { label: 'Pengeluaran (Aktual)', value: compOutflow, color: '#F43F5E' },
+            { label: 'Hutang (Tagihan)', value: compPayable, color: '#F59E0B' },
+        ];
+        const radius = 56;
+        const circumference = 2 * Math.PI * radius;
+        let offset = 0;
+        const arcs = raw.map((seg) => {
+            const pct = compTotal > 0 ? seg.value / compTotal : 0;
+            const dash = pct * circumference;
+            const currentOffset = -offset;
+            offset += dash;
+            return { ...seg, dash, offset: currentOffset };
+        });
+        return { radius, circumference, arcs };
+    }, [compInflow, compReceivable, compOutflow, compPayable, compTotal]);
+
+    const donutCenter = formatDonutCenter(net12m);
+    const hoveredPoint = hoveredMonthIdx !== null ? chartPoints[hoveredMonthIdx] ?? null : null;
+
     return (
-        <ConstructionShell
-            activeNav="finance"
-            headerActions={
-                <button
-                    type="button"
-                    onClick={() => setTxModalOpen(true)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
-                >
-                    <Plus className="h-3.5 w-3.5" />
-                    Tambah Mutasi
-                </button>
-            }
-        >
+        <ConstructionShell activeNav="finance">
             <Head title="Kas & Rekening — RIM Konstruksi" />
 
             <div className="space-y-5">
@@ -661,97 +823,170 @@ export default function ConstructionFinanceIndex({
                     </div>
                 </div>
 
-                {/* 4 Holsite Gradient-Tinted KPI Cards */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    <div className="rounded-2xl border border-amber-200/80 bg-gradient-to-tr from-white via-white to-amber-50/80 p-4 shadow-xs">
-                        <div className="flex items-center justify-between">
-                            <p className="text-xs font-semibold text-slate-600">Saldo Kantor</p>
-                            <span className="rounded-md bg-white/85 px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
-                                Perusahaan
-                            </span>
-                        </div>
-                        <p className="font-num mt-2 text-xl font-bold text-slate-900">
-                            {formatRp(summary.company_virtual_balance)}
-                        </p>
-                        <p className="mt-1 text-[10.5px] text-slate-400">
-                            Alokasi virtual CMPNY di luar proyek
-                        </p>
-                    </div>
-
-                    <div className="rounded-2xl border border-sky-200/80 bg-gradient-to-tr from-white via-white to-sky-50/80 p-4 shadow-xs">
-                        <div className="flex items-center justify-between">
-                            <p className="text-xs font-semibold text-slate-600">Saldo Rekening Bank</p>
-                            <span className="rounded-md bg-white/85 px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
-                                Real-time
-                            </span>
-                        </div>
-                        <div className="mt-2 flex items-end justify-between gap-2">
-                            <div className="min-w-0">
-                                <p className="font-num truncate text-xl font-bold text-slate-900">
-                                    {formatRp(summary.bank_cash)}
-                                </p>
-                                <p className="mt-1 text-[10.5px] text-slate-400">
-                                    Total kas + bank: {formatCompactRp(summary.total_cash)}
-                                </p>
+                {/* Dynamic Top KPI Row (Switches to 3-card monthly KPI when on Cashflow tab) */}
+                {tab === 'cashflow' ? (
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                        <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-tr from-white via-white to-emerald-50/80 p-4 shadow-xs">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-100/80 text-emerald-600">
+                                        <ArrowDownLeft className="h-3.5 w-3.5" />
+                                    </span>
+                                    <p className="text-xs font-semibold text-slate-600">
+                                        Total Inflow (Bulan Ini)
+                                    </p>
+                                </div>
+                                <span className="rounded-md bg-white/85 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
+                                    Real-time
+                                </span>
                             </div>
-                            <MiniSparkline values={inflowSpark} stroke="#0EA5E9" />
+                            <p className="font-num mt-2.5 text-xl font-bold tracking-tight text-slate-900">
+                                {formatRp(monthInflow)}
+                            </p>
+                            <p className="mt-1 truncate text-[10.5px] text-slate-400">
+                                Pemasukan perusahaan bulan berjalan
+                            </p>
                         </div>
-                    </div>
 
-                    <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-tr from-white via-white to-emerald-50/80 p-4 shadow-xs">
-                        <div className="flex items-center justify-between">
-                            <p className="text-xs font-semibold text-slate-600">Piutang Tertunda</p>
-                            <span className="rounded-md bg-white/85 px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
-                                Belum Cair
-                            </span>
-                        </div>
-                        <div className="mt-2 flex items-end justify-between gap-2">
-                            <div className="min-w-0">
-                                <p className="font-num truncate text-xl font-bold text-slate-900">
-                                    {formatRp(summary.pending_receivables)}
-                                </p>
-                                <p className="mt-1 text-[10.5px] text-slate-400">
-                                    Termin klien &amp; piutang usaha
-                                </p>
+                        <div className="rounded-2xl border border-rose-200/80 bg-gradient-to-tr from-white via-white to-rose-50/80 p-4 shadow-xs">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-rose-100/80 text-rose-500">
+                                        <ArrowUpRight className="h-3.5 w-3.5" />
+                                    </span>
+                                    <p className="text-xs font-semibold text-slate-600">
+                                        Total Outflow (Bulan Ini)
+                                    </p>
+                                </div>
+                                <span className="rounded-md bg-white/85 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
+                                    Real-time
+                                </span>
                             </div>
-                            <MiniSparkline values={outflowSpark} stroke="#10B981" />
+                            <p className="font-num mt-2.5 text-xl font-bold tracking-tight text-slate-900">
+                                {formatRp(monthOutflow)}
+                            </p>
+                            <p className="mt-1 truncate text-[10.5px] text-slate-400">
+                                Pengeluaran perusahaan bulan berjalan
+                            </p>
                         </div>
-                    </div>
 
-                    <div className="rounded-2xl border border-rose-200/80 bg-gradient-to-tr from-white via-white to-rose-50/80 p-4 shadow-xs">
-                        <div className="flex items-center justify-between">
-                            <p className="text-xs font-semibold text-slate-600">Posisi Kas Bersih</p>
-                            <span className="rounded-md bg-white/85 px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
-                                Proyeksi
-                            </span>
-                        </div>
-                        <div className="mt-2 flex items-end justify-between gap-2">
-                            <div className="min-w-0">
-                                <p
-                                    className={cn(
-                                        'font-num truncate text-xl font-bold',
-                                        summary.net_cash_position < 0
-                                            ? 'text-rose-700'
-                                            : 'text-emerald-700',
-                                    )}
-                                >
-                                    {formatRp(summary.net_cash_position)}
-                                </p>
-                                <p className="mt-1 text-[10.5px] text-slate-400">
-                                    Hutang: {formatCompactRp(summary.unpaid_payables)}
-                                </p>
+                        <div className="rounded-2xl border border-sky-200/80 bg-gradient-to-tr from-white via-white to-sky-50/80 p-4 shadow-xs">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-sky-100/80 text-sky-600">
+                                        <TrendingUp className="h-3.5 w-3.5" />
+                                    </span>
+                                    <p className="text-xs font-semibold text-slate-600">Net Cashflow</p>
+                                </div>
+                                <span className="rounded-md bg-white/85 px-1.5 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
+                                    Real-time
+                                </span>
                             </div>
-                            <MiniSparkline
-                                values={netSpark}
-                                stroke={summary.net_cash_position < 0 ? '#E11D48' : '#10B981'}
-                            />
+                            <p
+                                className={cn(
+                                    'font-num mt-2.5 text-xl font-bold tracking-tight',
+                                    monthNet < 0 ? 'text-rose-700' : 'text-slate-900',
+                                )}
+                            >
+                                {formatRp(monthNet)}
+                            </p>
+                            <p className="mt-1 truncate text-[10.5px] text-slate-400">
+                                Selisih arus kas bulan berjalan
+                            </p>
                         </div>
                     </div>
-                </div>
+                ) : (
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                        <div className="rounded-2xl border border-amber-200/80 bg-gradient-to-tr from-white via-white to-amber-50/80 p-4 shadow-xs">
+                            <div className="flex items-center justify-between">
+                                <p className="text-xs font-semibold text-slate-600">Saldo Kantor</p>
+                                <span className="rounded-md bg-white/85 px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
+                                    Perusahaan
+                                </span>
+                            </div>
+                            <p className="font-num mt-2 text-xl font-bold text-slate-900">
+                                {formatRp(summary.company_virtual_balance)}
+                            </p>
+                            <p className="mt-1 text-[10.5px] text-slate-400">
+                                Alokasi virtual CMPNY di luar proyek
+                            </p>
+                        </div>
 
-                {/* Tab Bar + Quick Actions */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-3">
-                    <div className="flex flex-wrap gap-1.5">
+                        <div className="rounded-2xl border border-sky-200/80 bg-gradient-to-tr from-white via-white to-sky-50/80 p-4 shadow-xs">
+                            <div className="flex items-center justify-between">
+                                <p className="text-xs font-semibold text-slate-600">Saldo Rekening Bank</p>
+                                <span className="rounded-md bg-white/85 px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
+                                    Real-time
+                                </span>
+                            </div>
+                            <div className="mt-2 flex items-end justify-between gap-2">
+                                <div className="min-w-0">
+                                    <p className="font-num truncate text-xl font-bold text-slate-900">
+                                        {formatRp(summary.bank_cash)}
+                                    </p>
+                                    <p className="mt-1 text-[10.5px] text-slate-400">
+                                        Total kas + bank: {formatCompactRp(summary.total_cash)}
+                                    </p>
+                                </div>
+                                <MiniSparkline values={inflowSpark} stroke="#0EA5E9" />
+                            </div>
+                        </div>
+
+                        <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-tr from-white via-white to-emerald-50/80 p-4 shadow-xs">
+                            <div className="flex items-center justify-between">
+                                <p className="text-xs font-semibold text-slate-600">Piutang Tertunda</p>
+                                <span className="rounded-md bg-white/85 px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
+                                    Belum Cair
+                                </span>
+                            </div>
+                            <div className="mt-2 flex items-end justify-between gap-2">
+                                <div className="min-w-0">
+                                    <p className="font-num truncate text-xl font-bold text-slate-900">
+                                        {formatRp(summary.pending_receivables)}
+                                    </p>
+                                    <p className="mt-1 text-[10.5px] text-slate-400">
+                                        Termin klien &amp; piutang usaha
+                                    </p>
+                                </div>
+                                <MiniSparkline values={outflowSpark} stroke="#10B981" />
+                            </div>
+                        </div>
+
+                        <div className="rounded-2xl border border-rose-200/80 bg-gradient-to-tr from-white via-white to-rose-50/80 p-4 shadow-xs">
+                            <div className="flex items-center justify-between">
+                                <p className="text-xs font-semibold text-slate-600">Posisi Kas Bersih</p>
+                                <span className="rounded-md bg-white/85 px-2 py-0.5 text-[10px] font-bold text-slate-500 ring-1 ring-slate-200/70">
+                                    Proyeksi
+                                </span>
+                            </div>
+                            <div className="mt-2 flex items-end justify-between gap-2">
+                                <div className="min-w-0">
+                                    <p
+                                        className={cn(
+                                            'font-num truncate text-xl font-bold',
+                                            summary.net_cash_position < 0
+                                                ? 'text-rose-700'
+                                                : 'text-emerald-700',
+                                        )}
+                                    >
+                                        {formatRp(summary.net_cash_position)}
+                                    </p>
+                                    <p className="mt-1 text-[10.5px] text-slate-400">
+                                        Hutang: {formatCompactRp(summary.unpaid_payables)}
+                                    </p>
+                                </div>
+                                <MiniSparkline
+                                    values={netSpark}
+                                    stroke={summary.net_cash_position < 0 ? '#E11D48' : '#10B981'}
+                                />
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* Unified Holsite Soft Pill Tab Bar + Action Button */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-full bg-slate-100/90 p-1">
                         {[
                             { key: 'ledger', label: 'Mutasi Bank', icon: Landmark },
                             { key: 'petty', label: 'Kas Kecil', icon: Wallet },
@@ -769,10 +1004,10 @@ export default function ConstructionFinanceIndex({
                                         setPage(1);
                                     }}
                                     className={cn(
-                                        'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition',
+                                        'inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition',
                                         active
-                                            ? 'bg-[#12203B] text-white shadow-xs'
-                                            : 'border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900',
+                                            ? 'border-[#0B66B8] bg-white text-[#0B66B8] shadow-2xs ring-1 ring-[#0B66B8]/30'
+                                            : 'border-transparent text-slate-600 hover:text-slate-900',
                                     )}
                                 >
                                     <Icon className="h-3.5 w-3.5" />
@@ -782,14 +1017,20 @@ export default function ConstructionFinanceIndex({
                         })}
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={() => setTxModalOpen(true)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#C97A1A] px-3.5 text-xs font-semibold text-white shadow-xs hover:bg-[#B26A14]"
-                    >
-                        <Plus className="h-3.5 w-3.5" />
-                        Tambah Mutasi
-                    </button>
+                    {tab === 'cashflow' ? (
+                        <p className="text-[11px] font-medium text-slate-500">
+                            Cakupan: <strong className="text-slate-700">Seluruh Perusahaan &amp; Proyek</strong>
+                        </p>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={() => setTxModalOpen(true)}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
+                        >
+                            <Plus className="h-3.5 w-3.5" />
+                            Tambah Mutasi
+                        </button>
+                    )}
                 </div>
 
                 {/* TAB 1: MUTASI BANK + ANIMATED STACKED BANK CARD WALLET */}
@@ -895,53 +1136,388 @@ export default function ConstructionFinanceIndex({
                     </div>
                 )}
 
-                {/* TAB 3: CASHFLOW 12 BLN */}
+                {/* TAB 3: CASHFLOW 12 BLN (ProjectFinanceTab 1:1 Parity) */}
                 {tab === 'cashflow' && (
-                    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-                        <table className="w-full text-left text-xs">
-                            <thead className="border-b border-slate-100 bg-slate-50 text-[10.5px] font-bold text-slate-500 uppercase">
-                                <tr>
-                                    <th className="px-5 py-3">Bulan</th>
-                                    <th className="px-4 py-3 text-right">Pemasukan</th>
-                                    <th className="px-4 py-3 text-right">Pengeluaran</th>
-                                    <th className="px-4 py-3 text-center">Status</th>
-                                    <th className="px-5 py-3 text-right">Selisih (Net)</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {cashflow12m.map((c) => (
-                                    <tr key={c.month_key} className="hover:bg-slate-50/70">
-                                        <td className="px-5 py-3 font-semibold text-slate-900">{c.label}</td>
-                                        <td className="font-num px-4 py-3 text-right text-emerald-700">
-                                            {formatRp(c.inflow)}
-                                        </td>
-                                        <td className="font-num px-4 py-3 text-right text-rose-700">
-                                            {formatRp(c.outflow)}
-                                        </td>
-                                        <td className="px-4 py-3 text-center">
-                                            <span
-                                                className={cn(
-                                                    'rounded-full px-2.5 py-0.5 text-[10px] font-bold',
-                                                    c.net >= 0
-                                                        ? 'bg-emerald-50 text-emerald-700'
-                                                        : 'bg-rose-50 text-rose-700',
+                    <div className="space-y-5">
+                        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                            {/* Left: Smooth SVG Area Chart */}
+                            <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs lg:col-span-8">
+                                <div className="flex items-center gap-2.5">
+                                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                                        <TrendingUp className="h-4 w-4" />
+                                    </span>
+                                    <div>
+                                        <h2 className="text-sm font-bold text-slate-900">
+                                            Arus Kas Perusahaan
+                                        </h2>
+                                        <p className="text-[11px] text-slate-400">12 bulan terakhir</p>
+                                    </div>
+                                </div>
+
+                                <div className="relative mt-4 w-full overflow-x-auto">
+                                    {cashflow12m.length === 0 ? (
+                                        <div className="flex h-[240px] items-center justify-center text-xs text-slate-400">
+                                            Belum ada data arus kas 12 bulan terakhir.
+                                        </div>
+                                    ) : (
+                                        <svg
+                                            viewBox={`0 0 ${chartW} ${chartH}`}
+                                            className="h-[264px] w-full min-w-[540px]"
+                                            onMouseLeave={() => setHoveredMonthIdx(null)}
+                                        >
+                                            <defs>
+                                                <linearGradient id="rimCoInflowGrad" x1="0" y1="0" x2="0" y2="1">
+                                                    <stop offset="0%" stopColor="#10B981" stopOpacity="0.28" />
+                                                    <stop offset="100%" stopColor="#10B981" stopOpacity="0.02" />
+                                                </linearGradient>
+                                                <linearGradient id="rimCoOutflowGrad" x1="0" y1="0" x2="0" y2="1">
+                                                    <stop offset="0%" stopColor="#F43F5E" stopOpacity="0.24" />
+                                                    <stop offset="100%" stopColor="#F43F5E" stopOpacity="0.02" />
+                                                </linearGradient>
+                                            </defs>
+
+                                            {yTicks.map((tick, idx) => {
+                                                const y = baseY - (tick / axisMax) * plotH;
+                                                return (
+                                                    <g key={idx}>
+                                                        <line
+                                                            x1={padL}
+                                                            x2={chartW - padR}
+                                                            y1={y}
+                                                            y2={y}
+                                                            stroke={idx === 0 ? '#CBD5E1' : '#E2E8F0'}
+                                                            strokeDasharray={idx === 0 ? undefined : '4 4'}
+                                                            strokeWidth="1"
+                                                        />
+                                                        <text
+                                                            x={padL - 8}
+                                                            y={y + 3.5}
+                                                            textAnchor="end"
+                                                            className="fill-slate-400 text-[10px] font-medium"
+                                                        >
+                                                            {formatAxisTick(tick)}
+                                                        </text>
+                                                    </g>
+                                                );
+                                            })}
+
+                                            <path d={inflowAreaPath} fill="url(#rimCoInflowGrad)" />
+                                            <path d={outflowAreaPath} fill="url(#rimCoOutflowGrad)" />
+
+                                            <path
+                                                d={inflowLinePath}
+                                                fill="none"
+                                                stroke="#10B981"
+                                                strokeWidth="2.4"
+                                                strokeLinecap="round"
+                                            />
+                                            <path
+                                                d={outflowLinePath}
+                                                fill="none"
+                                                stroke="#F43F5E"
+                                                strokeWidth="2.2"
+                                                strokeLinecap="round"
+                                            />
+
+                                            {hoveredPoint && (
+                                                <g>
+                                                    <line
+                                                        x1={hoveredPoint.x}
+                                                        x2={hoveredPoint.x}
+                                                        y1={padT}
+                                                        y2={baseY}
+                                                        stroke="#94A3B8"
+                                                        strokeDasharray="3 3"
+                                                        strokeWidth="1"
+                                                    />
+                                                    <circle
+                                                        cx={hoveredPoint.x}
+                                                        cy={hoveredPoint.yIn}
+                                                        r="4.5"
+                                                        fill="#10B981"
+                                                        stroke="#FFFFFF"
+                                                        strokeWidth="2"
+                                                    />
+                                                    <circle
+                                                        cx={hoveredPoint.x}
+                                                        cy={hoveredPoint.yOut}
+                                                        r="4.5"
+                                                        fill="#F43F5E"
+                                                        stroke="#FFFFFF"
+                                                        strokeWidth="2"
+                                                    />
+                                                </g>
+                                            )}
+
+                                            {chartPoints.map((pt, idx) => (
+                                                <g key={pt.month_key}>
+                                                    <text
+                                                        x={pt.x}
+                                                        y={chartH - 10}
+                                                        textAnchor="middle"
+                                                        className={cn(
+                                                            'text-[10px] font-medium transition',
+                                                            hoveredMonthIdx === idx
+                                                                ? 'fill-slate-900 font-bold'
+                                                                : 'fill-slate-400',
+                                                        )}
+                                                    >
+                                                        {pt.short_label || pt.label}
+                                                    </text>
+                                                    <rect
+                                                        x={pt.x - plotW / Math.max(1, chartPoints.length) / 2}
+                                                        y={padT}
+                                                        width={plotW / Math.max(1, chartPoints.length)}
+                                                        height={plotH + padB}
+                                                        fill="transparent"
+                                                        className="cursor-crosshair"
+                                                        onMouseEnter={() => setHoveredMonthIdx(idx)}
+                                                    />
+                                                </g>
+                                            ))}
+                                        </svg>
+                                    )}
+
+                                    {hoveredPoint && (
+                                        <div
+                                            style={{
+                                                left: `${Math.min(76, Math.max(12, (hoveredPoint.x / chartW) * 100))}%`,
+                                            }}
+                                            className="pointer-events-none absolute top-2 z-10 w-52 -translate-x-1/2 rounded-xl border border-slate-200 bg-white/95 p-3 text-[11px] shadow-lg backdrop-blur-xs"
+                                        >
+                                            <p className="mb-1.5 font-bold text-slate-900">
+                                                {hoveredPoint.label}
+                                            </p>
+                                            <div className="space-y-1">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="inline-flex items-center gap-1.5 text-slate-600">
+                                                        <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                                                        Pemasukan
+                                                    </span>
+                                                    <span className="font-num font-bold text-emerald-700">
+                                                        {formatRp(hoveredPoint.inflow)}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="inline-flex items-center gap-1.5 text-slate-600">
+                                                        <span className="h-2 w-2 rounded-full bg-rose-500" />
+                                                        Pengeluaran
+                                                    </span>
+                                                    <span className="font-num font-bold text-rose-700">
+                                                        {formatRp(hoveredPoint.outflow)}
+                                                    </span>
+                                                </div>
+                                                <div className="mt-1 flex items-center justify-between border-t border-slate-100 pt-1">
+                                                    <span className="font-medium text-slate-500">Net</span>
+                                                    <span
+                                                        className={cn(
+                                                            'font-num font-bold',
+                                                            hoveredPoint.net >= 0
+                                                                ? 'text-emerald-700'
+                                                                : 'text-rose-700',
+                                                        )}
+                                                    >
+                                                        {formatRp(hoveredPoint.net)}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="mt-2 flex items-center justify-center gap-6 text-[11.5px] font-medium text-slate-600">
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                                        Pemasukan
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="h-2 w-2 rounded-full bg-rose-500" />
+                                        Pengeluaran
+                                    </span>
+                                </div>
+                            </div>
+
+                            {/* Right: Komposisi Arus Kas Donut */}
+                            <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs lg:col-span-4">
+                                <div className="flex items-center gap-2.5">
+                                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
+                                        <PieChart className="h-4 w-4" />
+                                    </span>
+                                    <div>
+                                        <h2 className="text-sm font-bold text-slate-900">
+                                            Komposisi Arus Kas
+                                        </h2>
+                                        <p className="text-[11px] text-slate-400">12 bulan terakhir</p>
+                                    </div>
+                                </div>
+
+                                <div className="my-5 flex items-center justify-center">
+                                    <div className="relative h-[156px] w-[156px]">
+                                        <svg viewBox="0 0 140 140" className="h-full w-full -rotate-90">
+                                            <circle
+                                                cx="70"
+                                                cy="70"
+                                                r={donutSegments.radius}
+                                                fill="none"
+                                                stroke="#F1F5F9"
+                                                strokeWidth="16"
+                                            />
+                                            {donutSegments.arcs.map((seg) =>
+                                                seg.dash > 0 ? (
+                                                    <circle
+                                                        key={seg.label}
+                                                        cx="70"
+                                                        cy="70"
+                                                        r={donutSegments.radius}
+                                                        fill="none"
+                                                        stroke={seg.color}
+                                                        strokeWidth="16"
+                                                        strokeDasharray={`${seg.dash} ${donutSegments.circumference}`}
+                                                        strokeDashoffset={seg.offset}
+                                                        strokeLinecap="butt"
+                                                    />
+                                                ) : null,
+                                            )}
+                                        </svg>
+                                        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                                            <div className="flex items-baseline justify-center gap-0.5">
+                                                <span
+                                                    className={cn(
+                                                        'font-num text-2xl font-bold tracking-tight',
+                                                        net12m < 0 ? 'text-rose-600' : 'text-slate-900',
+                                                    )}
+                                                >
+                                                    {donutCenter.num}
+                                                </span>
+                                                {donutCenter.unit && (
+                                                    <span className="text-xs font-semibold text-slate-400">
+                                                        {donutCenter.unit}
+                                                    </span>
                                                 )}
-                                            >
-                                                {c.status}
+                                            </div>
+                                            <span className="mt-0.5 text-[9.5px] font-bold tracking-[0.14em] text-slate-400 uppercase">
+                                                Summary
                                             </span>
-                                        </td>
-                                        <td
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="space-y-2.5 text-xs">
+                                    {donutSegments.arcs.map((seg) => (
+                                        <div key={seg.label} className="flex items-center justify-between gap-2">
+                                            <span className="inline-flex items-center gap-2 text-slate-600">
+                                                <span
+                                                    className="h-2 w-2 shrink-0 rounded-full"
+                                                    style={{ backgroundColor: seg.color }}
+                                                />
+                                                {seg.label}
+                                            </span>
+                                            <span className="font-num font-bold text-slate-900">
+                                                {formatRp(seg.value)}
+                                            </span>
+                                        </div>
+                                    ))}
+
+                                    <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
+                                        <span className="text-[10.5px] font-bold tracking-wider text-slate-400 uppercase">
+                                            Arus Kas Bersih (12 Bulan)
+                                        </span>
+                                        <span
                                             className={cn(
-                                                'font-num px-5 py-3 text-right font-bold',
-                                                c.net >= 0 ? 'text-emerald-700' : 'text-rose-700',
+                                                'font-num text-xs font-bold',
+                                                net12m < 0 ? 'text-rose-600' : 'text-emerald-600',
                                             )}
                                         >
-                                            {formatRp(c.net)}
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
+                                            {formatRp(net12m)}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Row 2: Rincian Numerik 7-Column Table */}
+                        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+                            <div className="flex items-center gap-2.5 border-b border-slate-100 px-5 py-4">
+                                <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                                    <Calculator className="h-4 w-4" />
+                                </span>
+                                <div>
+                                    <h2 className="text-sm font-bold text-slate-900">Rincian Numerik</h2>
+                                    <p className="text-[11px] text-slate-400">Mata uang: IDR</p>
+                                </div>
+                            </div>
+
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="border-b border-slate-100 bg-slate-50/80 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                                        <tr>
+                                            <th className="px-5 py-3">Bulan</th>
+                                            <th className="px-4 py-3 text-right">Pemasukan</th>
+                                            <th className="px-4 py-3 text-right">Piutang</th>
+                                            <th className="px-4 py-3 text-right">Pengeluaran</th>
+                                            <th className="px-4 py-3 text-right">Hutang</th>
+                                            <th className="px-4 py-3 text-center">Status</th>
+                                            <th className="px-5 py-3 text-right">Selisih (Net)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {cashflow12m.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={7} className="px-5 py-10 text-center text-slate-400">
+                                                    Belum ada data cashflow perusahaan.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            cashflow12m.map((c) => (
+                                                <tr key={c.month_key} className="transition hover:bg-slate-50/70">
+                                                    <td className="px-5 py-3 font-medium text-slate-700">
+                                                        {c.label}
+                                                    </td>
+                                                    <td className="font-num px-4 py-3 text-right font-bold text-slate-900">
+                                                        {formatRp(c.inflow)}
+                                                    </td>
+                                                    <td className="font-num px-4 py-3 text-right font-bold text-slate-900">
+                                                        {formatRp(c.receivable ?? 0)}
+                                                    </td>
+                                                    <td className="font-num px-4 py-3 text-right font-bold text-slate-900">
+                                                        {formatRp(c.outflow)}
+                                                    </td>
+                                                    <td className="font-num px-4 py-3 text-right font-bold text-slate-900">
+                                                        {formatRp(c.payable ?? 0)}
+                                                    </td>
+                                                    <td className="px-4 py-3 text-center">
+                                                        <span
+                                                            className={cn(
+                                                                'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold',
+                                                                c.net >= 0
+                                                                    ? 'bg-emerald-50 text-emerald-700'
+                                                                    : 'bg-rose-50 text-rose-700',
+                                                            )}
+                                                        >
+                                                            <span
+                                                                className={cn(
+                                                                    'h-1.5 w-1.5 rounded-full',
+                                                                    c.net >= 0 ? 'bg-emerald-500' : 'bg-rose-500',
+                                                                )}
+                                                            />
+                                                            {c.status}
+                                                        </span>
+                                                    </td>
+                                                    <td
+                                                        className={cn(
+                                                            'font-num px-5 py-3 text-right font-bold',
+                                                            c.net >= 0 ? 'text-emerald-700' : 'text-rose-700',
+                                                        )}
+                                                    >
+                                                        {formatRp(c.net)}
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
                     </div>
                 )}
 

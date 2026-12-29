@@ -150,18 +150,25 @@
             </td>
             <td style="width: 45%; vertical-align: bottom;">
                 <div class="sig-box">
-                    <strong>FOUNDER</strong><br>
-                    <div class="sig-space" style="display: inline-block; position: relative; height: 82px; width: 160px; margin: 6px 0 4px;">
-                        @if (! empty($stampDataUri))
-                            <img src="{{ $stampDataUri }}" alt="Cap RIM Projects" style="position: absolute; left: 24px; top: 12px; width: 112px; height: 58px; opacity: 0.72;">
-                        @endif
-                        @if (! empty($signatureDataUri))
-                            <img src="{{ $signatureDataUri }}" alt="TTD Rahman Hakim" style="position: absolute; left: 52px; top: 1px; width: 57px; height: 80px;">
-                        @endif
-                    </div><br>
-                    <strong style="border-top: 1px solid #374151; padding-top: 4px; display: inline-block; min-width: 140px;">
-                        Rahman Hakim
-                    </strong>
+                    @if ($showSignature ?? true)
+                        <strong>FOUNDER</strong><br>
+                        <div class="sig-space" style="display: inline-block; position: relative; height: 82px; width: 160px; margin: 6px 0 4px;">
+                            @if (! empty($stampDataUri))
+                                <img src="{{ $stampDataUri }}" alt="Cap RIM Projects" style="position: absolute; left: 24px; top: 12px; width: 112px; height: 58px; opacity: 0.72;">
+                            @endif
+                            @if (! empty($signatureDataUri))
+                                <img src="{{ $signatureDataUri }}" alt="TTD Rahman Hakim" style="position: absolute; left: 52px; top: 1px; width: 57px; height: 80px;">
+                            @endif
+                        </div><br>
+                        <strong style="border-top: 1px solid #374151; padding-top: 4px; display: inline-block; min-width: 140px;">
+                            Rahman Hakim
+                        </strong>
+                    @else
+                        <div style="height: 68px;"></div>
+                        <span style="border-top: 1px dotted #94a3b8; padding-top: 5px; display: inline-block; min-width: 150px; font-size: 9px; color: #64748b; letter-spacing: 0.4px;">
+                            RIM PROJECTS
+                        </span>
+                    @endif
                 </div>
             </td>
         </tr>

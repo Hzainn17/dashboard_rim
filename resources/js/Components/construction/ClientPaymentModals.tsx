@@ -4,19 +4,27 @@ import { router } from '@inertiajs/react';
 import {
     Banknote,
     Check,
+    ChevronDown,
     CloudUpload,
+    Download,
     ExternalLink,
     FileEdit,
     FileText,
     Image as ImageIcon,
+    Maximize2,
+    Minus,
+    Plus,
     Printer,
     Receipt,
+    Send,
+    Settings2,
     StickyNote,
     Trash2,
     Users,
     Wallet,
     X,
 } from 'lucide-react';
+import { ImageLightbox } from '@/Components/ImageLightbox';
 import { ConstructionDatePicker } from '@/Components/construction/ConstructionDatePicker';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { formatRp } from '@/lib/construction';
@@ -80,6 +88,18 @@ export interface PaymentAccountOption {
     account_type?: string;
     bank_name?: string | null;
     balance: number;
+}
+
+export interface PaymentProjectOption {
+    id: number;
+    code: string;
+    name: string;
+    client_name?: string;
+    client_phone?: string | null;
+    contract_value?: number;
+    client_paid?: number;
+    client_receivable?: number;
+    terms: ProjectPaymentTermRow[];
 }
 
 function RequiredProgressRing({ filled, total }: { filled: number; total: number }) {
@@ -239,11 +259,12 @@ function ReadFieldBox({ label, value, mono }: { label: string; value: string; mo
 
 interface RecordClientPaymentModalProps {
     open: boolean;
-    projectId: number;
-    projectCode: string;
-    projectName: string;
+    projectId?: number;
+    projectCode?: string;
+    projectName?: string;
     todayIso: string;
-    terms: ProjectPaymentTermRow[];
+    terms?: ProjectPaymentTermRow[];
+    projectOptions?: PaymentProjectOption[];
     accounts: PaymentAccountOption[];
     initialTerm?: ProjectPaymentTermRow | null;
     onClose: () => void;
@@ -252,14 +273,17 @@ interface RecordClientPaymentModalProps {
 export function RecordClientPaymentModal({
     open,
     projectId,
-    projectCode,
-    projectName,
+    projectCode = '',
+    projectName = '',
     todayIso,
-    terms,
+    terms = [],
+    projectOptions,
     accounts,
     initialTerm,
     onClose,
 }: RecordClientPaymentModalProps) {
+    const isMultiProject = Array.isArray(projectOptions);
+    const [selectedProjectId, setSelectedProjectId] = useState('');
     const [termId, setTermId] = useState('');
     const [amount, setAmount] = useState(0);
     const [paymentDate, setPaymentDate] = useState(todayIso);
@@ -273,6 +297,7 @@ export function RecordClientPaymentModal({
         if (!open) {
             return;
         }
+        setSelectedProjectId(projectId ? String(projectId) : '');
         setTermId(initialTerm ? String(initialTerm.id) : '');
         setAmount(initialTerm && initialTerm.remaining_amount > 0 ? initialTerm.remaining_amount : 0);
         setPaymentDate(todayIso);
@@ -280,31 +305,36 @@ export function RecordClientPaymentModal({
         setReferenceNumber('');
         setNotes('');
         setProof(null);
-    }, [open, initialTerm, todayIso]);
+    }, [open, projectId, initialTerm, todayIso]);
 
     if (!open) {
         return null;
     }
 
+    const activeProject = isMultiProject
+        ? projectOptions.find((pr) => String(pr.id) === selectedProjectId) ?? null
+        : null;
+    const activeProjectId = isMultiProject ? activeProject?.id ?? null : projectId ?? null;
+    const activeTerms = isMultiProject ? activeProject?.terms ?? [] : terms;
     const selectedAccount = accounts.find((a) => String(a.id) === accountId) ?? null;
 
     const filledCount =
-        1 + // Proyek (auto-filled)
+        (activeProjectId ? 1 : 0) +
         (termId ? 1 : 0) +
         (amount > 0 ? 1 : 0) +
         (paymentDate ? 1 : 0) +
         (accountId ? 1 : 0);
 
-    const canSubmit = filledCount === 5 && !submitting;
+    const canSubmit = filledCount === 5 && activeProjectId !== null && !submitting;
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        if (!canSubmit) {
+        if (!canSubmit || activeProjectId === null) {
             return;
         }
         setSubmitting(true);
         router.post(
-            route('construction.projects.payments.store', projectId),
+            route('construction.projects.payments.store', activeProjectId),
             {
                 term_id: termId,
                 account_id: accountId,
@@ -337,14 +367,16 @@ export function RecordClientPaymentModal({
                 <div className="flex items-start justify-between gap-3 border-b border-slate-200/70 bg-[#F4F7FB] px-6 py-4">
                     <div className="flex items-center gap-3.5">
                         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
-                            <FileEdit className="h-5 w-5" />
+                            <Users className="h-5 w-5" />
                         </span>
                         <div>
                             <h2 className="text-lg font-bold tracking-tight text-slate-900">
-                                Catat Penerimaan Dana
+                                {isMultiProject ? 'Catat Pembayaran Klien' : 'Catat Penerimaan Dana'}
                             </h2>
                             <p className="text-xs text-slate-500">
-                                Mencatat pembayaran masuk dari klien untuk proyek: {projectName}
+                                {isMultiProject
+                                    ? 'Mencatat penerimaan dana dari termin atau piutang proyek secara akurat.'
+                                    : `Mencatat pembayaran masuk dari klien untuk proyek: ${projectName}`}
                             </p>
                         </div>
                     </div>
@@ -376,37 +408,70 @@ export function RecordClientPaymentModal({
                                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                                     Proyek <span className="text-rose-500">*</span>
                                 </label>
-                                <input
-                                    type="text"
-                                    disabled
-                                    value={`${projectCode} - ${projectName}`}
-                                    className="h-9 w-full truncate rounded-xl border border-slate-200 bg-slate-100/80 px-3 text-xs font-medium text-slate-600"
-                                />
+                                {isMultiProject ? (
+                                    <div className="relative">
+                                        <select
+                                            required
+                                            value={selectedProjectId}
+                                            onChange={(e) => {
+                                                setSelectedProjectId(e.target.value);
+                                                setTermId('');
+                                                setAmount(0);
+                                            }}
+                                            className="h-9 w-full appearance-none rounded-[8px] border border-slate-200 bg-slate-50/70 pl-3 pr-8 text-xs font-medium text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+                                        >
+                                            <option value="">Pilih Proyek</option>
+                                            {projectOptions.map((pr) => (
+                                                <option key={pr.id} value={String(pr.id)}>
+                                                    {pr.code} - {pr.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                        <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                    </div>
+                                ) : (
+                                    <input
+                                        type="text"
+                                        disabled
+                                        value={`${projectCode} - ${projectName}`}
+                                        className="h-9 w-full truncate rounded-[8px] border border-slate-200 bg-slate-100/80 px-3 text-xs font-medium text-slate-600"
+                                    />
+                                )}
                             </div>
                             <div>
                                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                                     Pilih Tagihan / Termin <span className="text-rose-500">*</span>
                                 </label>
-                                <select
-                                    required
-                                    value={termId}
-                                    onChange={(e) => {
-                                        const nextId = e.target.value;
-                                        setTermId(nextId);
-                                        const found = terms.find((t) => String(t.id) === nextId);
-                                        if (found && found.remaining_amount > 0 && amount === 0) {
-                                            setAmount(found.remaining_amount);
-                                        }
-                                    }}
-                                    className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800 focus:border-blue-500 focus:outline-none"
-                                >
-                                    <option value="">Pilih item yang akan dibayar</option>
-                                    {terms.map((t) => (
-                                        <option key={t.id} value={t.id}>
-                                            Termin: {t.name} ({formatRp(t.amount)})
+                                <div className="relative">
+                                    <select
+                                        required
+                                        disabled={isMultiProject && !activeProject}
+                                        value={termId}
+                                        onChange={(e) => {
+                                            const nextId = e.target.value;
+                                            setTermId(nextId);
+                                            const found = activeTerms.find((t) => String(t.id) === nextId);
+                                            if (found && found.remaining_amount > 0 && amount === 0) {
+                                                setAmount(found.remaining_amount);
+                                            }
+                                        }}
+                                        className="h-9 w-full appearance-none rounded-[8px] border border-slate-200 bg-slate-50/70 pl-3 pr-8 text-xs font-medium text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100/80 disabled:text-slate-400"
+                                    >
+                                        <option value="">
+                                            {isMultiProject && !activeProject
+                                                ? 'Pilih proyek dahulu'
+                                                : activeTerms.length === 0
+                                                  ? 'Belum ada termin pada proyek ini'
+                                                  : 'Pilih item yang akan dibayar'}
                                         </option>
-                                    ))}
-                                </select>
+                                        {activeTerms.map((t) => (
+                                            <option key={t.id} value={t.id}>
+                                                Termin: {t.name} ({formatRp(t.amount)})
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -432,7 +497,7 @@ export function RecordClientPaymentModal({
                                     required
                                     value={amount}
                                     onValueChange={setAmount}
-                                    className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-bold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                                    className="h-9 w-full rounded-[8px] border border-slate-200 bg-slate-50/70 px-3 text-xs font-bold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
                                 />
                             </div>
                             <div>
@@ -443,7 +508,7 @@ export function RecordClientPaymentModal({
                                     required
                                     value={paymentDate}
                                     onChange={setPaymentDate}
-                                    className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
+                                    className="h-9 w-full rounded-[8px] border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
                                 />
                             </div>
                             <div>
@@ -451,19 +516,22 @@ export function RecordClientPaymentModal({
                                     Rekening Penerimaan (Kas/Bank Tujuan){' '}
                                     <span className="text-rose-500">*</span>
                                 </label>
-                                <select
-                                    required
-                                    value={accountId}
-                                    onChange={(e) => setAccountId(e.target.value)}
-                                    className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-medium text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
-                                >
-                                    <option value="">Pilih akun bank tujuan...</option>
-                                    {accounts.map((acc) => (
-                                        <option key={acc.id} value={acc.id}>
-                                            {formatAccountOptionLabel(acc)}
-                                        </option>
-                                    ))}
-                                </select>
+                                <div className="relative">
+                                    <select
+                                        required
+                                        value={accountId}
+                                        onChange={(e) => setAccountId(e.target.value)}
+                                        className="h-9 w-full appearance-none rounded-[8px] border border-slate-200 bg-slate-50/70 pl-3 pr-8 text-xs font-medium text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+                                    >
+                                        <option value="">Pilih akun bank tujuan...</option>
+                                        {accounts.map((acc) => (
+                                            <option key={acc.id} value={acc.id}>
+                                                {formatAccountOptionLabel(acc)}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                </div>
                                 {selectedAccount && (
                                     <div className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-emerald-200/80 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
                                         <Wallet className="h-3 w-3" />
@@ -480,7 +548,7 @@ export function RecordClientPaymentModal({
                                     value={referenceNumber}
                                     onChange={(e) => setReferenceNumber(e.target.value)}
                                     placeholder="Ref. Transfer / No. Cek"
-                                    className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                                    className="h-9 w-full rounded-[8px] border border-slate-200 bg-slate-50/70 px-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
                                 />
                             </div>
                         </div>
@@ -505,7 +573,7 @@ export function RecordClientPaymentModal({
                             value={notes}
                             onChange={(e) => setNotes(e.target.value)}
                             placeholder="Keterangan tambahan atau rincian pembayaran..."
-                            className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
+                            className="w-full rounded-[8px] border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
                         />
                     </div>
 
@@ -535,7 +603,7 @@ export function RecordClientPaymentModal({
                         <button
                             type="button"
                             onClick={onClose}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                         >
                             <X className="h-3.5 w-3.5 text-rose-500" />
                             Batal
@@ -543,7 +611,7 @@ export function RecordClientPaymentModal({
                         <button
                             type="submit"
                             disabled={!canSubmit}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#1D63DC] to-[#0F4CB8] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-50"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#1D63DC] to-[#0F4CB8] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-50"
                         >
                             <Check className="h-3.5 w-3.5" />
                             {submitting ? 'Menyimpan...' : 'Simpan Pembayaran'}
@@ -562,6 +630,7 @@ interface ClientPaymentDetailModalProps {
     clientName: string;
     onClose: () => void;
     onEdit: (payment: ProjectClientPaymentRow) => void;
+    onPrintReceipt?: (payment: ProjectClientPaymentRow) => void;
 }
 
 export function ClientPaymentDetailModal({
@@ -571,10 +640,15 @@ export function ClientPaymentDetailModal({
     clientName,
     onClose,
     onEdit,
+    onPrintReceipt,
 }: ClientPaymentDetailModalProps) {
+    const [lightboxOpen, setLightboxOpen] = useState(false);
+
     if (!payment) {
         return null;
     }
+
+    const isPdfProof = Boolean(payment.proof_url && /\.pdf(\?|$)/i.test(payment.proof_url));
 
     const termStatusLabel =
         payment.term_status === 'paid'
@@ -773,6 +847,47 @@ export function ClientPaymentDetailModal({
                             </table>
                         </div>
                     </div>
+                    {/* Card 6: Bukti Transfer */}
+                    {payment.proof_url && (
+                        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+                            <div className="mb-3 flex items-center gap-2 text-[13px] font-bold text-slate-900">
+                                <ImageIcon className="h-4 w-4 text-blue-600" />
+                                Bukti Transfer
+                            </div>
+                            {isPdfProof ? (
+                                <a
+                                    href={payment.proof_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50/40 hover:text-blue-700"
+                                >
+                                    <FileText className="h-5 w-5 text-rose-500" />
+                                    <div>
+                                        <p>Dokumen Bukti Transfer (PDF)</p>
+                                        <p className="text-[10.5px] font-normal text-slate-400">
+                                            Klik untuk membuka di tab baru
+                                        </p>
+                                    </div>
+                                    <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+                                </a>
+                            ) : (
+                                <div className="inline-block">
+                                    <button
+                                        type="button"
+                                        onClick={() => setLightboxOpen(true)}
+                                        className="group relative block overflow-hidden rounded-xl border border-slate-200 bg-slate-50 transition hover:border-blue-400 hover:shadow-md"
+                                    >
+                                        <img
+                                            src={payment.proof_url}
+                                            alt="Bukti transfer"
+                                            className="h-28 w-28 object-cover transition group-hover:scale-105"
+                                        />
+                                    </button>
+                                    <p className="mt-1.5 text-[11px] text-slate-500">Bukti transfer</p>
+                                </div>
+                            )}
+                        </div>
+                    )}
                 </div>
 
                 {/* Footer */}
@@ -803,21 +918,32 @@ export function ClientPaymentDetailModal({
                         <button
                             type="button"
                             onClick={onClose}
-                            className="inline-flex h-9 items-center rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                            className="inline-flex h-9 items-center rounded-[8px] border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                         >
                             Tutup
                         </button>
-                        <a
-                            href={route('construction.projects.payments.receipt', [projectId, payment.id])}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-                        >
-                            <Printer className="h-3.5 w-3.5" />
-                            Cetak Kwitansi
-                        </a>
+                        {onPrintReceipt ? (
+                            <button
+                                type="button"
+                                onClick={() => onPrintReceipt(payment)}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                            >
+                                <Printer className="h-3.5 w-3.5" />
+                                Cetak Kwitansi
+                            </button>
+                        ) : (
+                            <a
+                                href={route('construction.projects.payments.receipt', [projectId, payment.id])}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                            >
+                                <Printer className="h-3.5 w-3.5" />
+                                Cetak Kwitansi
+                            </a>
+                        )}
                         <button
                             type="button"
                             onClick={() => onEdit(payment)}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#1D63DC] to-[#0F4CB8] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#1D63DC] to-[#0F4CB8] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
                         >
                             <FileEdit className="h-3.5 w-3.5" />
                             Edit Pembayaran
@@ -825,6 +951,13 @@ export function ClientPaymentDetailModal({
                     </div>
                 </div>
             </div>
+
+            {lightboxOpen && payment.proof_url && !isPdfProof && (
+                <ImageLightbox
+                    images={[{ url: payment.proof_url, name: `Bukti Transfer — ${payment.ref_no}` }]}
+                    onClose={() => setLightboxOpen(false)}
+                />
+            )}
         </div>
     );
 }
@@ -979,18 +1112,21 @@ export function EditClientPaymentModal({
                                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                                     Pilih Tagihan / Termin <span className="text-rose-500">*</span>
                                 </label>
-                                <select
-                                    required
-                                    value={termId}
-                                    onChange={(e) => setTermId(e.target.value)}
-                                    className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800 focus:border-blue-500 focus:outline-none"
-                                >
-                                    {terms.map((t) => (
-                                        <option key={t.id} value={t.id}>
-                                            Termin: {t.name} ({formatRp(t.amount)})
-                                        </option>
-                                    ))}
-                                </select>
+                                <div className="relative">
+                                    <select
+                                        required
+                                        value={termId}
+                                        onChange={(e) => setTermId(e.target.value)}
+                                        className="h-9 w-full appearance-none rounded-[8px] border border-slate-200 bg-white pl-3 pr-8 text-xs font-medium text-slate-800 focus:border-blue-500 focus:outline-none"
+                                    >
+                                        {terms.map((t) => (
+                                            <option key={t.id} value={t.id}>
+                                                Termin: {t.name} ({formatRp(t.amount)})
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -1035,18 +1171,21 @@ export function EditClientPaymentModal({
                                     Rekening Penerimaan (Kas/Bank Tujuan){' '}
                                     <span className="text-rose-500">*</span>
                                 </label>
-                                <select
-                                    required
-                                    value={accountId}
-                                    onChange={(e) => setAccountId(e.target.value)}
-                                    className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-medium text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
-                                >
-                                    {accounts.map((acc) => (
-                                        <option key={acc.id} value={acc.id}>
-                                            {formatAccountOptionLabel(acc)}
-                                        </option>
-                                    ))}
-                                </select>
+                                <div className="relative">
+                                    <select
+                                        required
+                                        value={accountId}
+                                        onChange={(e) => setAccountId(e.target.value)}
+                                        className="h-9 w-full appearance-none rounded-[8px] border border-slate-200 bg-slate-50/70 pl-3 pr-8 text-xs font-medium text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+                                    >
+                                        {accounts.map((acc) => (
+                                            <option key={acc.id} value={acc.id}>
+                                                {formatAccountOptionLabel(acc)}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                </div>
                                 {selectedAccount && (
                                     <div className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-emerald-200/80 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
                                         <Wallet className="h-3 w-3" />
@@ -1158,7 +1297,7 @@ export function EditClientPaymentModal({
                         <button
                             type="button"
                             onClick={onClose}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                         >
                             <X className="h-3.5 w-3.5 text-rose-500" />
                             Batal
@@ -1166,7 +1305,7 @@ export function EditClientPaymentModal({
                         <button
                             type="submit"
                             disabled={!canSubmit}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#1D63DC] to-[#0F4CB8] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-50"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#1D63DC] to-[#0F4CB8] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-50"
                         >
                             <Check className="h-3.5 w-3.5" />
                             {submitting ? 'Menyimpan...' : 'Simpan Perubahan'}
@@ -1174,6 +1313,286 @@ export function EditClientPaymentModal({
                     </div>
                 </div>
             </form>
+        </div>
+    );
+}
+
+interface ReceiptExportModalProps {
+    payment: ProjectClientPaymentRow | null;
+    projectId: number;
+    projectName: string;
+    clientName: string;
+    clientPhone?: string | null;
+    onClose: () => void;
+}
+
+export function ReceiptExportModal({
+    payment,
+    projectId,
+    projectName,
+    clientName,
+    clientPhone,
+    onClose,
+}: ReceiptExportModalProps) {
+    const [signedBy, setSignedBy] = useState<'rim' | 'none'>('rim');
+    const [paper, setPaper] = useState<'a4' | 'letter' | 'legal'>('a4');
+    const [fileName, setFileName] = useState('');
+    const [zoom, setZoom] = useState(100);
+
+    useEffect(() => {
+        if (!payment) {
+            return;
+        }
+        setSignedBy('rim');
+        setPaper('a4');
+        setFileName(`Kwitansi-${payment.ref_no}`);
+        setZoom(100);
+    }, [payment]);
+
+    if (!payment) {
+        return null;
+    }
+
+    const baseUrl = route('construction.projects.payments.receipt', [projectId, payment.id]);
+    const safeFileName = (fileName.trim() || `Kwitansi-${payment.ref_no}`).replace(/\.pdf$/i, '');
+
+    const previewParams = new URLSearchParams({
+        preview: '1',
+        signed_by: signedBy,
+        paper,
+        filename: safeFileName,
+    });
+    const downloadParams = new URLSearchParams({
+        signed_by: signedBy,
+        paper,
+        filename: safeFileName,
+    });
+
+    const previewUrl = `${baseUrl}?${previewParams.toString()}#toolbar=0&navpanes=0`;
+    const downloadUrl = `${baseUrl}?${downloadParams.toString()}`;
+
+    const handleSendWhatsApp = () => {
+        const digitsRaw = (clientPhone || '').replace(/\D+/g, '');
+        const waDigits = digitsRaw.startsWith('0')
+            ? `62${digitsRaw.slice(1)}`
+            : digitsRaw;
+        const message = [
+            `Halo ${clientName},`,
+            '',
+            `Berikut konfirmasi Kwitansi Pembayaran Proyek *${projectName}*:`,
+            `• No. Kwitansi: *${payment.ref_no}*`,
+            `• Termin: ${payment.term_name}`,
+            `• Tanggal: ${payment.payment_date_formatted}`,
+            `• Nominal: *${formatRp(payment.amount)}*`,
+            '',
+            'File PDF kwitansi terlampir. Terima kasih atas kepercayaannya kepada RIM Projects.',
+        ].join('\n');
+
+        const url = waDigits
+            ? `https://wa.me/${waDigits}?text=${encodeURIComponent(message)}`
+            : `https://wa.me/?text=${encodeURIComponent(message)}`;
+        window.open(url, '_blank', 'noopener,noreferrer');
+    };
+
+    const paperLabel = paper === 'a4' ? 'A4' : paper === 'letter' ? 'Letter' : 'Legal';
+
+    return (
+        <div
+            onClick={onClose}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-xs sm:p-5"
+        >
+            <div
+                onClick={(e) => e.stopPropagation()}
+                className="flex h-[90vh] max-h-[820px] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-slate-200/80 bg-[#F4F7FB] shadow-2xl"
+            >
+                {/* Header */}
+                <div className="flex items-start justify-between gap-3 border-b border-slate-200/70 bg-[#F4F7FB] px-6 py-4">
+                    <div className="flex items-center gap-3.5">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
+                            <Download className="h-5 w-5" />
+                        </span>
+                        <div>
+                            <h2 className="text-lg font-bold tracking-tight text-slate-900">
+                                Ekspor: Kwitansi
+                            </h2>
+                            <p className="text-xs text-slate-500">
+                                Kirim ke {clientName}
+                                {clientPhone ? ` · ${clientPhone}` : ''}
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Tutup modal ekspor kwitansi"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-2xs transition hover:border-slate-300 hover:text-slate-900"
+                    >
+                        <X className="h-4 w-4" />
+                    </button>
+                </div>
+
+                {/* Body */}
+                <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_280px]">
+                    {/* Left: Live PDF Preview */}
+                    <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
+                        <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 text-[13px] font-bold text-slate-900">
+                            <FileText className="h-4 w-4 text-blue-600" />
+                            Pratinjau
+                        </div>
+                        <div className="relative min-h-0 flex-1 overflow-auto bg-slate-100/80 p-4">
+                            <div
+                                style={{
+                                    width: `${zoom}%`,
+                                    minWidth: '100%',
+                                    height: `${Math.max(100, zoom)}%`,
+                                }}
+                                className="mx-auto overflow-hidden rounded-xl border border-slate-200 bg-white shadow-md transition-all duration-150"
+                            >
+                                <iframe
+                                    key={previewUrl}
+                                    src={previewUrl}
+                                    title={`Pratinjau ${safeFileName}`}
+                                    className="h-full min-h-[520px] w-full border-0"
+                                />
+                            </div>
+
+                            {/* Floating Zoom Control */}
+                            <div className="sticky bottom-2 mx-auto mt-3 flex w-fit items-center gap-1 rounded-full border border-slate-200 bg-white/95 px-2 py-1 shadow-lg backdrop-blur-xs">
+                                <button
+                                    type="button"
+                                    onClick={() => setZoom((z) => Math.max(60, z - 15))}
+                                    aria-label="Perkecil pratinjau"
+                                    className="flex h-7 w-7 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100"
+                                >
+                                    <Minus className="h-3.5 w-3.5" />
+                                </button>
+                                <span className="font-num min-w-[44px] text-center text-xs font-bold text-slate-700">
+                                    {zoom}%
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setZoom((z) => Math.min(140, z + 15))}
+                                    aria-label="Perbesar pratinjau"
+                                    className="flex h-7 w-7 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100"
+                                >
+                                    <Plus className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setZoom(100)}
+                                    aria-label="Reset zoom"
+                                    className="flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                                >
+                                    <Maximize2 className="h-3.5 w-3.5" />
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Right: Settings Panel */}
+                    <div className="flex flex-col rounded-2xl border border-slate-200/80 bg-white shadow-2xs">
+                        <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 text-[13px] font-bold text-slate-900">
+                            <Settings2 className="h-4 w-4 text-violet-600" />
+                            Pengaturan
+                        </div>
+                        <div className="space-y-4 p-4">
+                            <div>
+                                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                                    Ditandatangani oleh
+                                </label>
+                                <div className="relative">
+                                    <select
+                                        value={signedBy}
+                                        onChange={(e) => setSignedBy(e.target.value as 'rim' | 'none')}
+                                        className="h-9 w-full appearance-none rounded-[8px] border border-slate-200 bg-slate-50/70 pl-3 pr-8 text-xs font-medium text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+                                    >
+                                        <option value="rim">Rahman Hakim (TTD &amp; Cap RIM)</option>
+                                        <option value="none">Tanpa tanda tangan</option>
+                                    </select>
+                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                                    Ukuran Kertas
+                                </label>
+                                <div className="relative">
+                                    <select
+                                        value={paper}
+                                        onChange={(e) => setPaper(e.target.value as 'a4' | 'letter' | 'legal')}
+                                        className="h-9 w-full appearance-none rounded-[8px] border border-slate-200 bg-slate-50/70 pl-3 pr-8 text-xs font-medium text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+                                    >
+                                        <option value="a4">A4</option>
+                                        <option value="letter">Letter</option>
+                                        <option value="legal">Legal / F4</option>
+                                    </select>
+                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                                    Nama File
+                                </label>
+                                <div className="flex overflow-hidden rounded-[8px] border border-slate-200 bg-slate-50/70 focus-within:border-blue-500 focus-within:bg-white">
+                                    <input
+                                        type="text"
+                                        value={fileName}
+                                        onChange={(e) => setFileName(e.target.value)}
+                                        placeholder={`Kwitansi-${payment.ref_no}`}
+                                        className="h-9 min-w-0 flex-1 bg-transparent px-3 text-xs font-medium text-slate-800 outline-none"
+                                    />
+                                    <span className="flex items-center border-l border-slate-200 bg-slate-100/80 px-2.5 text-[11px] font-semibold text-slate-500">
+                                        .pdf
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Footer */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/70 bg-white px-6 py-3.5">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-600">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1">
+                            <FileText className="h-3 w-3 text-rose-500" />
+                            PDF
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1">
+                            1 halaman
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1">
+                            {paperLabel} · tegak
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                        >
+                            <X className="h-3.5 w-3.5 text-rose-500" />
+                            Batal
+                        </button>
+                        <a
+                            href={downloadUrl}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                        >
+                            <Download className="h-3.5 w-3.5 text-slate-500" />
+                            Unduh
+                        </a>
+                        <button
+                            type="button"
+                            onClick={handleSendWhatsApp}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#1D63DC] to-[#0F4CB8] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
+                        >
+                            <Send className="h-3.5 w-3.5" />
+                            Kirim ke WA
+                        </button>
+                    </div>
+                </div>
+            </div>
         </div>
     );
 }

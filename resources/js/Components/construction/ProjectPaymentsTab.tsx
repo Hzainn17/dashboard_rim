@@ -29,6 +29,7 @@ import {
     PaymentAccountOption,
     ProjectClientPaymentRow,
     ProjectPaymentTermRow,
+    ReceiptExportModal,
     RecordClientPaymentModal,
 } from '@/Components/construction/ClientPaymentModals';
 import { formatRp } from '@/lib/construction';
@@ -109,6 +110,7 @@ export function ProjectPaymentsTab({
     const [recordInitialTerm, setRecordInitialTerm] = useState<ProjectPaymentTermRow | null>(null);
     const [detailPayment, setDetailPayment] = useState<ProjectClientPaymentRow | null>(null);
     const [editPayment, setEditPayment] = useState<ProjectClientPaymentRow | null>(null);
+    const [receiptPayment, setReceiptPayment] = useState<ProjectClientPaymentRow | null>(null);
 
     // Floating dropdown menu state (never clipped by overflow-x-auto)
     const [openMenu, setOpenMenu] = useState<FloatingMenuState | null>(null);
@@ -742,17 +744,17 @@ export function ProjectPaymentsTab({
                                 <Eye className="h-4 w-4 text-slate-500" />
                                 Lihat Detail
                             </button>
-                            <a
-                                href={route('construction.projects.payments.receipt', [
-                                    projectId,
-                                    activePaymentMenu.id,
-                                ])}
-                                onClick={() => setOpenMenu(null)}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setReceiptPayment(activePaymentMenu);
+                                    setOpenMenu(null);
+                                }}
                                 className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
                             >
                                 <Printer className="h-4 w-4 text-slate-500" />
                                 Cetak Kwitansi
-                            </a>
+                            </button>
                             <button
                                 type="button"
                                 onClick={() => {
@@ -805,6 +807,10 @@ export function ProjectPaymentsTab({
                     setDetailPayment(null);
                     setEditPayment(cp);
                 }}
+                onPrintReceipt={(cp) => {
+                    setDetailPayment(null);
+                    setReceiptPayment(cp);
+                }}
             />
 
             {/* Modal: Edit Pembayaran Klien */}
@@ -816,6 +822,15 @@ export function ProjectPaymentsTab({
                 terms={terms}
                 accounts={accounts}
                 onClose={() => setEditPayment(null)}
+            />
+
+            {/* Modal: Ekspor Kwitansi PDF Preview */}
+            <ReceiptExportModal
+                payment={receiptPayment}
+                projectId={projectId}
+                projectName={projectName}
+                clientName={clientName}
+                onClose={() => setReceiptPayment(null)}
             />
         </div>
     );

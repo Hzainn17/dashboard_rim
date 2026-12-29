@@ -1159,7 +1159,7 @@ class ConstructionProjectController extends Controller
     }
 
     /**
-     * Download official RIM Projects Kwitansi PDF for a recorded construction client payment.
+     * Download or inline-preview official RIM Projects Kwitansi PDF for a recorded construction client payment.
      */
     public function pdfClientPaymentReceipt(Request $request, Project $project, ConstructionClientPayment $payment): HttpResponse
     {
@@ -1169,23 +1169,36 @@ class ConstructionProjectController extends Controller
         $payment->load(['term', 'account', 'project']);
         $office = OfficeSetting::current();
 
+        $preview = $request->boolean('preview');
+        $paperInput = strtolower((string) $request->query('paper', 'a4'));
+        $paper = in_array($paperInput, ['a4', 'letter', 'legal'], true) ? $paperInput : 'a4';
+        $signedByInput = strtolower((string) $request->query('signed_by', 'rim'));
+        $signedBy = in_array($signedByInput, ['rim', 'none'], true) ? $signedByInput : 'rim';
+
         $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
         $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
         $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
 
         $slug = Str::slug($project->client_name.'-'.$payment->ref_no) ?: 'kwitansi-konstruksi';
+        $rawFilename = (string) $request->query('filename', '');
+        $sanitized = trim((string) preg_replace('/[^A-Za-z0-9._-]+/', '-', $rawFilename), '-. ');
+        $sanitized = (string) preg_replace('/\.pdf$/i', '', $sanitized);
+        $downloadName = ($sanitized !== '' ? $sanitized : "Kwitansi-{$slug}").'.pdf';
 
-        return Pdf::loadView('construction.receipt-pdf', [
+        $pdf = Pdf::loadView('construction.receipt-pdf', [
             'project' => $project,
             'payment' => $payment,
             'office' => $office,
             'logoDataUri' => $logoDataUri,
             'stampDataUri' => $stampDataUri,
             'signatureDataUri' => $signatureDataUri,
+            'showSignature' => $signedBy !== 'none',
             'terbilang' => PlanningQuote::terbilang((int) $payment->amount),
-        ])
-            ->setPaper('a4', 'portrait')
-            ->download("Kwitansi-{$slug}.pdf");
+        ])->setPaper($paper, 'portrait');
+
+        return $preview
+            ? $pdf->stream($downloadName)
+            : $pdf->download($downloadName);
     }
 
     private function resolveDataUri(string $relativePath): ?string
