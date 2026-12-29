@@ -95,7 +95,7 @@ export function ConstructionShell({
         setActivityItems((prev) => prev.map((a) => ({ ...a, unread: false })));
         router.post(
             route('notifications.mark-read'),
-            {},
+            { scope: 'construction' },
             { preserveScroll: true, preserveState: true },
         );
     };
@@ -107,7 +107,7 @@ export function ConstructionShell({
             );
             router.post(
                 route('notifications.mark-read'),
-                {},
+                { scope: 'construction' },
                 {
                     preserveScroll: true,
                     preserveState: true,

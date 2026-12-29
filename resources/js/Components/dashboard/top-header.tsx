@@ -35,7 +35,7 @@ export function TopHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
         setItems((prev) => prev.map((n) => ({ ...n, unread: false })));
         router.post(
             route('notifications.mark-read'),
-            {},
+            { scope: 'studio' },
             { preserveScroll: true, preserveState: true },
         );
     };
@@ -47,7 +47,7 @@ export function TopHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
             );
             router.post(
                 route('notifications.mark-read'),
-                {},
+                { scope: 'studio' },
                 {
                     preserveScroll: true,
                     preserveState: true,

@@ -18,7 +18,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 
-#[Fillable(['name', 'email', 'password', 'role', 'phone', 'is_active', 'photo_url', 'portrait_url', 'notifications_read_at'])]
+#[Fillable(['name', 'email', 'password', 'role', 'phone', 'is_active', 'photo_url', 'portrait_url', 'notifications_read_at', 'construction_notifications_read_at'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -35,6 +35,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'notifications_read_at' => 'datetime',
+            'construction_notifications_read_at' => 'datetime',
             'password' => 'hashed',
             'role' => UserRole::class,
             'is_active' => 'boolean',

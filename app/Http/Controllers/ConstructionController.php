@@ -645,15 +645,18 @@ class ConstructionController extends Controller
             'project_id' => ['required', 'exists:projects,id'],
             'supplier_id' => ['nullable', 'exists:construction_suppliers,id'],
             'supplier_name' => ['nullable', 'string', 'max:255'],
-            'account_id' => ['required_if:payment_type,cash', 'nullable', 'exists:construction_accounts,id'],
+            'account_id' => ['nullable', 'exists:construction_accounts,id'],
             'purchase_date' => ['required', 'date'],
             'invoice_number' => ['nullable', 'string', 'max:100'],
             'payment_type' => ['required', Rule::in(['cash', 'credit'])],
+            'paid_amount' => ['nullable', 'integer', 'min:0'],
             'due_date' => ['nullable', 'date'],
             'discount_type' => ['nullable', Rule::in(['fixed', 'percent'])],
             'discount_value' => ['nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'receipt' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            'receipts' => ['nullable', 'array', 'max:5'],
+            'receipts.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.material_id' => ['nullable', 'exists:construction_materials,id'],
             'items.*.material_name' => ['required', 'string', 'max:255'],
@@ -667,7 +670,33 @@ class ConstructionController extends Controller
         $project = Project::query()->findOrFail((int) $validated['project_id']);
         abort_unless($project->isAccessibleBy($user), 403);
 
-        $validated['receipt_url'] = $this->finance->storeUpload($request->file('receipt'), 'prc');
+        $paidAmountInput = array_key_exists('paid_amount', $validated) && $validated['paid_amount'] !== null
+            ? (int) $validated['paid_amount']
+            : null;
+        $needsAccount = ($paidAmountInput === null && $validated['payment_type'] === 'cash')
+            || ($paidAmountInput !== null && $paidAmountInput > 0);
+        if ($needsAccount && empty($validated['account_id'])) {
+            return redirect()->back()->withErrors([
+                'account_id' => 'Sumber dana (kas/bank) wajib dipilih saat ada nominal pembayaran.',
+            ]);
+        }
+
+        $receiptUrls = [];
+        if ($request->hasFile('receipts')) {
+            foreach ((array) $request->file('receipts') as $file) {
+                $url = $this->finance->storeUpload($file, 'prc');
+                if ($url) {
+                    $receiptUrls[] = $url;
+                }
+            }
+        }
+        $singleUrl = $this->finance->storeUpload($request->file('receipt'), 'prc');
+        if ($singleUrl) {
+            array_unshift($receiptUrls, $singleUrl);
+        }
+        $validated['receipt_urls'] = array_values(array_slice(array_unique($receiptUrls), 0, 5));
+        $validated['receipt_url'] = $validated['receipt_urls'][0] ?? null;
+
         $purchase = $this->finance->recordPurchase($validated, $user->id);
 
         ActivityLog::record(
@@ -678,6 +707,71 @@ class ConstructionController extends Controller
         );
 
         return redirect()->back()->with('success', "Pembelian {$purchase->ref_no} berhasil dicatat dan tersinkron ke kas/hutang & material proyek.");
+    }
+
+    /**
+     * Update an existing purchase (items, totals, receipts, account/due date) cleanly.
+     */
+    public function updatePurchase(Request $request, ConstructionPurchase $purchase): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request, true);
+        $project = $purchase->project;
+        abort_unless($project !== null && $project->isAccessibleBy($user), 403);
+
+        $validated = $request->validate([
+            'supplier_id' => ['nullable', 'exists:construction_suppliers,id'],
+            'supplier_name' => ['nullable', 'string', 'max:255'],
+            'account_id' => ['nullable', 'exists:construction_accounts,id'],
+            'purchase_date' => ['required', 'date'],
+            'invoice_number' => ['nullable', 'string', 'max:100'],
+            'due_date' => ['nullable', 'date'],
+            'discount_type' => ['nullable', Rule::in(['fixed', 'percent'])],
+            'discount_value' => ['nullable', 'numeric', 'min:0'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'existing_receipt_urls' => ['nullable', 'array'],
+            'existing_receipt_urls.*' => ['string', 'max:500'],
+            'receipts' => ['nullable', 'array', 'max:5'],
+            'receipts.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.material_id' => ['nullable', 'exists:construction_materials,id'],
+            'items.*.material_name' => ['required', 'string', 'max:255'],
+            'items.*.category' => ['nullable', 'string', 'max:64'],
+            'items.*.quantity' => ['required', 'numeric', 'gt:0'],
+            'items.*.unit' => ['required', 'string', 'max:32'],
+            'items.*.unit_price' => ['required', 'integer', 'min:0'],
+            'items.*.discount_amount' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        $allowedExisting = $purchase->resolvedReceiptUrls();
+        $keptExisting = [];
+        foreach ((array) ($validated['existing_receipt_urls'] ?? []) as $url) {
+            if (in_array($url, $allowedExisting, true) && ! in_array($url, $keptExisting, true)) {
+                $keptExisting[] = $url;
+            }
+        }
+
+        $newUploads = [];
+        if ($request->hasFile('receipts')) {
+            foreach ((array) $request->file('receipts') as $file) {
+                $url = $this->finance->storeUpload($file, 'prc');
+                if ($url) {
+                    $newUploads[] = $url;
+                }
+            }
+        }
+
+        $validated['receipt_urls'] = array_values(array_slice(array_unique([...$keptExisting, ...$newUploads]), 0, 5));
+
+        $updated = $this->finance->updatePurchase($purchase, $validated, $user->id);
+
+        ActivityLog::record(
+            action: 'construction_purchase_updated',
+            description: "{$user->name} memperbarui pembelian {$updated->ref_no} ({$updated->supplier_name}) sebesar Rp ".number_format($updated->total_amount, 0, ',', '.'),
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Pembelian {$updated->ref_no} berhasil diperbarui.");
     }
 
     /**

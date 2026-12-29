@@ -227,7 +227,7 @@ class HandleInertiaRequests extends Middleware
                             : '17:00'),
                 ] : null,
             ],
-            'notifications' => $user ? $this->buildNotifications($user) : [],
+            'notifications' => $user && ! $request->is('konstruksi*') ? $this->buildNotifications($user) : [],
             'constructionNotifications' => fn (): ?array => ($user && $user->isAdmin() && $request->is('konstruksi*'))
                 ? $this->buildConstructionNotifications($user)
                 : null,
@@ -270,7 +270,10 @@ class HandleInertiaRequests extends Middleware
      */
     private function buildNotifications(User $user): array
     {
-        $query = ActivityLog::query()->latest('id');
+        $query = ActivityLog::query()
+            ->where('action', 'not like', 'construction%')
+            ->where('action', 'not like', 'field%')
+            ->latest('id');
 
         if (! $user->isSuperAdmin()) {
             $query->whereNotIn('action', [
@@ -352,7 +355,7 @@ class HandleInertiaRequests extends Middleware
             ? app(ConstructionFinanceService::class)->computeAttentionItems($fieldProjects, true)
             : [];
 
-        $readAt = $user->notifications_read_at;
+        $readAt = $user->construction_notifications_read_at;
 
         $activities = ActivityLog::query()
             ->where(function ($q): void {
@@ -366,17 +369,29 @@ class HandleInertiaRequests extends Middleware
                 $action = (string) ($log->action ?? '');
                 $refId = $log->reference_id;
 
-                $url = match ($action) {
-                    'construction_project_created' => $refId
+                $url = match (true) {
+                    $action === 'construction_project_created' => $refId
                         ? route('construction.projects.show', $refId)
                         : route('construction.projects.index'),
-                    'construction_purchase_created' => $refId
+                    in_array($action, ['construction_purchase_created', 'construction_purchase_updated'], true) => $refId
                         ? route('construction.projects.show', ['project' => $refId, 'tab' => 'purchases'])
                         : route('construction.purchases.index'),
-                    'construction_purchase_deleted' => route('construction.purchases.index'),
-                    'construction_transaction_created' => route('construction.finance.index'),
-                    'construction_debt_payment' => route('construction.debts.index'),
-                    'construction_client_payment' => $refId
+                    $action === 'construction_purchase_deleted' => route('construction.purchases.index'),
+                    in_array($action, ['construction_materials_imported', 'construction_material_import_updated'], true) => $refId
+                        ? route('construction.projects.show', ['project' => $refId, 'tab' => 'inventory'])
+                        : route('construction.projects.index'),
+                    str_starts_with($action, 'construction_subcontract_') => $refId
+                        ? route('construction.projects.show', ['project' => $refId, 'tab' => 'subcontractors'])
+                        : route('construction.projects.index'),
+                    str_starts_with($action, 'construction_equipment_') => $refId
+                        ? route('construction.projects.show', ['project' => $refId, 'tab' => 'equipment'])
+                        : route('construction.projects.index'),
+                    str_starts_with($action, 'construction_daily_report_') => $refId
+                        ? route('construction.projects.show', ['project' => $refId, 'tab' => 'daily-reports'])
+                        : route('construction.projects.index'),
+                    $action === 'construction_transaction_created' => route('construction.finance.index'),
+                    $action === 'construction_debt_payment' => route('construction.debts.index'),
+                    $action === 'construction_client_payment' => $refId
                         ? route('construction.projects.show', ['project' => $refId, 'tab' => 'payments'])
                         : route('construction.projects.index'),
                     default => route('construction.index'),

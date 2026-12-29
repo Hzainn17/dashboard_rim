@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'ref_no', 'project_id', 'supplier_id', 'supplier_name', 'account_id',
     'purchase_date', 'invoice_number', 'payment_type', 'due_date',
     'subtotal', 'discount_type', 'discount_value', 'discount_amount', 'total_amount',
-    'notes', 'receipt_url', 'transaction_id', 'created_by',
+    'notes', 'receipt_url', 'receipt_urls', 'transaction_id', 'created_by',
 ])]
 class ConstructionPurchase extends Model
 {
@@ -28,6 +28,7 @@ class ConstructionPurchase extends Model
             'discount_value' => 'float',
             'discount_amount' => 'integer',
             'total_amount' => 'integer',
+            'receipt_urls' => 'array',
         ];
     }
 
@@ -85,6 +86,28 @@ class ConstructionPurchase extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function resolvedReceiptUrls(): array
+    {
+        $urls = [];
+        if (is_array($this->receipt_urls)) {
+            foreach ($this->receipt_urls as $u) {
+                $clean = trim((string) $u);
+                if ($clean !== '' && ! in_array($clean, $urls, true)) {
+                    $urls[] = $clean;
+                }
+            }
+        }
+        $single = trim((string) ($this->receipt_url ?? ''));
+        if ($single !== '' && ! in_array($single, $urls, true)) {
+            array_unshift($urls, $single);
+        }
+
+        return array_values(array_slice($urls, 0, 5));
     }
 
     public function paymentStatus(): string

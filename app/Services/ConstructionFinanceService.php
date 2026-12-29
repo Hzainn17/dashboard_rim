@@ -20,6 +20,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class ConstructionFinanceService
 {
@@ -173,7 +174,22 @@ class ConstructionFinanceService
                 : min($subtotal, (int) round($discountValue));
             $totalAmount = max(0, $subtotal - $discountAmount);
 
-            $paymentType = ($data['payment_type'] ?? 'cash') === 'credit' ? 'credit' : 'cash';
+            $receiptUrls = $this->normalizeReceiptUrls(
+                is_array($data['receipt_urls'] ?? null) ? $data['receipt_urls'] : [],
+                isset($data['receipt_url']) ? (string) $data['receipt_url'] : null,
+            );
+            $primaryReceiptUrl = $receiptUrls[0] ?? null;
+
+            $hasExplicitPaidAmount = array_key_exists('paid_amount', $data) && $data['paid_amount'] !== null && $data['paid_amount'] !== '';
+            $upfrontPaidAmount = 0;
+
+            if ($hasExplicitPaidAmount) {
+                $upfrontPaidAmount = max(0, min($totalAmount, (int) $data['paid_amount']));
+                $paymentType = ($totalAmount > 0 && $upfrontPaidAmount >= $totalAmount) ? 'cash' : 'credit';
+            } else {
+                $paymentType = ($data['payment_type'] ?? 'cash') === 'credit' ? 'credit' : 'cash';
+            }
+
             $refNo = $this->nextMonthlyRef('construction_purchases', 'PRC', $date);
 
             $purchase = ConstructionPurchase::query()->create([
@@ -194,7 +210,8 @@ class ConstructionFinanceService
                 'discount_amount' => $discountAmount,
                 'total_amount' => $totalAmount,
                 'notes' => ! empty($data['notes']) ? trim((string) $data['notes']) : null,
-                'receipt_url' => $data['receipt_url'] ?? null,
+                'receipt_url' => $primaryReceiptUrl,
+                'receipt_urls' => $receiptUrls !== [] ? $receiptUrls : null,
                 'created_by' => $userId,
             ]);
 
@@ -216,14 +233,14 @@ class ConstructionFinanceService
                     'category' => 'pembelian_material',
                     'amount' => $totalAmount,
                     'description' => $summaryDesc,
-                    'receipt_url' => $purchase->receipt_url,
+                    'receipt_url' => $primaryReceiptUrl,
                     'source_type' => 'purchase',
                     'source_id' => $purchase->id,
                 ], $userId);
 
                 $purchase->update(['transaction_id' => $tx->id]);
             } elseif ($paymentType === 'credit' && $totalAmount > 0) {
-                ConstructionDebt::query()->create([
+                $debt = ConstructionDebt::query()->create([
                     'ref_no' => $this->nextMonthlyRef('construction_debts', 'HUT', $date),
                     'project_id' => $projectId,
                     'direction' => 'payable',
@@ -240,10 +257,186 @@ class ConstructionFinanceService
                     'source_id' => $purchase->id,
                     'created_by' => $userId,
                 ]);
+
+                if ($hasExplicitPaidAmount && $upfrontPaidAmount > 0 && ! empty($data['account_id'])) {
+                    $this->recordDebtPayment($debt, [
+                        'account_id' => (int) $data['account_id'],
+                        'payment_date' => $date->format('Y-m-d'),
+                        'amount' => $upfrontPaidAmount,
+                        'reference_number' => $purchase->invoice_number ?: $refNo,
+                        'notes' => 'Pembayaran awal',
+                        'proof_url' => $primaryReceiptUrl,
+                    ], $userId);
+                }
             }
 
-            return $purchase->load(['items', 'debt', 'transaction']);
+            return $purchase->load(['items', 'debt.payments', 'transaction']);
         });
+    }
+
+    /**
+     * Update an existing purchase and keep its items, receipts, and linked transaction/debt in sync.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updatePurchase(ConstructionPurchase $purchase, array $data, ?int $userId = null): ConstructionPurchase
+    {
+        return DB::transaction(function () use ($purchase, $data, $userId): ConstructionPurchase {
+            $date = Carbon::parse((string) $data['purchase_date']);
+            $supplier = ! empty($data['supplier_id'])
+                ? ConstructionSupplier::query()->find((int) $data['supplier_id'])
+                : null;
+            $supplierName = trim((string) ($data['supplier_name'] ?? $supplier?->name ?? $purchase->supplier_name));
+            if ($supplierName === '') {
+                $supplierName = 'Supplier Umum';
+            }
+
+            /** @var list<array<string, mixed>> $rawItems */
+            $rawItems = $data['items'] ?? [];
+            $preparedItems = [];
+            $subtotal = 0;
+
+            foreach ($rawItems as $raw) {
+                $material = ! empty($raw['material_id'])
+                    ? ConstructionMaterial::query()->find((int) $raw['material_id'])
+                    : null;
+                $qty = max(0.01, (float) ($raw['quantity'] ?? 1));
+                $unitPrice = max(0, (int) round((float) ($raw['unit_price'] ?? $material?->default_price ?? 0)));
+                $itemDiscount = max(0, (int) round((float) ($raw['discount_amount'] ?? 0)));
+                $lineTotal = max(0, (int) round($qty * $unitPrice) - $itemDiscount);
+                $subtotal += $lineTotal;
+
+                $preparedItems[] = [
+                    'material_id' => $material?->id,
+                    'material_name' => trim((string) ($raw['material_name'] ?? $material?->name ?? 'Material Proyek')),
+                    'category' => trim((string) ($raw['category'] ?? $material?->category ?? 'Material')),
+                    'quantity' => $qty,
+                    'unit' => trim((string) ($raw['unit'] ?? $material?->unit ?? 'Pcs')),
+                    'unit_price' => $unitPrice,
+                    'discount_amount' => $itemDiscount,
+                    'total_price' => $lineTotal,
+                ];
+            }
+
+            $discountType = ($data['discount_type'] ?? $purchase->discount_type ?? 'fixed') === 'percent' ? 'percent' : 'fixed';
+            $discountValue = max(0, (float) ($data['discount_value'] ?? 0));
+            $discountAmount = $discountType === 'percent'
+                ? (int) round($subtotal * min(100, $discountValue) / 100)
+                : min($subtotal, (int) round($discountValue));
+            $totalAmount = max(0, $subtotal - $discountAmount);
+
+            $debt = $purchase->payment_type === 'credit'
+                ? ConstructionDebt::query()
+                    ->where('source_type', 'purchase')
+                    ->where('source_id', $purchase->id)
+                    ->first()
+                : null;
+
+            if ($debt && $totalAmount < (int) $debt->paid_amount) {
+                throw ValidationException::withMessages([
+                    'total_amount' => 'Total belanja tidak boleh lebih kecil dari jumlah yang sudah dibayar (Rp '.number_format((int) $debt->paid_amount, 0, ',', '.').').',
+                ]);
+            }
+
+            $receiptUrls = $this->normalizeReceiptUrls(
+                is_array($data['receipt_urls'] ?? null) ? $data['receipt_urls'] : [],
+                null,
+            );
+            $primaryReceiptUrl = $receiptUrls[0] ?? null;
+
+            $newAccountId = $purchase->payment_type === 'cash'
+                ? (! empty($data['account_id']) ? (int) $data['account_id'] : $purchase->account_id)
+                : null;
+
+            $purchase->update([
+                'supplier_id' => $supplier?->id,
+                'supplier_name' => $supplierName,
+                'account_id' => $newAccountId,
+                'purchase_date' => $date->format('Y-m-d'),
+                'invoice_number' => ! empty($data['invoice_number']) ? trim((string) $data['invoice_number']) : null,
+                'due_date' => $purchase->payment_type === 'credit' && ! empty($data['due_date'])
+                    ? Carbon::parse((string) $data['due_date'])->format('Y-m-d')
+                    : $purchase->due_date,
+                'subtotal' => $subtotal,
+                'discount_type' => $discountType,
+                'discount_value' => $discountValue,
+                'discount_amount' => $discountAmount,
+                'total_amount' => $totalAmount,
+                'notes' => ! empty($data['notes']) ? trim((string) $data['notes']) : null,
+                'receipt_url' => $primaryReceiptUrl,
+                'receipt_urls' => $receiptUrls !== [] ? $receiptUrls : null,
+            ]);
+
+            $purchase->items()->delete();
+            foreach ($preparedItems as $item) {
+                $purchase->items()->create($item);
+            }
+
+            $itemCount = count($preparedItems);
+            $firstLabel = $preparedItems[0]['material_name'] ?? 'Material';
+            $summaryDesc = "Belanja Material ({$supplierName}) — {$firstLabel}".($itemCount > 1 ? ' +'.($itemCount - 1).' item' : '');
+
+            if ($purchase->payment_type === 'cash') {
+                if ($purchase->transaction_id && $totalAmount > 0) {
+                    ConstructionTransaction::query()
+                        ->whereKey($purchase->transaction_id)
+                        ->update([
+                            'account_id' => $newAccountId,
+                            'transaction_date' => $date->format('Y-m-d'),
+                            'amount' => $totalAmount,
+                            'description' => $summaryDesc,
+                            'receipt_url' => $primaryReceiptUrl,
+                        ]);
+                } elseif (! $purchase->transaction_id && $newAccountId && $totalAmount > 0) {
+                    $tx = $this->recordTransaction([
+                        'ref_no' => $purchase->ref_no,
+                        'account_id' => $newAccountId,
+                        'project_id' => $purchase->project_id,
+                        'transaction_date' => $date->format('Y-m-d'),
+                        'type' => 'expense',
+                        'category' => 'pembelian_material',
+                        'amount' => $totalAmount,
+                        'description' => $summaryDesc,
+                        'receipt_url' => $primaryReceiptUrl,
+                        'source_type' => 'purchase',
+                        'source_id' => $purchase->id,
+                    ], $userId);
+                    $purchase->update(['transaction_id' => $tx->id]);
+                }
+            } elseif ($debt) {
+                $debt->update([
+                    'supplier_id' => $supplier?->id,
+                    'counterparty_name' => $supplierName,
+                    'reference_number' => $purchase->invoice_number ?: $purchase->ref_no,
+                    'transaction_date' => $date->format('Y-m-d'),
+                    'due_date' => $purchase->due_date?->format('Y-m-d') ?? $debt->due_date,
+                    'total_amount' => $totalAmount,
+                    'notes' => $summaryDesc.($purchase->notes ? " · {$purchase->notes}" : ''),
+                ]);
+            }
+
+            return $purchase->load(['items', 'debt.payments', 'transaction']);
+        });
+    }
+
+    /**
+     * @param  list<string>  $urls
+     * @return list<string>
+     */
+    private function normalizeReceiptUrls(array $urls, ?string $fallbackSingle): array
+    {
+        $clean = [];
+        foreach ($urls as $u) {
+            $trimmed = trim((string) $u);
+            if ($trimmed !== '' && ! in_array($trimmed, $clean, true)) {
+                $clean[] = $trimmed;
+            }
+        }
+        if ($fallbackSingle !== null && trim($fallbackSingle) !== '' && ! in_array(trim($fallbackSingle), $clean, true)) {
+            array_unshift($clean, trim($fallbackSingle));
+        }
+
+        return array_values(array_slice($clean, 0, 5));
     }
 
     /**

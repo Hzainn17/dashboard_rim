@@ -225,35 +225,81 @@ class ConstructionProjectController extends Controller
 
         // Project Purchases
         $purchases = $project->constructionPurchases()
-            ->with(['supplier:id,name,code', 'account:id,name,code', 'items', 'debt'])
+            ->with([
+                'supplier:id,name,code',
+                'account:id,name,code',
+                'items',
+                'debt.payments.account:id,name,code',
+                'transaction.account:id,name,code',
+            ])
             ->get()
-            ->map(fn (ConstructionPurchase $p): array => [
-                'id' => $p->id,
-                'ref_no' => $p->ref_no,
-                'supplier_name' => $p->supplier_name,
-                'account_name' => $p->account?->name,
-                'purchase_date' => $p->purchase_date->format('Y-m-d'),
-                'purchase_date_formatted' => $p->purchase_date->format('d M Y'),
-                'invoice_number' => $p->invoice_number,
-                'payment_type' => $p->payment_type,
-                'payment_status' => $p->paymentStatus(),
-                'due_date' => $p->due_date?->format('Y-m-d'),
-                'subtotal' => (int) $p->subtotal,
-                'discount_amount' => (int) $p->discount_amount,
-                'total_amount' => (int) $p->total_amount,
-                'notes' => $p->notes,
-                'receipt_url' => $p->receipt_url,
-                'items' => $p->items->map(fn ($it): array => [
-                    'id' => $it->id,
-                    'material_name' => $it->material_name,
-                    'category' => $it->category,
-                    'quantity' => (float) $it->quantity,
-                    'unit' => $it->unit,
-                    'unit_price' => (int) $it->unit_price,
-                    'discount_amount' => (int) $it->discount_amount,
-                    'total_price' => (int) $it->total_price,
-                ])->all(),
-            ])->values()->all();
+            ->map(function (ConstructionPurchase $p): array {
+                $receiptUrls = $p->resolvedReceiptUrls();
+                $paidAmount = $p->payment_type === 'cash'
+                    ? (int) $p->total_amount
+                    : (int) ($p->debt?->paid_amount ?? 0);
+                $remainingAmount = max(0, (int) $p->total_amount - $paidAmount);
+
+                $payments = [];
+                if ($p->payment_type === 'cash' && $p->total_amount > 0) {
+                    $payments[] = [
+                        'id' => 'cash-'.$p->id,
+                        'label' => 'Pembayaran awal',
+                        'payment_date' => $p->purchase_date->format('d M Y'),
+                        'amount' => (int) $p->total_amount,
+                        'account_name' => $p->account?->name ?? $p->transaction?->account?->name ?? '-',
+                        'proof_url' => $receiptUrls[0] ?? null,
+                    ];
+                } elseif ($p->debt) {
+                    foreach ($p->debt->payments as $dp) {
+                        $payments[] = [
+                            'id' => 'debt-'.$dp->id,
+                            'label' => $dp->notes ?: 'Pembayaran cicilan',
+                            'payment_date' => $dp->payment_date->format('d M Y'),
+                            'amount' => (int) $dp->amount,
+                            'account_name' => $dp->account?->name ?? '-',
+                            'proof_url' => $dp->proof_url,
+                        ];
+                    }
+                }
+
+                return [
+                    'id' => $p->id,
+                    'ref_no' => $p->ref_no,
+                    'supplier_id' => $p->supplier_id,
+                    'supplier_name' => $p->supplier_name,
+                    'account_id' => $p->account_id,
+                    'account_name' => $p->account?->name,
+                    'purchase_date' => $p->purchase_date->format('Y-m-d'),
+                    'purchase_date_formatted' => $p->purchase_date->format('d M Y'),
+                    'invoice_number' => $p->invoice_number,
+                    'payment_type' => $p->payment_type,
+                    'payment_status' => $p->paymentStatus(),
+                    'due_date' => $p->due_date?->format('Y-m-d'),
+                    'subtotal' => (int) $p->subtotal,
+                    'discount_type' => $p->discount_type ?? 'fixed',
+                    'discount_value' => (float) ($p->discount_value ?? 0),
+                    'discount_amount' => (int) $p->discount_amount,
+                    'total_amount' => (int) $p->total_amount,
+                    'paid_amount' => $paidAmount,
+                    'remaining_amount' => $remainingAmount,
+                    'notes' => $p->notes,
+                    'receipt_url' => $receiptUrls[0] ?? null,
+                    'receipt_urls' => $receiptUrls,
+                    'payments' => $payments,
+                    'items' => $p->items->map(fn ($it): array => [
+                        'id' => $it->id,
+                        'material_id' => $it->material_id,
+                        'material_name' => $it->material_name,
+                        'category' => $it->category,
+                        'quantity' => (float) $it->quantity,
+                        'unit' => $it->unit,
+                        'unit_price' => (int) $it->unit_price,
+                        'discount_amount' => (int) $it->discount_amount,
+                        'total_price' => (int) $it->total_price,
+                    ])->all(),
+                ];
+            })->values()->all();
 
         // Auto-aggregated Material Inventory
         $materialInventory = $this->finance->computeProjectMaterialInventory($project);

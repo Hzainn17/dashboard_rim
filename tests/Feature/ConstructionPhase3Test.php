@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\ActivityLog;
 use App\Models\ConstructionAccount;
 use App\Models\ConstructionDebt;
 use App\Models\ConstructionEquipment;
 use App\Models\ConstructionEquipmentRental;
+use App\Models\ConstructionPurchase;
 use App\Models\ConstructionSubcontract;
 use App\Models\ConstructionSubcontractPayment;
 use App\Models\ConstructionTransaction;
@@ -681,5 +683,114 @@ class ConstructionPhase3Test extends TestCase
             'category' => 'Besi & Logam',
             'total_price' => 5_000_000,
         ]);
+    }
+
+    public function test_notifications_are_isolated_between_studio_and_construction(): void
+    {
+        $admin = User::factory()->superAdmin()->create([
+            'notifications_read_at' => null,
+            'construction_notifications_read_at' => null,
+        ]);
+
+        ActivityLog::record(action: 'project.created', description: 'Studio log', user: $admin);
+        ActivityLog::record(action: 'construction_purchase_created', description: 'Konstruksi log', user: $admin);
+
+        // Studio page must NOT include construction logs
+        $studioPage = $this->actingAs($admin)->get(route('dashboard'));
+        $studioPage->assertOk();
+        $studioNotifs = $studioPage->viewData('page')['props']['notifications'];
+        $this->assertNotEmpty($studioNotifs);
+        $this->assertTrue(collect($studioNotifs)->every(fn ($n) => ! str_contains($n['title'], 'Konstruksi log')));
+
+        // Mark construction notifications read must NOT mark studio notifications read
+        $this->actingAs($admin)
+            ->post(route('notifications.mark-read'), ['scope' => 'construction'])
+            ->assertRedirect();
+
+        $admin->refresh();
+        $this->assertNotNull($admin->construction_notifications_read_at);
+        $this->assertNull($admin->notifications_read_at);
+
+        // Construction page must NOT include studio logs in notifications prop
+        $consPage = $this->actingAs($admin)->get(route('construction.index'));
+        $consPage->assertOk();
+        $consProps = $consPage->viewData('page')['props'];
+        $this->assertSame([], $consProps['notifications']);
+        $consActivities = $consProps['constructionNotifications']['activities'];
+        $this->assertNotEmpty($consActivities);
+        $this->assertTrue(collect($consActivities)->every(fn ($n) => ! str_contains($n['title'], 'Studio log')));
+    }
+
+    public function test_purchase_partial_upfront_payment_multi_receipts_and_update(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $this->actingAs($admin)->post(route('construction.master-data.seed'))->assertRedirect();
+
+        $bank = ConstructionAccount::query()->where('account_type', 'bank')->firstOrFail();
+        $bank->update(['opening_balance' => 50_000_000]);
+
+        $project = Project::factory()->create([
+            'project_code' => 'PRJ-077',
+            'name' => 'Rumah Test Pembelian',
+            'project_type' => 'pembangunan',
+            'estimated_budget' => 300_000_000,
+            'owner_id' => $admin->id,
+        ]);
+
+        // 1. Create purchase with partial upfront payment + 2 receipt images
+        $file1 = UploadedFile::fake()->image('nota1.jpg');
+        $file2 = UploadedFile::fake()->image('nota2.jpg');
+
+        $this->actingAs($admin)->post(route('construction.purchases.store'), [
+            'project_id' => $project->id,
+            'supplier_name' => 'TB Barokah',
+            'account_id' => $bank->id,
+            'purchase_date' => '2026-12-21',
+            'invoice_number' => 'INV-001',
+            'payment_type' => 'cash',
+            'paid_amount' => 400_000,
+            'receipts' => [$file1, $file2],
+            'items' => [[
+                'material_name' => 'Semen Tiga Roda',
+                'category' => 'Semen & Beton',
+                'quantity' => 10,
+                'unit' => 'Sak',
+                'unit_price' => 100_000,
+                'discount_amount' => 0,
+            ]],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $purchase = ConstructionPurchase::query()->where('supplier_name', 'TB Barokah')->firstOrFail();
+        $this->assertSame('credit', $purchase->payment_type);
+        $this->assertSame(1_000_000, $purchase->total_amount);
+        $this->assertCount(2, $purchase->resolvedReceiptUrls());
+
+        $debt = ConstructionDebt::query()->where('source_type', 'purchase')->where('source_id', $purchase->id)->firstOrFail();
+        $this->assertSame(400_000, (int) $debt->paid_amount);
+        $this->assertSame(600_000, $debt->remainingAmount());
+
+        // 2. Update purchase (keep 1 receipt, update item qty to 12 -> total 1.2M)
+        $keptUrl = $purchase->resolvedReceiptUrls()[0];
+        $this->actingAs($admin)->put(route('construction.purchases.update', $purchase), [
+            'supplier_name' => 'TB Barokah Jaya',
+            'purchase_date' => '2026-12-22',
+            'invoice_number' => 'INV-001-REV',
+            'existing_receipt_urls' => [$keptUrl],
+            'items' => [[
+                'material_name' => 'Semen Tiga Roda',
+                'category' => 'Semen & Beton',
+                'quantity' => 12,
+                'unit' => 'Sak',
+                'unit_price' => 100_000,
+                'discount_amount' => 0,
+            ]],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $purchase->refresh();
+        $this->assertSame('TB Barokah Jaya', $purchase->supplier_name);
+        $this->assertSame(1_200_000, $purchase->total_amount);
+        $this->assertCount(1, $purchase->resolvedReceiptUrls());
+        $this->assertSame(1_200_000, (int) $debt->fresh()->total_amount);
+        $this->assertSame(800_000, $debt->fresh()->remainingAmount());
     }
 }

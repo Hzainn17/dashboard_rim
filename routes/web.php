@@ -120,6 +120,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::get('/pembelian', [ConstructionController::class, 'purchases'])->name('purchases.index');
         Route::post('/pembelian', [ConstructionController::class, 'storePurchase'])->name('purchases.store');
+        Route::put('/pembelian/{purchase}', [ConstructionController::class, 'updatePurchase'])->name('purchases.update');
         Route::post('/pembelian/bulk', [ConstructionController::class, 'storeBulkPurchases'])->name('purchases.bulk');
         Route::delete('/pembelian/{purchase}', [ConstructionController::class, 'destroyPurchase'])->name('purchases.destroy');
 
