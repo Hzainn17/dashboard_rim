@@ -33,7 +33,7 @@ export default function ConstructionOfficeIndex() {
     const modules: OfficeModuleCard[] = [
         {
             title: 'Kas & Keuangan',
-            description: 'Kas & bank, kas kecil, cashflow, alokasi dana — semua proyek + kantor.',
+            description: 'Saldo bank, kas kecil, cashflow, dan alokasi dana.',
             badge: 'CAPITAL',
             badgeClass: 'bg-emerald-50 text-emerald-700',
             icon: CreditCard,
@@ -57,7 +57,7 @@ export default function ConstructionOfficeIndex() {
         },
         {
             title: 'Hutang & Piutang',
-            description: 'Hutang supplier, piutang klien, kasbon — seluruh proyek.',
+            description: 'Tagihan supplier, subkon, sewa alat, dan piutang.',
             badge: 'CAPITAL',
             badgeClass: 'bg-emerald-50 text-emerald-700',
             icon: Scale,
@@ -69,7 +69,7 @@ export default function ConstructionOfficeIndex() {
         },
         {
             title: 'Inventaris Alat',
-            description: 'Alat milik perusahaan & sewa: posisi tiap alat & log keluar-masuk kantor.',
+            description: 'Master alat perusahaan, sewa, dan lokasi pemakaian.',
             badge: 'ASET',
             badgeClass: 'bg-sky-50 text-sky-700',
             icon: Wrench,
@@ -81,7 +81,7 @@ export default function ConstructionOfficeIndex() {
         },
         {
             title: 'Stok Material',
-            description: 'Sisa material Gudang Kantor dan penerimaan barang kiriman nota tanpa proyek.',
+            description: 'Stok Gudang Kantor dan nota belanja tanpa proyek.',
             badge: 'STOK',
             badgeClass: 'bg-violet-50 text-violet-700',
             icon: Store,
@@ -105,7 +105,7 @@ export default function ConstructionOfficeIndex() {
         },
         {
             title: 'Absensi Kantor',
-            description: 'Kehadiran khusus karyawan kantor / perusahaan.',
+            description: 'Kehadiran dan riwayat jam kerja karyawan kantor.',
             badge: 'HUMAN',
             badgeClass: 'bg-sky-50 text-sky-700',
             icon: CalendarCheck,
@@ -117,7 +117,7 @@ export default function ConstructionOfficeIndex() {
         },
         {
             title: 'Karyawan & Gaji',
-            description: 'Daftar karyawan kantor & penugasannya, gaji, kasbon, dan penggajian.',
+            description: 'Daftar staf, kasbon pekerja, dan riwayat payroll.',
             badge: 'HUMAN',
             badgeClass: 'bg-sky-50 text-sky-700',
             icon: Users,
@@ -129,8 +129,7 @@ export default function ConstructionOfficeIndex() {
         },
         {
             title: 'Migrasi Data',
-            description:
-                'Impor otomatis data proyek berjalan dari file CSV ekspor Holsite (Pembayaran, Pembelian, Absensi, Payroll, Subkon, Material).',
+            description: 'Impor data proyek dari file CSV ekspor Holsite.',
             badge: 'MIGRASI',
             badgeClass: 'bg-orange-50 text-orange-700',
             icon: ArrowLeftRight,

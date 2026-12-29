@@ -1,9 +1,16 @@
 import * as React from 'react';
 import { useMemo, useState } from 'react';
 import { Head, Link } from '@inertiajs/react';
-import { ArrowLeft, Database, Wrench } from 'lucide-react';
+import {
+    AlertTriangle,
+    ArrowLeft,
+    Database,
+    Search,
+    Wallet,
+    Wrench,
+} from 'lucide-react';
 import { ConstructionShell } from '@/Layouts/ConstructionShell';
-import { formatCompactRp, formatRp } from '@/lib/construction';
+import { formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 import { PageProps } from '@/types';
 
@@ -85,46 +92,105 @@ export default function OfficeEquipment({ summary, equipments, rentals }: Props)
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             searchPlaceholder="Cari kode alat, nama alat, vendor, atau proyek..."
-            headerActions={
-                <Link
-                    href={route('construction.master-data.index')}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#12203B] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1B3158]"
-                >
-                    <Database className="h-3.5 w-3.5" />
-                    Kelola Master Alat
-                </Link>
-            }
         >
             <Head title="Inventaris Alat — Perusahaan / Kantor" />
 
             <div className="space-y-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                    <div>
+                {/* Unified Header */}
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
                         <Link
                             href={route('construction.office.index')}
-                            className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-600 shadow-2xs transition hover:border-slate-300 hover:text-slate-900"
+                            aria-label="Kembali ke Perusahaan / Kantor"
+                            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
                         >
-                            <ArrowLeft className="h-3 w-3" />
-                            Perusahaan / Kantor
+                            <ArrowLeft className="h-4 w-4" />
                         </Link>
-                        <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-slate-900">
-                            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500 text-white">
-                                <Wrench className="h-4 w-4" />
-                            </span>
-                            Inventaris Alat
-                        </h1>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                            Alat milik perusahaan &amp; sewa: posisi tiap alat &amp; log keluar-masuk lintas proyek.
-                        </p>
+                        <div>
+                            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                                Inventaris Alat
+                            </h1>
+                            <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px]">
+                                Alat milik perusahaan &amp; sewa: posisi tiap alat &amp; log lintas proyek.
+                            </p>
+                        </div>
                     </div>
 
-                    <div className="inline-flex rounded-full border border-slate-200 bg-white p-1 text-xs shadow-xs">
+                    <Link
+                        href={route('construction.master-data.index')}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
+                    >
+                        <Database className="h-3.5 w-3.5" />
+                        Kelola Master Alat
+                    </Link>
+                </div>
+
+                {/* 4 Gradient-Tinted KPI Cards */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    <div className="rounded-2xl border border-sky-200/70 bg-gradient-to-b from-sky-50/90 via-white to-white p-5 shadow-xs">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-sky-100 text-sky-600">
+                                <Database className="h-3.5 w-3.5" />
+                            </span>
+                            Total Master Alat
+                        </div>
+                        <p className="font-num mt-3 text-[22px] font-bold tracking-tight text-slate-900">
+                            {summary.master_count}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">{summary.owned_count} milik sendiri</p>
+                    </div>
+
+                    <div className="rounded-2xl border border-emerald-200/70 bg-gradient-to-b from-emerald-50/90 via-white to-white p-5 shadow-xs">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600">
+                                <Wrench className="h-3.5 w-3.5" />
+                            </span>
+                            Sedang Disewa / Aktif
+                        </div>
+                        <p className="font-num mt-3 text-[22px] font-bold tracking-tight text-slate-900">
+                            {summary.active_rentals_count}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">Alat aktif di lapangan</p>
+                    </div>
+
+                    <div className="rounded-2xl border border-rose-200/70 bg-gradient-to-b from-rose-50/90 via-white to-white p-5 shadow-xs">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-rose-100 text-rose-600">
+                                <AlertTriangle className="h-3.5 w-3.5" />
+                            </span>
+                            Lewat Jadwal Kembali
+                        </div>
+                        <p className="font-num mt-3 text-[22px] font-bold tracking-tight text-slate-900">
+                            {summary.overdue_rentals_count}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">Perlu segera ditindaklanjuti</p>
+                    </div>
+
+                    <div className="rounded-2xl border border-amber-200/70 bg-gradient-to-b from-amber-50/90 via-white to-white p-5 shadow-xs">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-amber-100 text-amber-600">
+                                <Wallet className="h-3.5 w-3.5" />
+                            </span>
+                            Nilai Sewa Aktif
+                        </div>
+                        <p className="font-num mt-3 text-[21px] font-bold tracking-tight text-slate-900">
+                            {formatRp(summary.active_total_cost)}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">Total biaya sewa berjalan</p>
+                    </div>
+                </div>
+
+                {/* Soft Pill Tab Switcher */}
+                <div>
+                    <div className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 bg-slate-100/80 p-1">
                         <button
                             type="button"
                             onClick={() => setTab('rentals')}
                             className={cn(
-                                'rounded-full px-3.5 py-1.5 font-semibold transition',
-                                tab === 'rentals' ? 'bg-[#12203B] text-white' : 'text-slate-600 hover:text-slate-900',
+                                'rounded-full px-4 py-1.5 text-xs font-semibold transition',
+                                tab === 'rentals'
+                                    ? 'bg-white text-blue-600 shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900',
                             )}
                         >
                             Log Sewa &amp; Penempatan ({rentals.length})
@@ -133,8 +199,10 @@ export default function OfficeEquipment({ summary, equipments, rentals }: Props)
                             type="button"
                             onClick={() => setTab('master')}
                             className={cn(
-                                'rounded-full px-3.5 py-1.5 font-semibold transition',
-                                tab === 'master' ? 'bg-[#12203B] text-white' : 'text-slate-600 hover:text-slate-900',
+                                'rounded-full px-4 py-1.5 text-xs font-semibold transition',
+                                tab === 'master'
+                                    ? 'bg-white text-blue-600 shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900',
                             )}
                         >
                             Master Alat ({equipments.length})
@@ -142,84 +210,97 @@ export default function OfficeEquipment({ summary, equipments, rentals }: Props)
                     </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                        <p className="text-xs font-semibold text-slate-500">Total Master Alat</p>
-                        <p className="font-num mt-1 text-xl font-bold text-slate-900">{summary.master_count}</p>
-                        <p className="mt-1 text-[11px] text-slate-500">{summary.owned_count} milik sendiri</p>
+                {/* Table Card */}
+                <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+                    <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-center gap-2.5">
+                            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                                <Wrench className="h-4 w-4" />
+                            </span>
+                            <h2 className="text-[14px] font-bold text-slate-900">
+                                {tab === 'rentals' ? 'Log Sewa & Penempatan Alat' : 'Daftar Master Alat'}
+                            </h2>
+                        </div>
+                        <div className="relative">
+                            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            <input
+                                type="text"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                placeholder="Cari alat, vendor, proyek..."
+                                className="h-9 w-56 rounded-[8px] border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                            />
+                        </div>
                     </div>
-                    <div className="rounded-2xl border border-sky-200/80 bg-white p-4 shadow-sm">
-                        <p className="text-xs font-semibold text-slate-500">Sedang Disewa / Aktif</p>
-                        <p className="font-num mt-1 text-xl font-bold text-sky-700">{summary.active_rentals_count}</p>
-                    </div>
-                    <div className="rounded-2xl border border-rose-200/80 bg-white p-4 shadow-sm">
-                        <p className="text-xs font-semibold text-slate-500">Lewat Jadwal Kembali</p>
-                        <p className="font-num mt-1 text-xl font-bold text-rose-700">{summary.overdue_rentals_count}</p>
-                    </div>
-                    <div className="rounded-2xl border border-amber-200/80 bg-white p-4 shadow-sm">
-                        <p className="text-xs font-semibold text-slate-500">Nilai Sewa Aktif</p>
-                        <p className="font-num mt-1 text-xl font-bold text-amber-700">
-                            {formatCompactRp(summary.active_total_cost)}
-                        </p>
-                    </div>
-                </div>
 
-                <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
                     {tab === 'rentals' ? (
                         <div className="overflow-x-auto">
                             <table className="w-full text-left text-xs">
-                                <thead className="bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
+                                <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
                                     <tr>
-                                        <th className="px-4 py-3">Ref</th>
+                                        <th className="px-5 py-3">Ref</th>
                                         <th className="px-4 py-3">Alat</th>
                                         <th className="px-4 py-3">Vendor</th>
                                         <th className="px-4 py-3">Proyek</th>
                                         <th className="px-4 py-3">Periode</th>
                                         <th className="px-4 py-3 text-right">Biaya</th>
-                                        <th className="px-4 py-3">Status</th>
+                                        <th className="px-5 py-3">Status</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
                                     {filteredRentals.length === 0 ? (
                                         <tr>
-                                            <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
-                                                Belum ada data sewa atau penempatan alat.
+                                            <td colSpan={7} className="px-5 py-16 text-center">
+                                                <Wrench className="mx-auto mb-2.5 h-9 w-9 text-slate-200" />
+                                                <p className="text-sm font-bold text-slate-700">Belum Ada Log Sewa Alat</p>
+                                                <p className="mt-1 text-xs text-slate-400">
+                                                    Data sewa dan penempatan alat lintas proyek akan tampil di sini.
+                                                </p>
                                             </td>
                                         </tr>
                                     ) : (
                                         filteredRentals.map((r) => (
-                                            <tr key={r.id} className="hover:bg-slate-50/70">
-                                                <td className="px-4 py-3 font-mono font-semibold text-slate-700">{r.ref_no}</td>
-                                                <td className="px-4 py-3 font-semibold text-slate-900">
-                                                    {r.equipment_name}{' '}
-                                                    <span className="font-normal text-slate-500">
-                                                        ({r.quantity} × {r.duration} {r.rental_unit_label})
+                                            <tr key={r.id} className="transition hover:bg-slate-50/60">
+                                                <td className="px-5 py-3.5">
+                                                    <span className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                                                        {r.ref_no}
                                                     </span>
                                                 </td>
-                                                <td className="px-4 py-3 text-slate-600">{r.vendor_name}</td>
-                                                <td className="px-4 py-3">
+                                                <td className="px-4 py-3.5">
+                                                    <p className="font-semibold text-slate-900">{r.equipment_name}</p>
+                                                    <p className="text-[11px] text-slate-400">
+                                                        {r.quantity} × {r.duration} {r.rental_unit_label}
+                                                    </p>
+                                                </td>
+                                                <td className="px-4 py-3.5 text-slate-600">{r.vendor_name}</td>
+                                                <td className="px-4 py-3.5">
                                                     <Link
                                                         href={route('construction.projects.show', r.project_id)}
-                                                        className="font-semibold text-[#12203B] hover:underline"
+                                                        className="group inline-flex flex-wrap items-center gap-1.5"
                                                     >
-                                                        {r.project_code} · {r.project_name}
+                                                        <span className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-slate-600">
+                                                            {r.project_code}
+                                                        </span>
+                                                        <span className="font-semibold text-slate-800 group-hover:text-blue-600 group-hover:underline">
+                                                            {r.project_name}
+                                                        </span>
                                                     </Link>
                                                 </td>
-                                                <td className="px-4 py-3 text-slate-600">
+                                                <td className="whitespace-nowrap px-4 py-3.5 text-slate-600">
                                                     {r.start_date_formatted} – {r.end_date_formatted}
                                                 </td>
-                                                <td className="font-num px-4 py-3 text-right font-bold text-slate-900">
+                                                <td className="font-num px-4 py-3.5 text-right font-bold text-slate-900">
                                                     {formatRp(r.total_cost)}
                                                 </td>
-                                                <td className="px-4 py-3">
+                                                <td className="px-5 py-3.5">
                                                     <span
                                                         className={cn(
                                                             'inline-flex rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
                                                             r.is_overdue
-                                                                ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200'
+                                                                ? 'bg-rose-50 text-rose-700'
                                                                 : r.status === 'returned'
-                                                                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                                                                  : 'bg-sky-50 text-sky-700 ring-1 ring-sky-200',
+                                                                  ? 'bg-emerald-50 text-emerald-700'
+                                                                  : 'bg-sky-50 text-sky-700',
                                                         )}
                                                     >
                                                         {r.is_overdue ? 'Telat Kembali' : r.status_label}
@@ -234,45 +315,50 @@ export default function OfficeEquipment({ summary, equipments, rentals }: Props)
                     ) : (
                         <div className="overflow-x-auto">
                             <table className="w-full text-left text-xs">
-                                <thead className="bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
+                                <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
                                     <tr>
-                                        <th className="px-4 py-3">Kode</th>
+                                        <th className="px-5 py-3">Kode</th>
                                         <th className="px-4 py-3">Nama Alat</th>
                                         <th className="px-4 py-3">Kategori</th>
                                         <th className="px-4 py-3">Kepemilikan</th>
                                         <th className="px-4 py-3 text-right">Tarif Harian</th>
-                                        <th className="px-4 py-3 text-center">Riwayat Sewa</th>
+                                        <th className="px-5 py-3 text-center">Riwayat Sewa</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
                                     {filteredEquipments.length === 0 ? (
                                         <tr>
-                                            <td colSpan={6} className="px-4 py-12 text-center text-slate-400">
-                                                Belum ada data master alat.
+                                            <td colSpan={6} className="px-5 py-16 text-center">
+                                                <Database className="mx-auto mb-2.5 h-9 w-9 text-slate-200" />
+                                                <p className="text-sm font-bold text-slate-700">Belum Ada Master Alat</p>
                                             </td>
                                         </tr>
                                     ) : (
                                         filteredEquipments.map((eq) => (
-                                            <tr key={eq.id} className="hover:bg-slate-50/70">
-                                                <td className="px-4 py-3 font-mono font-semibold text-slate-700">{eq.code}</td>
-                                                <td className="px-4 py-3 font-semibold text-slate-900">{eq.name}</td>
-                                                <td className="px-4 py-3 text-slate-600">{eq.category}</td>
-                                                <td className="px-4 py-3">
+                                            <tr key={eq.id} className="transition hover:bg-slate-50/60">
+                                                <td className="px-5 py-3.5">
+                                                    <span className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                                                        {eq.code}
+                                                    </span>
+                                                </td>
+                                                <td className="px-4 py-3.5 font-semibold text-slate-900">{eq.name}</td>
+                                                <td className="px-4 py-3.5 text-slate-600">{eq.category}</td>
+                                                <td className="px-4 py-3.5">
                                                     <span
                                                         className={cn(
                                                             'inline-flex rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
                                                             eq.ownership_type === 'owned'
-                                                                ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                                                                : 'bg-sky-50 text-sky-700 ring-1 ring-sky-200',
+                                                                ? 'bg-emerald-50 text-emerald-700'
+                                                                : 'bg-sky-50 text-sky-700',
                                                         )}
                                                     >
                                                         {eq.ownership_label}
                                                     </span>
                                                 </td>
-                                                <td className="font-num px-4 py-3 text-right font-semibold text-slate-800">
+                                                <td className="font-num px-4 py-3.5 text-right font-semibold text-slate-800">
                                                     {formatRp(eq.default_daily_rate)} / {eq.unit}
                                                 </td>
-                                                <td className="px-4 py-3 text-center font-semibold text-slate-700">
+                                                <td className="px-5 py-3.5 text-center font-semibold text-slate-700">
                                                     {eq.rentals_count}×
                                                 </td>
                                             </tr>

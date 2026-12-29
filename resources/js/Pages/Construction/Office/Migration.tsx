@@ -8,6 +8,7 @@ import {
     Banknote,
     Boxes,
     CheckCircle2,
+    ChevronDown,
     ClipboardCheck,
     CreditCard,
     FileSpreadsheet,
@@ -346,37 +347,43 @@ export default function ConstructionOfficeMigration({
                                 <label className="text-xs font-semibold text-slate-700">
                                     Proyek Tujuan <span className="text-rose-500">*</span>
                                 </label>
-                                <select
-                                    value={projectId}
-                                    onChange={(e) => handleSelectProject(e.target.value)}
-                                    required
-                                    className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-800 outline-none focus:border-blue-400 focus:bg-white"
-                                >
-                                    {projects.length === 0 && <option value="">Belum ada proyek konstruksi</option>}
-                                    {projects.map((p) => (
-                                        <option key={p.id} value={p.id}>
-                                            {p.code} · {p.name} ({p.client_name})
-                                        </option>
-                                    ))}
-                                </select>
+                                <div className="relative mt-1.5">
+                                    <select
+                                        value={projectId}
+                                        onChange={(e) => handleSelectProject(e.target.value)}
+                                        required
+                                        className="h-10 w-full appearance-none rounded-[8px] border border-slate-200 bg-slate-50/70 pl-3 pr-9 text-xs font-semibold text-slate-800 outline-none focus:border-blue-400 focus:bg-white"
+                                    >
+                                        {projects.length === 0 && <option value="">Belum ada proyek konstruksi</option>}
+                                        {projects.map((p) => (
+                                            <option key={p.id} value={p.id}>
+                                                {p.code} · {p.name} ({p.client_name})
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                </div>
                             </div>
 
                             <div>
                                 <label className="text-xs font-semibold text-slate-700">
                                     Rekening Default (Fallback)
                                 </label>
-                                <select
-                                    value={defaultAccountId}
-                                    onChange={(e) => setDefaultAccountId(e.target.value)}
-                                    className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-medium text-slate-800 outline-none focus:border-blue-400 focus:bg-white"
-                                >
-                                    {accounts.length === 0 && <option value="">Otomatis dibuat saat impor</option>}
-                                    {accounts.map((a) => (
-                                        <option key={a.id} value={a.id}>
-                                            {a.code} · {a.name} ({formatRp(a.balance)})
-                                        </option>
-                                    ))}
-                                </select>
+                                <div className="relative mt-1.5">
+                                    <select
+                                        value={defaultAccountId}
+                                        onChange={(e) => setDefaultAccountId(e.target.value)}
+                                        className="h-10 w-full appearance-none rounded-[8px] border border-slate-200 bg-slate-50/70 pl-3 pr-9 text-xs font-medium text-slate-800 outline-none focus:border-blue-400 focus:bg-white"
+                                    >
+                                        {accounts.length === 0 && <option value="">Otomatis dibuat saat impor</option>}
+                                        {accounts.map((a) => (
+                                            <option key={a.id} value={a.id}>
+                                                {a.code} · {a.name} ({formatRp(a.balance)})
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                </div>
                                 <p className="mt-1 text-[10.5px] text-slate-400">
                                     Rekening dari kolom <em>Metode</em> di CSV (mis. Bank BCA, Annisa Intan Kencana) dibuat otomatis jika belum ada.
                                 </p>
@@ -547,7 +554,7 @@ export default function ConstructionOfficeMigration({
                                                     </button>
                                                 </div>
                                             ) : (
-                                                <label className="flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700">
+                                                <label className="flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-3 text-[11px] font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700">
                                                     <Upload className="h-3.5 w-3.5" />
                                                     Pilih File CSV
                                                     <input
@@ -568,16 +575,16 @@ export default function ConstructionOfficeMigration({
                             <button
                                 type="button"
                                 onClick={handleReset}
-                                className="h-10 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                                className="h-9 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                             >
                                 Reset Pilihan
                             </button>
                             <button
                                 type="submit"
                                 disabled={submitting}
-                                className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-6 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-50"
+                                className="inline-flex h-9 items-center gap-2 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-50"
                             >
-                                <ArrowLeftRight className="h-4 w-4" />
+                                <ArrowLeftRight className="h-3.5 w-3.5" />
                                 {submitting ? 'Memproses Migrasi...' : 'Jalankan Migrasi Data'}
                             </button>
                         </div>

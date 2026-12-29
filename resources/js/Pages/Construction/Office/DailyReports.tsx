@@ -1,7 +1,17 @@
 import * as React from 'react';
 import { useMemo, useState } from 'react';
 import { Head, Link } from '@inertiajs/react';
-import { ArrowLeft, CalendarRange, ClipboardList, FileDown } from 'lucide-react';
+import {
+    ArrowLeft,
+    Building2,
+    CalendarRange,
+    CheckCircle2,
+    ChevronDown,
+    ClipboardList,
+    Clock,
+    FileDown,
+    Search,
+} from 'lucide-react';
 import {
     PeriodicDailyReportModal,
     PeriodicReportItem,
@@ -63,119 +73,195 @@ export default function OfficeDailyReports({ summary, projects, reports }: Props
             <Head title="LHP (Daily Reports) — Perusahaan / Kantor" />
 
             <div className="space-y-5">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                    <div>
+                {/* Unified Header */}
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
                         <Link
                             href={route('construction.office.index')}
-                            className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-600 shadow-2xs transition hover:border-slate-300 hover:text-slate-900"
+                            aria-label="Kembali ke Perusahaan / Kantor"
+                            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
                         >
-                            <ArrowLeft className="h-3 w-3" />
-                            Perusahaan / Kantor
+                            <ArrowLeft className="h-4 w-4" />
                         </Link>
-                        <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-slate-900">
-                            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-rose-500 text-white">
+                        <div>
+                            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                                LHP (Daily Reports)
+                            </h1>
+                            <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px]">
+                                Rekap laporan harian lapangan dari seluruh proyek konstruksi.
+                            </p>
+                        </div>
+                    </div>
+
+                    <button
+                        type="button"
+                        disabled={reports.length === 0}
+                        onClick={() => setPeriodicModalOpen(true)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-45"
+                    >
+                        <CalendarRange className="h-3.5 w-3.5" />
+                        Export Laporan Periodik
+                    </button>
+                </div>
+
+                {/* 4 Gradient-Tinted KPI Cards */}
+                <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+                    <div className="rounded-2xl border border-sky-200/70 bg-gradient-to-b from-sky-50/90 via-white to-white p-5 shadow-xs">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-sky-100 text-sky-600">
+                                <ClipboardList className="h-3.5 w-3.5" />
+                            </span>
+                            Total LHP
+                        </div>
+                        <p className="font-num mt-3 text-[22px] font-bold tracking-tight text-slate-900">
+                            {summary.total}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">Seluruh laporan masuk</p>
+                    </div>
+
+                    <div className="rounded-2xl border border-emerald-200/70 bg-gradient-to-b from-emerald-50/90 via-white to-white p-5 shadow-xs">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                            </span>
+                            Status Final
+                        </div>
+                        <p className="font-num mt-3 text-[22px] font-bold tracking-tight text-slate-900">
+                            {summary.final_count}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">Siap dikirim ke klien</p>
+                    </div>
+
+                    <div className="rounded-2xl border border-amber-200/70 bg-gradient-to-b from-amber-50/90 via-white to-white p-5 shadow-xs">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-amber-100 text-amber-600">
+                                <Clock className="h-3.5 w-3.5" />
+                            </span>
+                            Status Draft
+                        </div>
+                        <p className="font-num mt-3 text-[22px] font-bold tracking-tight text-slate-900">
+                            {summary.draft_count}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">Menunggu finalisasi</p>
+                    </div>
+
+                    <div className="rounded-2xl border border-rose-200/70 bg-gradient-to-b from-rose-50/90 via-white to-white p-5 shadow-xs">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-rose-100 text-rose-600">
+                                <Building2 className="h-3.5 w-3.5" />
+                            </span>
+                            Proyek Melapor
+                        </div>
+                        <p className="font-num mt-3 text-[22px] font-bold tracking-tight text-slate-900">
+                            {summary.projects_count}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-400">Proyek aktif melapor</p>
+                    </div>
+                </div>
+
+                {/* Main Table Card */}
+                <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+                    <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="flex items-center gap-2.5">
+                            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
                                 <ClipboardList className="h-4 w-4" />
                             </span>
-                            LHP (Daily Reports)
-                        </h1>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                            Rekap laporan harian lapangan dari seluruh proyek konstruksi.
-                        </p>
+                            <h2 className="text-[14px] font-bold text-slate-900">Rekap Laporan Harian</h2>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="relative">
+                                <select
+                                    value={projectFilter}
+                                    onChange={(e) => setProjectFilter(e.target.value)}
+                                    aria-label="Filter proyek"
+                                    className="h-9 appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                >
+                                    <option value="all">Semua Proyek ({projects.length})</option>
+                                    {projects.map((pr) => (
+                                        <option key={pr.id} value={String(pr.id)}>
+                                            {pr.code} · {pr.name}
+                                        </option>
+                                    ))}
+                                </select>
+                                <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            </div>
+                            <div className="relative">
+                                <select
+                                    value={statusFilter}
+                                    onChange={(e) => setStatusFilter(e.target.value)}
+                                    aria-label="Filter status"
+                                    className="h-9 appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                >
+                                    <option value="all">Semua Status</option>
+                                    <option value="final">Final</option>
+                                    <option value="draft">Draft</option>
+                                </select>
+                                <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            </div>
+                            <div className="relative">
+                                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    placeholder="Cari ref, proyek..."
+                                    className="h-9 w-48 rounded-[8px] border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                />
+                            </div>
+                        </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
-                        <select
-                            value={projectFilter}
-                            onChange={(e) => setProjectFilter(e.target.value)}
-                            className="h-9 rounded-full border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 shadow-xs"
-                        >
-                            <option value="all">Semua Proyek ({projects.length})</option>
-                            {projects.map((pr) => (
-                                <option key={pr.id} value={String(pr.id)}>
-                                    {pr.code} · {pr.name}
-                                </option>
-                            ))}
-                        </select>
-                        <select
-                            value={statusFilter}
-                            onChange={(e) => setStatusFilter(e.target.value)}
-                            className="h-9 rounded-full border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 shadow-xs"
-                        >
-                            <option value="all">Semua Status</option>
-                            <option value="final">Final</option>
-                            <option value="draft">Draft</option>
-                        </select>
-                        <button
-                            type="button"
-                            disabled={reports.length === 0}
-                            onClick={() => setPeriodicModalOpen(true)}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-45"
-                        >
-                            <CalendarRange className="h-3.5 w-3.5" />
-                            Export Laporan Periodik
-                        </button>
-                    </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-                    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-                        <p className="text-xs font-semibold text-slate-500">Total LHP</p>
-                        <p className="font-num mt-1 text-xl font-bold text-slate-900">{summary.total}</p>
-                    </div>
-                    <div className="rounded-2xl border border-emerald-200/80 bg-white p-4 shadow-sm">
-                        <p className="text-xs font-semibold text-slate-500">Status Final</p>
-                        <p className="font-num mt-1 text-xl font-bold text-emerald-700">{summary.final_count}</p>
-                    </div>
-                    <div className="rounded-2xl border border-amber-200/80 bg-white p-4 shadow-sm">
-                        <p className="text-xs font-semibold text-slate-500">Status Draft</p>
-                        <p className="font-num mt-1 text-xl font-bold text-amber-700">{summary.draft_count}</p>
-                    </div>
-                    <div className="rounded-2xl border border-rose-200/80 bg-white p-4 shadow-sm">
-                        <p className="text-xs font-semibold text-slate-500">Proyek Melapor</p>
-                        <p className="font-num mt-1 text-xl font-bold text-rose-700">{summary.projects_count}</p>
-                    </div>
-                </div>
-
-                <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
-                            <thead className="bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
+                            <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
                                 <tr>
-                                    <th className="px-4 py-3">Ref</th>
+                                    <th className="px-5 py-3">Ref</th>
                                     <th className="px-4 py-3">Tanggal</th>
                                     <th className="px-4 py-3">Proyek</th>
                                     <th className="px-4 py-3">Cuaca</th>
                                     <th className="px-4 py-3 text-center">Pekerja</th>
                                     <th className="px-4 py-3 text-center">Progres</th>
                                     <th className="px-4 py-3">Status</th>
-                                    <th className="px-4 py-3 text-right">PDF</th>
+                                    <th className="px-5 py-3 text-right">PDF</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100">
                                 {filtered.length === 0 ? (
                                     <tr>
-                                        <td colSpan={8} className="px-4 py-12 text-center text-slate-400">
-                                            Belum ada laporan harian lapangan yang sesuai filter.
+                                        <td colSpan={8} className="px-5 py-16 text-center">
+                                            <ClipboardList className="mx-auto mb-2.5 h-9 w-9 text-slate-200" />
+                                            <p className="text-sm font-bold text-slate-700">Belum Ada Laporan Harian</p>
+                                            <p className="mt-1 text-xs text-slate-400">
+                                                Belum ada LHP yang sesuai dengan filter saat ini.
+                                            </p>
                                         </td>
                                     </tr>
                                 ) : (
                                     filtered.map((rep) => (
-                                        <tr key={rep.id} className="hover:bg-slate-50/70">
-                                            <td className="px-4 py-3 font-mono font-semibold text-slate-700">
+                                        <tr key={rep.id} className="transition hover:bg-slate-50/60">
+                                            <td className="px-5 py-3.5">
                                                 <Link
                                                     href={`${route('construction.projects.show', rep.project_id)}?tab=daily-reports&report_id=${rep.id}`}
-                                                    className="text-[#12203B] hover:underline"
+                                                    className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-700"
                                                 >
                                                     {rep.ref_no}
                                                 </Link>
                                             </td>
-                                            <td className="px-4 py-3 text-slate-600">{rep.report_date_formatted}</td>
-                                            <td className="px-4 py-3">
+                                            <td className="whitespace-nowrap px-4 py-3.5 text-slate-600">
+                                                {rep.report_date_formatted}
+                                            </td>
+                                            <td className="px-4 py-3.5">
                                                 <Link
                                                     href={`${route('construction.projects.show', rep.project_id)}?tab=daily-reports&report_id=${rep.id}`}
-                                                    className="font-semibold text-[#12203B] hover:underline"
+                                                    className="group inline-flex flex-wrap items-center gap-1.5"
                                                 >
-                                                    {rep.project_code} · {rep.project_name}
+                                                    <span className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-slate-600">
+                                                        {rep.project_code}
+                                                    </span>
+                                                    <span className="font-semibold text-slate-800 group-hover:text-blue-600 group-hover:underline">
+                                                        {rep.project_name}
+                                                    </span>
                                                 </Link>
                                                 {rep.work_summary && (
                                                     <p className="mt-0.5 max-w-[300px] truncate text-[11px] text-slate-400">
@@ -183,29 +269,33 @@ export default function OfficeDailyReports({ summary, projects, reports }: Props
                                                     </p>
                                                 )}
                                             </td>
-                                            <td className="px-4 py-3 text-slate-600">{rep.weather_label}</td>
-                                            <td className="px-4 py-3 text-center font-semibold text-slate-800">{rep.worker_count}</td>
-                                            <td className="px-4 py-3 text-center font-semibold text-slate-800">{rep.progress_percent}%</td>
-                                            <td className="px-4 py-3">
+                                            <td className="px-4 py-3.5 text-slate-600">{rep.weather_label}</td>
+                                            <td className="font-num px-4 py-3.5 text-center font-semibold text-slate-800">
+                                                {rep.worker_count}
+                                            </td>
+                                            <td className="font-num px-4 py-3.5 text-center font-semibold text-indigo-700">
+                                                {rep.progress_percent}%
+                                            </td>
+                                            <td className="px-4 py-3.5">
                                                 <span
                                                     className={cn(
-                                                        'inline-flex rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold uppercase',
+                                                        'inline-flex rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold capitalize',
                                                         rep.status === 'final'
-                                                            ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
-                                                            : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200',
+                                                            ? 'bg-emerald-50 text-emerald-700'
+                                                            : 'bg-amber-50 text-amber-700',
                                                     )}
                                                 >
                                                     {rep.status}
                                                 </span>
                                             </td>
-                                            <td className="px-4 py-3 text-right">
+                                            <td className="px-5 py-3.5 text-right">
                                                 <a
                                                     href={rep.pdf_url}
                                                     target="_blank"
                                                     rel="noreferrer"
-                                                    className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-200"
+                                                    className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-3 text-[11px] font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/40 hover:text-blue-700"
                                                 >
-                                                    <FileDown className="h-3 w-3" />
+                                                    <FileDown className="h-3.5 w-3.5 text-slate-500" />
                                                     PDF
                                                 </a>
                                             </td>
@@ -216,6 +306,7 @@ export default function OfficeDailyReports({ summary, projects, reports }: Props
                         </table>
                     </div>
                 </div>
+
                 <PeriodicDailyReportModal
                     open={periodicModalOpen}
                     allowProjectSelection

@@ -7,6 +7,7 @@ import {
     ArrowLeftRight,
     ArrowUpRight,
     BarChart3,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
     GitMerge,
@@ -430,22 +431,25 @@ export default function ConstructionFinanceIndex({
                             className="h-8 w-44 rounded-lg border border-slate-200 bg-slate-50/70 pr-2.5 pl-8 text-[11px] text-slate-700 outline-none placeholder:text-slate-400 focus:border-sky-400 focus:bg-white"
                         />
                     </div>
-                    <select
-                        value={projectFilter}
-                        onChange={(e) => {
-                            setProjectFilter(e.target.value);
-                            setPage(1);
-                        }}
-                        className="h-8 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 text-[11px] font-medium text-slate-700 outline-none focus:border-sky-400 focus:bg-white"
-                    >
-                        <option value="all">Semua Proyek</option>
-                        <option value="company">CMPNY · Kantor</option>
-                        {projects.map((p) => (
-                            <option key={p.id} value={String(p.id)}>
-                                {p.code} · {p.name}
-                            </option>
-                        ))}
-                    </select>
+                    <div className="relative">
+                        <select
+                            value={projectFilter}
+                            onChange={(e) => {
+                                setProjectFilter(e.target.value);
+                                setPage(1);
+                            }}
+                            className="h-8 appearance-none rounded-[8px] border border-slate-200 bg-slate-50/70 pl-2.5 pr-7 text-[11px] font-medium text-slate-700 outline-none focus:border-sky-400 focus:bg-white"
+                        >
+                            <option value="all">Semua Proyek</option>
+                            <option value="company">CMPNY · Kantor</option>
+                            {projects.map((p) => (
+                                <option key={p.id} value={String(p.id)}>
+                                    {p.code} · {p.name}
+                                </option>
+                            ))}
+                        </select>
+                        <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3 w-3 -translate-y-1/2 text-slate-400" />
+                    </div>
                     <select
                         value={selectedAccountId === null ? '' : String(selectedAccountId)}
                         onChange={(e) =>
@@ -628,7 +632,7 @@ export default function ConstructionFinanceIndex({
                 <button
                     type="button"
                     onClick={() => setTxModalOpen(true)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#12203B] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1B3158]"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
                 >
                     <Plus className="h-3.5 w-3.5" />
                     Tambah Mutasi
@@ -639,20 +643,22 @@ export default function ConstructionFinanceIndex({
 
             <div className="space-y-5">
                 {/* Header */}
-                <div>
+                <div className="flex items-start gap-3">
                     <Link
                         href={route('construction.office.index')}
-                        className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-600 shadow-2xs transition hover:border-slate-300 hover:text-slate-900"
+                        aria-label="Kembali ke Perusahaan / Kantor"
+                        className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
                     >
-                        <ArrowLeft className="h-3 w-3" />
-                        Perusahaan / Kantor
+                        <ArrowLeft className="h-4 w-4" />
                     </Link>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-                        Kas &amp; Rekening
-                    </h1>
-                    <p className="text-xs text-slate-500">
-                        Kelola saldo, mutasi, dan cashflow operasional.
-                    </p>
+                    <div>
+                        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                            Kas &amp; Rekening
+                        </h1>
+                        <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px]">
+                            Kelola saldo, mutasi, dan cashflow operasional.
+                        </p>
+                    </div>
                 </div>
 
                 {/* 4 Holsite Gradient-Tinted KPI Cards */}
