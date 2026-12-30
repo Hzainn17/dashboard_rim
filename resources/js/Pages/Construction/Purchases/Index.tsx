@@ -244,6 +244,47 @@ function isImageUrl(url: string): boolean {
     return /\.(png|jpe?g|webp|gif)$/i.test(url.split('?')[0] || '');
 }
 
+function EditFileThumb({ file, onRemove }: { file: File; onRemove: () => void }) {
+    const [preview, setPreview] = useState<string | null>(null);
+    const isImg = file.type.startsWith('image/');
+
+    useEffect(() => {
+        if (!isImg) {
+            setPreview(null);
+            return;
+        }
+        const url = URL.createObjectURL(file);
+        setPreview(url);
+        return () => URL.revokeObjectURL(url);
+    }, [file, isImg]);
+
+    return (
+        <div
+            title={file.name}
+            className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[8px] border border-blue-200 bg-blue-50/40"
+        >
+            {isImg && preview ? (
+                <img src={preview} alt={file.name} className="h-full w-full object-cover" />
+            ) : (
+                <div className="flex flex-col items-center px-1 text-center">
+                    <FileText className="h-6 w-6 text-rose-500" />
+                    <span className="mt-1 line-clamp-1 max-w-[68px] text-[9px] font-medium text-slate-600">
+                        {file.name}
+                    </span>
+                </div>
+            )}
+            <button
+                type="button"
+                onClick={onRemove}
+                aria-label={`Hapus ${file.name}`}
+                className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-white shadow-xs transition hover:bg-rose-700"
+            >
+                <X className="h-3 w-3" />
+            </button>
+        </div>
+    );
+}
+
 function makeUid(): string {
     return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -564,12 +605,20 @@ export default function ConstructionPurchasesIndex({
     );
 
     // Edit Modal state
+    const [editSupplierId, setEditSupplierId] = useState('');
     const [editSupplierName, setEditSupplierName] = useState('');
     const [editDate, setEditDate] = useState(todayIso);
     const [editInvoice, setEditInvoice] = useState('');
+    const [editAccountId, setEditAccountId] = useState('');
+    const [editDueDate, setEditDueDate] = useState('');
+    const [editDiscountType, setEditDiscountType] = useState<'fixed' | 'percent'>('fixed');
+    const [editDiscountValue, setEditDiscountValue] = useState(0);
     const [editNotes, setEditNotes] = useState('');
     const [editExistingReceipts, setEditExistingReceipts] = useState<string[]>([]);
     const [editNewReceipts, setEditNewReceipts] = useState<File[]>([]);
+    const [editError, setEditError] = useState<string | null>(null);
+    const [editDragOver, setEditDragOver] = useState(false);
+    const editFileInputRef = useRef<HTMLInputElement | null>(null);
     const [editItems, setEditItems] = useState<Array<{
         material_name: string;
         category: string;
@@ -580,13 +629,86 @@ export default function ConstructionPurchasesIndex({
     }>>([]);
     const [editSubmitting, setEditSubmitting] = useState(false);
 
+    const editSubtotal = useMemo(
+        () =>
+            editItems.reduce(
+                (sum, it) =>
+                    sum +
+                    Math.max(
+                        0,
+                        Math.round(Number(it.quantity || 0) * Number(it.unit_price || 0)) -
+                            Number(it.discount_amount || 0),
+                    ),
+                0,
+            ),
+        [editItems],
+    );
+
+    const editDiscountAmount = useMemo(() => {
+        if (editDiscountType === 'percent') {
+            return Math.min(
+                editSubtotal,
+                Math.round((editSubtotal * Math.min(100, Math.max(0, Number(editDiscountValue || 0)))) / 100),
+            );
+        }
+        return Math.min(editSubtotal, Math.max(0, Math.round(Number(editDiscountValue || 0))));
+    }, [editSubtotal, editDiscountType, editDiscountValue]);
+
+    const editGrandTotal = Math.max(0, editSubtotal - editDiscountAmount);
+
+    const appendEditFiles = (fileList: FileList | null) => {
+        if (!fileList || fileList.length === 0) {
+            return;
+        }
+        const incoming = Array.from(fileList);
+        const remainingSlots = Math.max(0, 5 - (editExistingReceipts.length + editNewReceipts.length));
+        if (remainingSlots <= 0) {
+            setEditError('Maksimal 5 lampiran foto/PDF per transaksi pembelian.');
+            return;
+        }
+        const valid: File[] = [];
+        let rejectedSize = false;
+        let rejectedType = false;
+        for (const f of incoming) {
+            const okType = /^(image\/(jpeg|png|webp)|application\/pdf)$/i.test(f.type) || /\.(jpe?g|png|webp|pdf)$/i.test(f.name);
+            if (!okType) {
+                rejectedType = true;
+                continue;
+            }
+            if (f.size > 5 * 1024 * 1024) {
+                rejectedSize = true;
+                continue;
+            }
+            valid.push(f);
+        }
+        if (rejectedType) {
+            setEditError('Format file harus JPG, PNG, WEBP, atau PDF.');
+        } else if (rejectedSize) {
+            setEditError('Ukuran tiap file maksimal 5 MB.');
+        } else if (valid.length > remainingSlots) {
+            setEditError(`Hanya ${remainingSlots} file lagi yang dapat ditambahkan (maks. 5 file).`);
+        } else {
+            setEditError(null);
+        }
+        if (valid.length > 0) {
+            setEditNewReceipts((prev) => [...prev, ...valid.slice(0, remainingSlots)]);
+        }
+    };
+
     const openEditPurchase = (p: PurchaseRecord) => {
+        setEditSupplierId(p.supplier_id ? String(p.supplier_id) : '');
         setEditSupplierName(p.supplier_name);
         setEditDate(p.purchase_date);
         setEditInvoice(p.invoice_number ?? '');
+        setEditAccountId(p.account_id ? String(p.account_id) : (accounts[0]?.id ? String(accounts[0].id) : ''));
+        setEditDueDate(p.due_date ?? '');
+        setEditDiscountType('fixed');
+        setEditDiscountValue(p.discount_amount || 0);
         setEditNotes(p.notes ?? '');
         setEditExistingReceipts(p.receipt_urls?.length ? p.receipt_urls : p.receipt_url ? [p.receipt_url] : []);
         setEditNewReceipts([]);
+        setEditError(null);
+        setEditDragOver(false);
         setEditItems(
             p.items.map((it) => ({
                 material_name: it.material_name,
@@ -605,12 +727,24 @@ export default function ConstructionPurchasesIndex({
         if (!editPurchase || editItems.length === 0) {
             return;
         }
+        setEditError(null);
         setEditSubmitting(true);
         const fd = new FormData();
         fd.append('_method', 'put');
+        if (editSupplierId) {
+            fd.append('supplier_id', editSupplierId);
+        }
         fd.append('supplier_name', editSupplierName.trim());
         fd.append('purchase_date', editDate);
         fd.append('invoice_number', editInvoice.trim());
+        if (editPurchase.payment_type === 'cash' && editAccountId) {
+            fd.append('account_id', editAccountId);
+        }
+        if (editPurchase.payment_type === 'credit' && editDueDate) {
+            fd.append('due_date', editDueDate);
+        }
+        fd.append('discount_type', editDiscountType);
+        fd.append('discount_value', String(editDiscountValue || 0));
         fd.append('notes', editNotes.trim());
         editExistingReceipts.forEach((url) => fd.append('existing_receipt_urls[]', url));
         editNewReceipts.forEach((file) => fd.append('receipts[]', file));
@@ -624,7 +758,12 @@ export default function ConstructionPurchasesIndex({
         });
         router.post(route('construction.purchases.update', editPurchase.id), fd, {
             preserveScroll: true,
+            forceFormData: true,
             onSuccess: () => setEditPurchaseId(null),
+            onError: (errors) => {
+                const firstErr = Object.values(errors)[0];
+                setEditError(typeof firstErr === 'string' ? firstErr : 'Gagal menyimpan perubahan. Periksa kembali isian Anda.');
+            },
             onFinish: () => setEditSubmitting(false),
         });
     };
@@ -2915,7 +3054,9 @@ export default function ConstructionPurchasesIndex({
                                         className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
                                     >
                                         <Pencil className="h-3.5 w-3.5" />
-                                        Edit
+                                        {(detailPurchase.receipt_urls?.length ?? 0) === 0 && !detailPurchase.receipt_url
+                                            ? 'Edit / Upload Nota'
+                                            : 'Edit'}
                                     </button>
                                     <button
                                         type="button"
@@ -2933,64 +3074,130 @@ export default function ConstructionPurchasesIndex({
 
             {/* MODAL: Edit Transaksi Pembelian */}
             {editPurchase && (
-                <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]">
+                <div
+                    onClick={() => !editSubmitting && setEditPurchaseId(null)}
+                    className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+                >
                     <form
                         onSubmit={submitEditPurchase}
-                        className="flex max-h-[92vh] w-full max-w-[680px] flex-col overflow-hidden rounded-2xl bg-[#EDF1F7] shadow-2xl"
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-[#EDF1F7] shadow-2xl"
                     >
-                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3">
-                            <div>
-                                <h3 className="text-[17px] font-bold text-slate-900">Edit Transaksi Pembelian</h3>
-                                <p className="text-xs text-slate-500">{editPurchase.ref_no}</p>
+                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3.5">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-amber-600 shadow-2xs">
+                                    <Pencil className="h-4.5 w-4.5" />
+                                </span>
+                                <div>
+                                    <h3 className="text-[17px] font-bold tracking-tight text-slate-900">
+                                        Edit Pembelian {editPurchase.ref_no}
+                                    </h3>
+                                    <p className="mt-0.5 text-[11.5px] text-slate-500">
+                                        Perbarui rincian item, tanggal, supplier, atau foto nota. Mutasi kas/hutang ikut tersinkron otomatis.
+                                    </p>
+                                </div>
                             </div>
                             <button
                                 type="button"
+                                disabled={editSubmitting}
                                 onClick={() => setEditPurchaseId(null)}
-                                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300/70 bg-white text-slate-500 hover:text-slate-800"
+                                aria-label="Tutup modal edit"
+                                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300/70 bg-white text-slate-500 transition hover:text-slate-800"
                             >
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
 
-                        <div className="flex-1 space-y-3 overflow-y-auto px-6 pb-4">
-                            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/70 bg-white p-4 sm:grid-cols-3">
+                        <div className="flex-1 space-y-3.5 overflow-y-auto px-6 pb-4">
+                            {editError && (
+                                <div className="rounded-[10px] border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
+                                    {editError}
+                                </div>
+                            )}
+
+                            {/* Card 1: Informasi Transaksi */}
+                            <div className="grid grid-cols-1 gap-4 rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs sm:grid-cols-2">
                                 <div>
-                                    <label className={LABEL_CLASS}>Supplier *</label>
+                                    <label className={LABEL_CLASS}>
+                                        Supplier <span className="text-rose-500">*</span>
+                                    </label>
                                     <input
                                         type="text"
+                                        list="global-edit-suppliers-list"
                                         required
                                         value={editSupplierName}
-                                        onChange={(e) => setEditSupplierName(e.target.value)}
+                                        onChange={(e) => {
+                                            const val = e.target.value;
+                                            setEditSupplierName(val);
+                                            const match = suppliers.find((s) => s.name === val);
+                                            setEditSupplierId(match ? String(match.id) : '');
+                                        }}
+                                        placeholder="Nama toko / supplier..."
                                         className={INPUT_CLASS}
+                                    />
+                                    <datalist id="global-edit-suppliers-list">
+                                        {suppliers.map((s) => (
+                                            <option key={s.id} value={s.name} />
+                                        ))}
+                                    </datalist>
+                                </div>
+                                <div>
+                                    <label className={LABEL_CLASS}>
+                                        Tanggal Transaksi <span className="text-rose-500">*</span>
+                                    </label>
+                                    <ConstructionDatePicker
+                                        required
+                                        value={editDate}
+                                        onChange={setEditDate}
+                                        className="h-10 rounded-[8px] border-slate-200/90 bg-slate-50/70"
                                     />
                                 </div>
                                 <div>
-                                    <label className={LABEL_CLASS}>Tanggal *</label>
-                                    <ConstructionDatePicker value={editDate} onChange={setEditDate} />
-                                </div>
-                                <div>
-                                    <label className={LABEL_CLASS}>No. Invoice</label>
+                                    <label className={LABEL_CLASS}>Nomor Invoice / POS</label>
                                     <input
                                         type="text"
                                         value={editInvoice}
                                         onChange={(e) => setEditInvoice(e.target.value)}
+                                        placeholder="INV-XXX-XXXX"
                                         className={INPUT_CLASS}
                                     />
                                 </div>
-                                <div className="sm:col-span-3">
-                                    <label className={LABEL_CLASS}>Catatan</label>
-                                    <input
-                                        type="text"
-                                        value={editNotes}
-                                        onChange={(e) => setEditNotes(e.target.value)}
-                                        className={INPUT_CLASS}
-                                    />
-                                </div>
+                                {editPurchase.payment_type === 'cash' ? (
+                                    <div>
+                                        <label className={LABEL_CLASS}>Sumber Dana (Kas/Bank)</label>
+                                        <div className="relative">
+                                            <select
+                                                value={editAccountId}
+                                                onChange={(e) => setEditAccountId(e.target.value)}
+                                                className={SELECT_CLASS}
+                                            >
+                                                {accounts.map((a) => (
+                                                    <option key={a.id} value={String(a.id)}>
+                                                        {a.code} · {a.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div>
+                                        <label className={LABEL_CLASS}>Jatuh Tempo</label>
+                                        <ConstructionDatePicker
+                                            value={editDueDate}
+                                            onChange={setEditDueDate}
+                                            className="h-10 rounded-[8px] border-slate-200/90 bg-slate-50/70"
+                                        />
+                                    </div>
+                                )}
                             </div>
 
-                            <div className="space-y-2 rounded-xl border border-slate-200/70 bg-white p-4">
-                                <div className="flex items-center justify-between">
-                                    <h4 className="text-xs font-bold text-slate-800">Item Barang</h4>
+                            {/* Card 2: Rincian Item */}
+                            <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                <div className="mb-3 flex items-center justify-between gap-2">
+                                    <h4 className="text-[13px] font-bold text-slate-800">
+                                        Rincian Item ({editItems.length})
+                                    </h4>
                                     <button
                                         type="button"
                                         onClick={() =>
@@ -2999,75 +3206,262 @@ export default function ConstructionPurchasesIndex({
                                                 { material_name: '', category: 'Material', quantity: 1, unit: 'Pcs', unit_price: 0, discount_amount: 0 },
                                             ])
                                         }
-                                        className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                        className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-blue-200 bg-blue-50/70 px-2.5 text-[11px] font-semibold text-blue-700 transition hover:bg-blue-100"
                                     >
-                                        <Plus className="h-3 w-3" />
-                                        Tambah Item
+                                        <Plus className="h-3.5 w-3.5" />
+                                        Tambah Baris
                                     </button>
                                 </div>
-                                {editItems.map((it, idx) => (
-                                    <div key={`ed-it-${idx}`} className="grid grid-cols-12 items-center gap-2">
-                                        <input
-                                            type="text"
-                                            required
-                                            value={it.material_name}
-                                            onChange={(e) =>
-                                                setEditItems((prev) =>
-                                                    prev.map((x, k) => (k === idx ? { ...x, material_name: e.target.value } : x)),
-                                                )
-                                            }
-                                            className="col-span-5 h-9 rounded-[8px] border border-slate-200 bg-slate-50/70 px-2.5 text-xs"
-                                        />
-                                        <input
-                                            type="number"
-                                            min={0.01}
-                                            step="0.01"
-                                            value={it.quantity}
-                                            onChange={(e) =>
-                                                setEditItems((prev) =>
-                                                    prev.map((x, k) => (k === idx ? { ...x, quantity: Number(e.target.value || 0) } : x)),
-                                                )
-                                            }
-                                            className="font-num col-span-2 h-9 rounded-[8px] border border-slate-200 bg-slate-50/70 px-2 text-xs"
-                                        />
-                                        <input
-                                            type="text"
-                                            value={it.unit}
-                                            onChange={(e) =>
-                                                setEditItems((prev) =>
-                                                    prev.map((x, k) => (k === idx ? { ...x, unit: e.target.value } : x)),
-                                                )
-                                            }
-                                            className="col-span-1 h-9 rounded-[8px] border border-slate-200 bg-slate-50/70 px-2 text-xs"
-                                        />
-                                        <div className="col-span-3">
-                                            <RupiahInput
-                                                value={it.unit_price}
-                                                onValueChange={(val) =>
+
+                                <div className="mb-1.5 hidden grid-cols-12 gap-2 px-2.5 text-[10.5px] font-bold tracking-wider text-slate-400 uppercase sm:grid">
+                                    <span className="col-span-4">Nama Material</span>
+                                    <span className="col-span-2">Qty</span>
+                                    <span className="col-span-2">Satuan</span>
+                                    <span className="col-span-3">Harga Satuan</span>
+                                    <span className="col-span-1 text-center">Aksi</span>
+                                </div>
+
+                                <div className="space-y-2">
+                                    {editItems.map((it, idx) => (
+                                        <div
+                                            key={`ed-it-${idx}`}
+                                            className="grid grid-cols-12 items-center gap-2 rounded-[10px] border border-slate-200/70 bg-[#F8FAFC] p-2.5"
+                                        >
+                                            <input
+                                                type="text"
+                                                required
+                                                placeholder="Nama material"
+                                                value={it.material_name}
+                                                onChange={(e) =>
                                                     setEditItems((prev) =>
-                                                        prev.map((x, k) => (k === idx ? { ...x, unit_price: val } : x)),
+                                                        prev.map((x, k) => (k === idx ? { ...x, material_name: e.target.value } : x)),
                                                     )
                                                 }
-                                                className="h-9 w-full rounded-[8px] border border-slate-200 bg-slate-50/70 px-2 text-xs font-semibold"
+                                                className="col-span-12 h-9 rounded-[8px] border border-slate-200/90 bg-white px-2.5 text-xs font-medium text-slate-800 outline-none focus:border-blue-500 sm:col-span-4"
+                                            />
+                                            <input
+                                                type="number"
+                                                min={0.01}
+                                                step="0.01"
+                                                required
+                                                value={it.quantity}
+                                                onChange={(e) =>
+                                                    setEditItems((prev) =>
+                                                        prev.map((x, k) => (k === idx ? { ...x, quantity: Number(e.target.value || 0) } : x)),
+                                                    )
+                                                }
+                                                className="font-num col-span-3 h-9 rounded-[8px] border border-slate-200/90 bg-white px-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 sm:col-span-2"
+                                            />
+                                            <input
+                                                type="text"
+                                                required
+                                                placeholder="Satuan"
+                                                value={it.unit}
+                                                onChange={(e) =>
+                                                    setEditItems((prev) =>
+                                                        prev.map((x, k) => (k === idx ? { ...x, unit: e.target.value } : x)),
+                                                    )
+                                                }
+                                                className="col-span-4 h-9 rounded-[8px] border border-slate-200/90 bg-white px-2.5 text-xs font-medium text-slate-800 outline-none focus:border-blue-500 sm:col-span-2"
+                                            />
+                                            <div className="col-span-4 sm:col-span-3">
+                                                <RupiahInput
+                                                    min={0}
+                                                    value={it.unit_price}
+                                                    onValueChange={(val) =>
+                                                        setEditItems((prev) =>
+                                                            prev.map((x, k) => (k === idx ? { ...x, unit_price: val } : x)),
+                                                        )
+                                                    }
+                                                    className="h-9 w-full rounded-[8px] border border-slate-200/90 bg-white px-2 text-xs font-semibold text-slate-900"
+                                                />
+                                            </div>
+                                            <button
+                                                type="button"
+                                                disabled={editItems.length <= 1}
+                                                onClick={() =>
+                                                    setEditItems((prev) => (prev.length === 1 ? prev : prev.filter((_, k) => k !== idx)))
+                                                }
+                                                aria-label="Hapus baris item"
+                                                className="col-span-1 flex h-9 w-full items-center justify-center rounded-[8px] text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30"
+                                            >
+                                                <Trash2 className="h-3.5 w-3.5" />
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs">
+                                    <div className="flex items-center gap-2">
+                                        <span className="font-medium text-slate-500">Diskon Global:</span>
+                                        <div className="flex h-9 w-40 items-center overflow-hidden rounded-[8px] border border-slate-200/90 bg-slate-50/70 px-2.5">
+                                            {editDiscountType === 'fixed' ? (
+                                                <RupiahInput
+                                                    hidePrefix
+                                                    min={0}
+                                                    value={editDiscountValue}
+                                                    onValueChange={setEditDiscountValue}
+                                                    className="w-full min-w-0 bg-transparent text-xs font-semibold outline-none"
+                                                />
+                                            ) : (
+                                                <input
+                                                    type="number"
+                                                    min={0}
+                                                    max={100}
+                                                    value={editDiscountValue}
+                                                    onChange={(e) => setEditDiscountValue(Number(e.target.value) || 0)}
+                                                    className="font-num w-full min-w-0 bg-transparent text-xs font-semibold outline-none"
+                                                />
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => setEditDiscountType((m) => (m === 'fixed' ? 'percent' : 'fixed'))}
+                                                className="ml-1 shrink-0 rounded-[5px] border border-blue-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-blue-700"
+                                            >
+                                                {editDiscountType === 'fixed' ? 'Rp' : '%'}
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div className="text-right">
+                                        <span className="text-slate-500">Total Baru: </span>
+                                        <strong className="font-num text-[15px] text-[#0F3278]">
+                                            {formatRp(editGrandTotal)}
+                                        </strong>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Card 3: Foto Nota / Bukti Pembelian & Catatan */}
+                            <div className="space-y-4 rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                <div>
+                                    <div className="mb-2 flex items-center justify-between gap-2">
+                                        <label className="text-[12.5px] font-bold text-slate-800">
+                                            Foto Nota / Bukti Pembelian ({editExistingReceipts.length + editNewReceipts.length}/5)
+                                        </label>
+                                        <span className="text-[10.5px] text-slate-400">
+                                            JPG, PNG, WEBP, PDF · maks. 5 MB/file
+                                        </span>
+                                    </div>
+
+                                    <div
+                                        onDragOver={(e) => {
+                                            e.preventDefault();
+                                            setEditDragOver(true);
+                                        }}
+                                        onDragLeave={() => setEditDragOver(false)}
+                                        onDrop={(e) => {
+                                            e.preventDefault();
+                                            setEditDragOver(false);
+                                            appendEditFiles(e.dataTransfer.files);
+                                        }}
+                                        className={cn(
+                                            'rounded-[10px] border border-dashed p-3.5 transition',
+                                            editDragOver
+                                                ? 'border-blue-500 bg-blue-50/70'
+                                                : 'border-slate-300 bg-[#F8FAFC]',
+                                        )}
+                                    >
+                                        <div className="flex flex-wrap items-center gap-2.5">
+                                            {editExistingReceipts.map((url, idx) => (
+                                                <div
+                                                    key={`${url}-${idx}`}
+                                                    className="group relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[8px] border border-slate-200 bg-white"
+                                                >
+                                                    {isImageUrl(url) ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setLightboxUrl(url)}
+                                                            className="h-full w-full"
+                                                            title="Klik untuk perbesar"
+                                                        >
+                                                            <img src={url} alt={`Nota ${idx + 1}`} className="h-full w-full object-cover" />
+                                                        </button>
+                                                    ) : (
+                                                        <a
+                                                            href={url}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                            className="flex flex-col items-center px-1 text-center text-rose-500"
+                                                        >
+                                                            <FileText className="h-6 w-6" />
+                                                            <span className="mt-1 text-[9px] font-semibold text-slate-600">PDF</span>
+                                                        </a>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setEditExistingReceipts((prev) => prev.filter((_, i) => i !== idx))
+                                                        }
+                                                        aria-label="Hapus nota"
+                                                        className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-white shadow-xs transition hover:bg-rose-700"
+                                                    >
+                                                        <X className="h-3 w-3" />
+                                                    </button>
+                                                </div>
+                                            ))}
+
+                                            {editNewReceipts.map((f, idx) => (
+                                                <EditFileThumb
+                                                    key={`${f.name}-${idx}`}
+                                                    file={f}
+                                                    onRemove={() =>
+                                                        setEditNewReceipts((prev) => prev.filter((_, i) => i !== idx))
+                                                    }
+                                                />
+                                            ))}
+
+                                            {editExistingReceipts.length + editNewReceipts.length < 5 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => editFileInputRef.current?.click()}
+                                                    className={cn(
+                                                        'flex flex-col items-center justify-center rounded-[8px] border border-dashed border-blue-300 bg-white text-blue-600 transition hover:border-blue-500 hover:bg-blue-50/50',
+                                                        editExistingReceipts.length + editNewReceipts.length === 0
+                                                            ? 'h-20 w-full flex-row gap-2.5 px-4'
+                                                            : 'h-20 w-24',
+                                                    )}
+                                                >
+                                                    <UploadCloud className="h-5 w-5 shrink-0" />
+                                                    <span className="text-center text-[11px] font-semibold">
+                                                        {editExistingReceipts.length + editNewReceipts.length === 0
+                                                            ? 'Klik atau tarik foto nota ke sini untuk mengunggah'
+                                                            : 'Tambah Foto'}
+                                                    </span>
+                                                </button>
+                                            )}
+
+                                            <input
+                                                ref={editFileInputRef}
+                                                type="file"
+                                                multiple
+                                                accept=".png,.jpg,.jpeg,.webp,.pdf"
+                                                onChange={(e) => {
+                                                    appendEditFiles(e.target.files);
+                                                    e.target.value = '';
+                                                }}
+                                                className="hidden"
                                             />
                                         </div>
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setEditItems((prev) => (prev.length === 1 ? prev : prev.filter((_, k) => k !== idx)))
-                                            }
-                                            className="col-span-1 flex h-8 w-full items-center justify-center rounded-[6px] text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                                        >
-                                            <Trash2 className="h-3.5 w-3.5" />
-                                        </button>
                                     </div>
-                                ))}
+                                </div>
+
+                                <div>
+                                    <label className={LABEL_CLASS}>Catatan</label>
+                                    <textarea
+                                        rows={2}
+                                        value={editNotes}
+                                        onChange={(e) => setEditNotes(e.target.value)}
+                                        placeholder="Catatan tambahan transaksi..."
+                                        className="w-full rounded-[8px] border border-slate-200/90 bg-slate-50/70 px-3 py-2 text-[12.5px] font-medium text-slate-800 placeholder:font-normal placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15"
+                                    />
+                                </div>
                             </div>
                         </div>
 
                         <div className="flex items-center justify-end gap-2 border-t border-slate-200/80 bg-[#F4F7FB] px-6 py-3.5">
                             <button
                                 type="button"
+                                disabled={editSubmitting}
                                 onClick={() => setEditPurchaseId(null)}
                                 className="inline-flex h-9 items-center rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                             >
@@ -3076,7 +3470,7 @@ export default function ConstructionPurchasesIndex({
                             <button
                                 type="submit"
                                 disabled={editSubmitting}
-                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white disabled:opacity-50"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-50"
                             >
                                 <Check className="h-3.5 w-3.5" />
                                 {editSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
