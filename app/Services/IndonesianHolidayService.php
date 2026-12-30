@@ -254,7 +254,7 @@ class IndonesianHolidayService
     /**
      * Map all attendance-locking holiday dates (Y-m-d) within [$rangeStart, $rangeEnd] in one query.
      *
-     * @return array<string, array{date: string, name: string, kind: 'national'|'studio', source_label: string}>
+     * @return array<string, array{date: string, name: string, kind: 'national'|'studio', source_label: string, event_id?: int}>
      */
     public static function attendanceHolidaysInRange(Carbon $rangeStart, Carbon $rangeEnd): array
     {
@@ -290,7 +290,8 @@ class IndonesianHolidayService
                             'date' => $dateStr,
                             'name' => $event->title,
                             'kind' => 'studio',
-                            'source_label' => 'Libur Studio (Kalender)',
+                            'source_label' => 'Libur Dadakan / Studio',
+                            'event_id' => $event->id,
                         ];
                     }
                 }

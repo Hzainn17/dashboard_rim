@@ -303,6 +303,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::get('/attendance/monitoring', [AttendanceController::class, 'monitoring'])->name('attendance.monitoring');
         Route::post('/attendance/monitoring/adjust', [AttendanceController::class, 'manualAdjust'])->name('attendance.monitoring.adjust');
+        Route::post('/attendance/monitoring/holidays', [AttendanceController::class, 'storeHoliday'])->name('attendance.monitoring.holidays.store');
+        Route::delete('/attendance/monitoring/holidays/{event}', [AttendanceController::class, 'destroyHoliday'])->name('attendance.monitoring.holidays.destroy');
         Route::get('/attendance/monitoring/export', [AttendanceController::class, 'exportCsv'])->name('attendance.monitoring.export');
 
         // Payroll Management

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\UserRole;
 use App\Models\ActivityLog;
 use App\Models\Attendance;
+use App\Models\CalendarEvent;
 use App\Models\LeaveRequest;
 use App\Models\OfficeSetting;
 use App\Models\Overtime;
@@ -190,7 +191,12 @@ class AttendanceController extends Controller
                 'overtime_cooldown_minutes' => $officeSetting->overtime_cooldown_minutes,
             ],
             'isWeekendToday' => $user->isOffDay($today),
+            'isFieldWorker' => $user->isFieldWorker(),
             'todayHoliday' => IndonesianHolidayService::attendanceHolidayForDate($today),
+            'attendanceHolidays' => IndonesianHolidayService::attendanceHolidaysInRange(
+                $today->copy()->subYear()->startOfYear(),
+                $today->copy()->addYear()->endOfYear(),
+            ),
             'canSimulateWeekend' => app()->isLocal(),
             'todayDate' => $today->format('Y-m-d'),
         ]);
@@ -1694,6 +1700,26 @@ class AttendanceController extends Controller
             ->orderBy('name')
             ->get();
 
+        $periodMonthEnd = $periodMonthStart->copy()->endOfMonth()->endOfDay();
+        $monthHolidays = IndonesianHolidayService::attendanceHolidaysInRange($periodMonthStart, $periodMonthEnd);
+        $yearStart = Carbon::create($year, 1, 1)->startOfDay();
+        $yearEnd = Carbon::create($year, 12, 31)->endOfDay();
+        $customHolidays = CalendarEvent::query()
+            ->where('type', 'holiday')
+            ->where('start_at', '<=', $yearEnd)
+            ->where('end_at', '>=', $yearStart)
+            ->orderByDesc('start_at')
+            ->get(['id', 'title', 'description', 'start_at', 'end_at'])
+            ->map(fn (CalendarEvent $ev): array => [
+                'id' => $ev->id,
+                'title' => $ev->title,
+                'description' => $ev->description,
+                'start_date' => $ev->start_at->format('Y-m-d'),
+                'end_date' => $ev->end_at->format('Y-m-d'),
+                'in_viewed_month' => $ev->start_at->lte($periodMonthEnd) && $ev->end_at->gte($periodMonthStart),
+            ])
+            ->values();
+
         return Inertia::render('Attendance/Monitoring', [
             'todayTracker' => [
                 'office_present' => $officePresent,
@@ -1703,6 +1729,8 @@ class AttendanceController extends Controller
                 'total_team' => $users->count(),
             ],
             'todayHoliday' => IndonesianHolidayService::attendanceHolidayForDate($today),
+            'monthHolidays' => $monthHolidays,
+            'customHolidays' => $customHolidays,
             'todayLatePermits' => $todayLatePermits,
             'monthlyRecap' => $monthlyRecap->values(),
             'paydaySchedule' => $paydaySchedule,
@@ -2489,6 +2517,72 @@ class AttendanceController extends Controller
         $cache[$user->id] = $user->photo_url ?: $user->resolvedPortraitUrl();
 
         return $cache[$user->id];
+    }
+
+    /**
+     * Create a custom sudden/studio holiday ("Libur Dadakan") synced with CalendarEvent.
+     */
+    public function storeHoliday(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:160'],
+            'start_date' => ['required', 'date'],
+            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
+            'description' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $title = trim($validated['title']);
+        $description = isset($validated['description']) && trim($validated['description']) !== ''
+            ? trim($validated['description'])
+            : null;
+        $startAt = Carbon::parse($validated['start_date'])->startOfDay();
+        $endAt = Carbon::parse($validated['end_date'] ?: $validated['start_date'])->endOfDay();
+
+        $event = CalendarEvent::query()->create([
+            'title' => $title,
+            'description' => $description,
+            'type' => 'holiday',
+            'start_at' => $startAt,
+            'end_at' => $endAt,
+            'is_all_day' => true,
+            'created_by' => $request->user()->id,
+        ]);
+
+        $dateLabel = $startAt->toDateString() === $endAt->toDateString()
+            ? $startAt->toDateString()
+            : "{$startAt->toDateString()} s/d {$endAt->toDateString()}";
+
+        ActivityLog::record(
+            action: 'attendance.holiday.created',
+            description: "Menambahkan libur dadakan: {$event->title} ({$dateLabel})",
+            reference: $event,
+            user: $request->user(),
+        );
+
+        return redirect()->back()->with('success', "Libur dadakan \"{$event->title}\" berhasil ditambahkan dan aktif di kalender presensi.");
+    }
+
+    /**
+     * Delete a custom sudden/studio holiday ("Libur Dadakan").
+     */
+    public function destroyHoliday(Request $request, CalendarEvent $event): RedirectResponse
+    {
+        if ($event->type !== 'holiday') {
+            abort(404);
+        }
+
+        $title = $event->title;
+        $dateLabel = $event->start_at->toDateString();
+        $event->delete();
+
+        ActivityLog::record(
+            action: 'attendance.holiday.deleted',
+            description: "Menghapus libur dadakan: {$title} ({$dateLabel})",
+            reference: null,
+            user: $request->user(),
+        );
+
+        return redirect()->back()->with('success', "Libur dadakan \"{$title}\" berhasil dihapus.");
     }
 
     /**

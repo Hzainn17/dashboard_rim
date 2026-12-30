@@ -35,10 +35,19 @@ export type PersonalAttendanceRecord = {
     notes?: string | null;
 };
 
+export type AttendanceHolidayItem = {
+    date: string; // YYYY-MM-DD
+    name: string;
+    kind: 'national' | 'studio';
+    source_label: string;
+    event_id?: number;
+};
+
 interface PersonalAttendanceCalendarProps {
     history: PersonalAttendanceRecord[];
     todayDate: string; // YYYY-MM-DD
     isFieldWorker?: boolean;
+    holidays?: Record<string, AttendanceHolidayItem>;
 }
 
 const DAY_HEADERS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
@@ -126,10 +135,19 @@ function formatFullDateId(iso: string): string {
     });
 }
 
+function formatShortDateId(iso: string): string {
+    return new Date(`${iso}T00:00:00Z`).toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        timeZone: 'UTC',
+    });
+}
+
 export function PersonalAttendanceCalendar({
     history,
     todayDate,
     isFieldWorker = false,
+    holidays = {},
 }: PersonalAttendanceCalendarProps) {
     const initialParts = todayDate.split('-').map(Number);
     const [viewYear, setViewYear] = useState<number>(initialParts[0] || new Date().getFullYear());
@@ -200,6 +218,13 @@ export function PersonalAttendanceCalendar({
         return { total: inMonth.length, hadir, kurangJam, izin };
     }, [history, viewYear, viewMonth]);
 
+    const monthHolidaysList = useMemo(() => {
+        const prefix = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-`;
+        return Object.values(holidays)
+            .filter((h) => h.date.startsWith(prefix))
+            .sort((a, b) => a.date.localeCompare(b.date));
+    }, [holidays, viewYear, viewMonth]);
+
     const shiftMonth = (delta: number) => {
         const next = new Date(Date.UTC(viewYear, viewMonth + delta, 1));
         const nextY = next.getUTCFullYear();
@@ -221,6 +246,9 @@ export function PersonalAttendanceCalendar({
     };
 
     const selectedRecord = recordMap.get(selectedIso) ?? null;
+    const selectedHoliday = holidays[selectedIso] ?? null;
+    const selectedDow = new Date(`${selectedIso}T00:00:00Z`).getUTCDay();
+    const selectedIsOffDay = isFieldWorker ? selectedDow === 0 : selectedDow === 0 || selectedDow === 6;
     const selectedMeta = selectedRecord
         ? (STATUS_META[selectedRecord.status] ?? {
               label: selectedRecord.status,
@@ -270,6 +298,15 @@ export function PersonalAttendanceCalendar({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 font-medium text-slate-600">
+                            {isFieldWorker ? 'Libur: Minggu (Lapangan)' : 'Libur: Sab–Min (Studio)'}
+                        </span>
+                        {monthHolidaysList.length > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 font-semibold text-rose-700 ring-1 ring-rose-200/80">
+                                <span className="size-1.5 rounded-full bg-rose-500" />
+                                {monthHolidaysList.length} Tanggal Merah
+                            </span>
+                        )}
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-800">
                             <span className="size-1.5 rounded-full bg-emerald-500" />
                             {monthStats.hadir} Hadir
@@ -297,7 +334,7 @@ export function PersonalAttendanceCalendar({
                             className={cn(
                                 'py-1 text-center text-[11px] font-semibold uppercase tracking-wider',
                                 idx === 6 || (!isFieldWorker && idx === 5)
-                                    ? 'text-muted-foreground/60'
+                                    ? 'text-rose-600'
                                     : 'text-muted-foreground',
                             )}
                         >
@@ -318,21 +355,37 @@ export function PersonalAttendanceCalendar({
 
                         const rec = recordMap.get(cell.iso);
                         const meta = rec ? STATUS_META[rec.status] : null;
+                        const holiday = holidays[cell.iso] ?? null;
                         const isToday = cell.iso === todayDate;
                         const isSelected = cell.iso === selectedIso;
+
+                        const cellTooltip = holiday
+                            ? `${holiday.kind === 'national' ? 'Libur Nasional' : 'Libur Dadakan'}: ${holiday.name}${rec ? ` (${meta?.label ?? rec.status})` : ''}`
+                            : rec
+                              ? `${meta?.label ?? rec.status}${rec.check_in_time ? ` · ${rec.check_in_time}` : ''}`
+                              : cell.isOffDay
+                                ? isFieldWorker
+                                    ? 'Libur Akhir Pekan (Karyawan Lapangan: Minggu)'
+                                    : 'Libur Akhir Pekan (Karyawan Studio: Sabtu & Minggu)'
+                                : undefined;
 
                         return (
                             <button
                                 key={cell.iso}
                                 type="button"
+                                title={cellTooltip}
                                 onClick={() => setSelectedIso(cell.iso!)}
                                 className={cn(
                                     'relative flex h-14 flex-col justify-between rounded-lg border p-1.5 text-left transition sm:h-16 sm:p-2',
                                     meta
                                         ? meta.cellBg
-                                        : cell.isOffDay
-                                        ? 'border-transparent bg-muted/30 text-muted-foreground/70 hover:border-border'
-                                        : 'border-border/60 bg-background hover:border-foreground/30 hover:bg-muted/20',
+                                        : holiday?.kind === 'national'
+                                          ? 'border-rose-200 bg-rose-50/90 hover:border-rose-400'
+                                          : holiday?.kind === 'studio'
+                                            ? 'border-dashed border-rose-300 bg-rose-50/85 hover:border-rose-400'
+                                            : cell.isOffDay
+                                              ? 'border-rose-200/60 bg-rose-50/40 hover:border-rose-300'
+                                              : 'border-border/60 bg-background hover:border-foreground/30 hover:bg-muted/20',
                                     isSelected && 'ring-2 ring-[#46797b] ring-offset-1',
                                 )}
                             >
@@ -342,20 +395,37 @@ export function PersonalAttendanceCalendar({
                                             'inline-flex size-5 items-center justify-center rounded-full font-mono text-[11px] font-semibold tabular-nums',
                                             isToday
                                                 ? 'bg-[#46797b] text-white'
-                                                : 'text-foreground',
+                                                : holiday
+                                                  ? 'text-rose-600'
+                                                  : cell.isOffDay && !rec
+                                                    ? 'text-rose-500'
+                                                    : 'text-foreground',
                                         )}
                                     >
                                         {cell.day}
                                     </span>
-                                    {meta && (
-                                        <span
-                                            className={cn(
-                                                'size-2 shrink-0 rounded-full',
-                                                meta.dot,
-                                            )}
-                                            aria-hidden="true"
-                                        />
-                                    )}
+                                    <div className="flex shrink-0 items-center gap-0.5">
+                                        {holiday && (
+                                            <span
+                                                className={cn(
+                                                    'size-2 shrink-0 rounded-full',
+                                                    holiday.kind === 'national'
+                                                        ? 'bg-rose-500'
+                                                        : 'bg-rose-400 ring-1 ring-rose-600/60',
+                                                )}
+                                                aria-hidden="true"
+                                            />
+                                        )}
+                                        {meta && (
+                                            <span
+                                                className={cn(
+                                                    'size-2 shrink-0 rounded-full',
+                                                    meta.dot,
+                                                )}
+                                                aria-hidden="true"
+                                            />
+                                        )}
+                                    </div>
                                 </div>
 
                                 {rec ? (
@@ -374,6 +444,19 @@ export function PersonalAttendanceCalendar({
                                             </p>
                                         )}
                                     </div>
+                                ) : holiday ? (
+                                    <div className="min-w-0">
+                                        <p className="truncate text-[9.5px] font-semibold leading-tight text-rose-700 sm:hidden">
+                                            {holiday.kind === 'national' ? 'Libur Nas.' : 'Libur'}
+                                        </p>
+                                        <p className="hidden truncate text-[9.5px] font-semibold leading-tight text-rose-700 sm:block">
+                                            {holiday.name}
+                                        </p>
+                                    </div>
+                                ) : cell.isOffDay ? (
+                                    <p className="truncate text-[9.5px] font-medium leading-tight text-rose-500/85">
+                                        Libur
+                                    </p>
                                 ) : null}
                             </button>
                         );
@@ -381,7 +464,7 @@ export function PersonalAttendanceCalendar({
                 </div>
 
                 {/* Compact Legend */}
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-[11px] text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-[11px] text-muted-foreground">
                     <span className="inline-flex items-center gap-1.5">
                         <span className="size-2 rounded-full bg-emerald-500" />
                         Hadir Penuh
@@ -398,7 +481,45 @@ export function PersonalAttendanceCalendar({
                         <span className="size-2 rounded-full bg-sky-500" />
                         Izin / Cuti / Sakit
                     </span>
+                    <span className="inline-flex items-center gap-1.5">
+                        <span className="size-2.5 rounded-sm border border-rose-200/80 bg-rose-50" />
+                        Libur Akhir Pekan ({isFieldWorker ? 'Minggu' : 'Sab–Min'})
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                        <span className="size-2 rounded-full bg-rose-500" />
+                        Tanggal Merah Nasional (tanpa Cuti Bersama)
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                        <span className="size-2.5 rounded-sm border border-dashed border-rose-400 bg-rose-50" />
+                        Libur Dadakan
+                    </span>
                 </div>
+
+                {monthHolidaysList.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-rose-200/70 bg-rose-50/60 px-3 py-2 text-[11px]">
+                        <span className="mr-1 font-semibold text-rose-700">Libur Bulan Ini:</span>
+                        {monthHolidaysList.map((h) => (
+                            <span
+                                key={h.date}
+                                className={cn(
+                                    'inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 font-medium text-rose-700 ring-1',
+                                    h.kind === 'national'
+                                        ? 'ring-rose-200'
+                                        : 'border border-dashed border-rose-300 ring-0',
+                                )}
+                            >
+                                <span className="font-mono text-[10px] font-semibold">
+                                    {formatShortDateId(h.date)}
+                                </span>
+                                <span className="text-rose-300">·</span>
+                                <span>{h.name}</span>
+                                <span className="rounded bg-rose-50 px-1 py-px text-[9px] font-semibold uppercase text-rose-600">
+                                    {h.kind === 'national' ? 'Nasional' : 'Dadakan'}
+                                </span>
+                            </span>
+                        ))}
+                    </div>
+                )}
             </div>
 
             {/* Right: Selected Day Detail Card */}
@@ -423,6 +544,27 @@ export function PersonalAttendanceCalendar({
                         </span>
                     )}
                 </div>
+
+                {selectedHoliday && (
+                    <div
+                        className={cn(
+                            'mt-3 rounded-lg border px-3 py-2.5 text-xs',
+                            selectedHoliday.kind === 'national'
+                                ? 'border-rose-200 bg-rose-50/90 text-rose-800'
+                                : 'border-dashed border-rose-300 bg-rose-50/85 text-rose-800',
+                        )}
+                    >
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-rose-600">
+                            {selectedHoliday.kind === 'national'
+                                ? 'Tanggal Merah Nasional'
+                                : 'Libur Dadakan / Studio'}
+                        </p>
+                        <p className="mt-0.5 font-semibold text-rose-900">{selectedHoliday.name}</p>
+                        <p className="mt-1 text-[11px] text-rose-700/90">
+                            Hari libur resmi — presensi terkunci otomatis.
+                        </p>
+                    </div>
+                )}
 
                 {selectedRecord ? (
                     <div className="mt-3.5 flex flex-1 flex-col gap-3 text-xs">
@@ -513,6 +655,28 @@ export function PersonalAttendanceCalendar({
                                 )}
                             </div>
                         )}
+                    </div>
+                ) : selectedHoliday ? (
+                    <div className="flex flex-1 flex-col items-center justify-center py-8 text-center">
+                        <CalendarDays className="size-8 text-rose-400" />
+                        <p className="mt-2.5 text-xs font-semibold text-rose-700">
+                            Tidak Ada Jadwal Presensi
+                        </p>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                            Anda tidak wajib presensi pada hari libur resmi ini.
+                        </p>
+                    </div>
+                ) : selectedIsOffDay ? (
+                    <div className="mt-3 flex flex-1 flex-col items-center justify-center rounded-xl border border-rose-200/70 bg-rose-50/60 px-4 py-8 text-center">
+                        <CalendarDays className="size-8 text-rose-400" />
+                        <p className="mt-2.5 text-xs font-semibold text-rose-700">
+                            Hari Libur Akhir Pekan
+                        </p>
+                        <p className="mt-1 text-[11px] leading-relaxed text-rose-700/80">
+                            {isFieldWorker
+                                ? 'Jadwal libur rutin Karyawan Lapangan (khusus hari Minggu; Sabtu hari kerja).'
+                                : 'Jadwal libur rutin Karyawan Studio (Sabtu & Minggu).'}
+                        </p>
                     </div>
                 ) : (
                     <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">

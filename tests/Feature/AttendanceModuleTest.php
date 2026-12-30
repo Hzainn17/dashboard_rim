@@ -2364,4 +2364,141 @@ class AttendanceModuleTest extends TestCase
         $this->assertDatabaseMissing('attendances', ['user_id' => $employee->id, 'date' => '2026-12-25 00:00:00']);
         $this->assertDatabaseMissing('attendances', ['user_id' => $employee->id, 'date' => '2026-12-28 00:00:00']);
     }
+
+    public function test_attendance_index_exposes_national_and_studio_holidays_excluding_cuti_bersama_and_field_worker_flag(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-10 09:00:00'));
+
+        $admin = User::factory()->superAdmin()->create();
+        $studioUser = User::factory()->create();
+        Employee::factory()->create([
+            'user_id' => $studioUser->id,
+            'work_type' => 'kantor',
+        ]);
+
+        $fieldUser = User::factory()->create();
+        Employee::factory()->create([
+            'user_id' => $fieldUser->id,
+            'work_type' => 'lapangan',
+        ]);
+
+        $customHoliday = CalendarEvent::query()->create([
+            'title' => 'Libur Dadakan Renovasi Studio',
+            'type' => 'holiday',
+            'start_at' => Carbon::parse('2026-12-18 00:00:00'),
+            'end_at' => Carbon::parse('2026-12-18 23:59:59'),
+            'is_all_day' => true,
+            'created_by' => $admin->id,
+        ]);
+
+        $this->actingAs($studioUser)
+            ->get(route('attendance.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Attendance/Index')
+                ->where('isFieldWorker', false)
+                ->has('attendanceHolidays.2026-12-25')
+                ->where('attendanceHolidays.2026-12-25.kind', 'national')
+                ->missing('attendanceHolidays.2026-12-24')
+                ->has('attendanceHolidays.2026-12-18')
+                ->where('attendanceHolidays.2026-12-18.kind', 'studio')
+                ->where('attendanceHolidays.2026-12-18.name', 'Libur Dadakan Renovasi Studio')
+                ->where('attendanceHolidays.2026-12-18.event_id', $customHoliday->id)
+            );
+
+        $this->actingAs($fieldUser)
+            ->get(route('attendance.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Attendance/Index')
+                ->where('isFieldWorker', true)
+                ->has('attendanceHolidays.2026-12-25')
+                ->missing('attendanceHolidays.2026-12-24')
+            );
+
+        Carbon::setTestNow();
+    }
+
+    public function test_super_admin_can_create_and_delete_sudden_holiday_from_monitoring_and_locks_checkin(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-15 08:00:00'));
+
+        $admin = User::factory()->superAdmin()->create();
+        $employee = User::factory()->create();
+        $office = OfficeSetting::current();
+
+        // Non-super-admin cannot create or delete sudden holidays
+        $this->actingAs($employee)
+            ->post(route('attendance.monitoring.holidays.store'), [
+                'title' => 'Libur Tidak Sah',
+                'start_date' => '2026-12-15',
+            ])
+            ->assertForbidden();
+
+        // Super admin creates a sudden holiday
+        $this->actingAs($admin)
+            ->post(route('attendance.monitoring.holidays.store'), [
+                'title' => 'Libur Dadakan Operasional',
+                'start_date' => '2026-12-15',
+                'end_date' => '2026-12-15',
+                'description' => 'Cuaca ekstrem',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $event = CalendarEvent::query()
+            ->where('type', 'holiday')
+            ->where('title', 'Libur Dadakan Operasional')
+            ->firstOrFail();
+
+        // Monitoring includes monthHolidays (excluding Cuti Bersama 2026-12-24) and customHolidays
+        $this->actingAs($admin)
+            ->get(route('attendance.monitoring', ['month' => 12, 'year' => 2026]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Attendance/Monitoring')
+                ->has('monthHolidays.2026-12-25')
+                ->where('monthHolidays.2026-12-25.kind', 'national')
+                ->missing('monthHolidays.2026-12-24')
+                ->has('monthHolidays.2026-12-15')
+                ->where('monthHolidays.2026-12-15.kind', 'studio')
+                ->where('monthHolidays.2026-12-15.event_id', $event->id)
+                ->has('customHolidays', 1)
+                ->where('customHolidays.0.id', $event->id)
+                ->where('customHolidays.0.in_viewed_month', true)
+            );
+
+        // Employee check-in is locked on that sudden holiday
+        $this->actingAs($employee)
+            ->post('/attendance/check-in', [
+                'mode' => 'office',
+                'latitude' => (float) $office->latitude,
+                'longitude' => (float) $office->longitude,
+            ])
+            ->assertSessionHas('error');
+
+        // Non-super-admin cannot delete
+        $this->actingAs($employee)
+            ->delete(route('attendance.monitoring.holidays.destroy', $event))
+            ->assertForbidden();
+
+        // Super admin deletes the sudden holiday
+        $this->actingAs($admin)
+            ->delete(route('attendance.monitoring.holidays.destroy', $event))
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('calendar_events', ['id' => $event->id]);
+
+        // Employee can now check in again
+        $this->actingAs($employee)
+            ->post('/attendance/check-in', [
+                'mode' => 'office',
+                'latitude' => (float) $office->latitude,
+                'longitude' => (float) $office->longitude,
+            ])
+            ->assertSessionHas('success');
+
+        Carbon::setTestNow();
+    }
 }

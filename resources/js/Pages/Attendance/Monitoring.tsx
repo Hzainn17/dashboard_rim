@@ -17,10 +17,12 @@ import {
     Lock,
     MessageCircle,
     PencilLine,
+    Plus,
     Search,
     Send,
     SlidersHorizontal,
     Timer,
+    Trash2,
     X,
 } from 'lucide-react';
 import { AppShell } from '@/Components/dashboard/app-shell';
@@ -156,6 +158,23 @@ type OvertimeLog = {
     status: 'approved' | 'pending' | 'rejected';
 };
 
+type MonthHolidayItem = {
+    date: string;
+    name: string;
+    kind: 'national' | 'studio';
+    source_label: string;
+    event_id?: number;
+};
+
+type CustomHolidayItem = {
+    id: number;
+    title: string;
+    description?: string | null;
+    start_date: string;
+    end_date: string;
+    in_viewed_month: boolean;
+};
+
 interface Props {
     todayTracker: {
         office_present: number;
@@ -164,13 +183,9 @@ interface Props {
         not_yet_present: number;
         total_team: number;
     };
-    todayHoliday?: {
-        date: string;
-        name: string;
-        kind: 'national' | 'studio';
-        source_label: string;
-        event_id?: number;
-    } | null;
+    todayHoliday?: MonthHolidayItem | null;
+    monthHolidays?: Record<string, MonthHolidayItem>;
+    customHolidays?: CustomHolidayItem[];
     todayLatePermits?: TodayLatePermit[];
     monthlyRecap: RecapRow[];
     paydaySchedule?: PaydayScheduleRow[];
@@ -252,6 +267,8 @@ function isIsoWeekend(dateStr: string): boolean {
 export default function AttendanceMonitoring({
     todayTracker,
     todayHoliday = null,
+    monthHolidays = {},
+    customHolidays = [],
     todayLatePermits = [],
     monthlyRecap,
     paydaySchedule = [],
@@ -278,8 +295,45 @@ export default function AttendanceMonitoring({
         dayLabel: string;
         log: RecentLog | null;
     } | null>(null);
+    const [holidayModalOpen, setHolidayModalOpen] = useState(false);
 
     const todayStr = new Date().toISOString().slice(0, 10);
+
+    const holidayForm = useForm({
+        title: '',
+        start_date: todayStr,
+        end_date: '',
+        description: '',
+    });
+
+    const monthHolidaysList = useMemo(
+        () => Object.values(monthHolidays).sort((a, b) => a.date.localeCompare(b.date)),
+        [monthHolidays],
+    );
+
+    const monthNationalHolidays = useMemo(
+        () => monthHolidaysList.filter((h) => h.kind === 'national'),
+        [monthHolidaysList],
+    );
+
+    const handleHolidaySubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        holidayForm.post(route('attendance.monitoring.holidays.store'), {
+            preserveScroll: true,
+            onSuccess: () => {
+                holidayForm.reset('title', 'end_date', 'description');
+            },
+        });
+    };
+
+    const handleDeleteHoliday = (item: CustomHolidayItem) => {
+        if (!window.confirm(`Hapus libur dadakan "${item.title}" (${item.start_date})?`)) {
+            return;
+        }
+        router.delete(route('attendance.monitoring.holidays.destroy', item.id), {
+            preserveScroll: true,
+        });
+    };
 
     const weekdayShorts = ['Mg', 'Sn', 'Sl', 'Rb', 'Km', 'Jm', 'Sb'];
     const daysInMonth = useMemo(() => {
@@ -1584,33 +1638,43 @@ export default function AttendanceMonitoring({
                             </div>
 
                             {logTab === 'attendance' && (
-                                <div className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 bg-[#F6F8F9] p-0.5 text-[11px]">
+                                <div className="flex flex-wrap items-center gap-2">
                                     <button
                                         type="button"
-                                        onClick={() => setAttendanceView('calendar')}
-                                        className={cn(
-                                            'inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold transition-colors',
-                                            attendanceView === 'calendar'
-                                                ? 'bg-white text-[#151A1C] shadow-sm'
-                                                : 'text-slate-500 hover:text-[#151A1C]',
-                                        )}
+                                        onClick={() => setHolidayModalOpen(true)}
+                                        className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100"
                                     >
-                                        <CalendarDays className="size-3" />
-                                        Kalender
+                                        <Plus className="size-3.5" />
+                                        Atur Libur Dadakan
                                     </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setAttendanceView('table')}
-                                        className={cn(
-                                            'inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold transition-colors',
-                                            attendanceView === 'table'
-                                                ? 'bg-white text-[#151A1C] shadow-sm'
-                                                : 'text-slate-500 hover:text-[#151A1C]',
-                                        )}
-                                    >
-                                        <List className="size-3" />
-                                        Tabel ({recentLogs.length})
-                                    </button>
+                                    <div className="inline-flex items-center gap-1 rounded-full border border-slate-200/80 bg-[#F6F8F9] p-0.5 text-[11px]">
+                                        <button
+                                            type="button"
+                                            onClick={() => setAttendanceView('calendar')}
+                                            className={cn(
+                                                'inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold transition-colors',
+                                                attendanceView === 'calendar'
+                                                    ? 'bg-white text-[#151A1C] shadow-sm'
+                                                    : 'text-slate-500 hover:text-[#151A1C]',
+                                            )}
+                                        >
+                                            <CalendarDays className="size-3" />
+                                            Kalender
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setAttendanceView('table')}
+                                            className={cn(
+                                                'inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold transition-colors',
+                                                attendanceView === 'table'
+                                                    ? 'bg-white text-[#151A1C] shadow-sm'
+                                                    : 'text-slate-500 hover:text-[#151A1C]',
+                                            )}
+                                        >
+                                            <List className="size-3" />
+                                            Tabel ({recentLogs.length})
+                                        </button>
+                                    </div>
                                 </div>
                             )}
 
@@ -1668,11 +1732,57 @@ export default function AttendanceMonitoring({
                                                 </span>
                                                 Alpha
                                             </span>
+                                            <span className="inline-flex items-center gap-1 font-medium text-muted-foreground">
+                                                <span className="inline-flex size-4 items-center justify-center rounded bg-rose-50 text-[9px] font-bold text-rose-600 ring-1 ring-rose-200">
+                                                    L
+                                                </span>
+                                                Libur (Studio: Sab–Min · Lapangan: Min)
+                                            </span>
+                                            <span className="inline-flex items-center gap-1 font-medium text-muted-foreground">
+                                                <span className="inline-flex h-4 items-center justify-center rounded bg-rose-100 px-1 text-[9px] font-bold text-rose-700 ring-1 ring-rose-300">
+                                                    LN
+                                                </span>
+                                                Tanggal Merah Nasional
+                                            </span>
+                                            <span className="inline-flex items-center gap-1 font-medium text-muted-foreground">
+                                                <span className="inline-flex h-4 items-center justify-center rounded border border-dashed border-rose-400 bg-rose-100 px-1 text-[9px] font-bold text-rose-700">
+                                                    LD
+                                                </span>
+                                                Libur Dadakan
+                                            </span>
                                         </div>
                                         <span className="text-[11px] text-muted-foreground">
                                             Klik sel tanggal untuk lihat detail jam kerja &amp; koreksi absen
                                         </span>
                                     </div>
+
+                                    {monthHolidaysList.length > 0 && (
+                                        <div className="flex flex-wrap items-center gap-2 border-b bg-rose-50/40 px-5 py-2 text-[11px]">
+                                            <span className="font-semibold text-rose-700">
+                                                Hari Libur {monthNames[filters.month - 1]}:
+                                            </span>
+                                            {monthHolidaysList.map((h) => (
+                                                <span
+                                                    key={h.date}
+                                                    className={cn(
+                                                        'inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 font-medium text-rose-700',
+                                                        h.kind === 'national'
+                                                            ? 'ring-1 ring-rose-200'
+                                                            : 'border border-dashed border-rose-300',
+                                                    )}
+                                                >
+                                                    <span className="font-mono text-[10px] font-semibold">
+                                                        {formatOvertimeDateShort(h.date)}
+                                                    </span>
+                                                    <span className="text-rose-300">·</span>
+                                                    <span>{h.name}</span>
+                                                    <span className="rounded bg-rose-50 px-1 py-px text-[9px] font-semibold uppercase text-rose-600">
+                                                        {h.kind === 'national' ? 'Nasional' : 'Dadakan'}
+                                                    </span>
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
 
                                     {/* Sticky-Column Calendar Matrix */}
                                     <div className="relative isolate overflow-x-auto overscroll-x-contain">
@@ -1689,17 +1799,31 @@ export default function AttendanceMonitoring({
                                                         Karyawan
                                                     </th>
                                                     {daysInMonth.map((d) => {
-                                                        const isWeekendCol = d.dow === 0 || d.dow === 6;
+                                                        const holiday = monthHolidays[d.dateStr] ?? null;
+                                                        const isSunday = d.dow === 0;
+                                                        const isSaturday = d.dow === 6;
+                                                        const headerTitle = holiday
+                                                            ? `${holiday.kind === 'national' ? 'Tanggal Merah Nasional' : 'Libur Dadakan'}: ${holiday.name}`
+                                                            : isSunday
+                                                              ? 'Minggu — Libur (Studio & Lapangan)'
+                                                              : isSaturday
+                                                                ? 'Sabtu — Libur Karyawan Studio (Karyawan Lapangan Masuk)'
+                                                                : undefined;
                                                         return (
                                                             <th
                                                                 key={d.dateStr}
+                                                                title={headerTitle}
                                                                 className={cn(
                                                                     'w-[44px] min-w-[44px] max-w-[44px] border-b border-r border-border px-1 py-2 text-center font-medium last:border-r-0',
                                                                     d.isToday
                                                                         ? 'bg-primary text-primary-foreground'
-                                                                        : isWeekendCol
-                                                                          ? 'bg-muted text-muted-foreground'
-                                                                          : 'bg-background text-foreground',
+                                                                        : holiday
+                                                                          ? 'bg-rose-100 text-rose-700'
+                                                                          : isSunday
+                                                                            ? 'bg-rose-50/90 text-rose-600'
+                                                                            : isSaturday
+                                                                              ? 'bg-slate-100/90 text-slate-600'
+                                                                              : 'bg-background text-foreground',
                                                                 )}
                                                             >
                                                                 <div className="font-mono text-[11px] font-bold leading-none">
@@ -1707,13 +1831,25 @@ export default function AttendanceMonitoring({
                                                                 </div>
                                                                 <div
                                                                     className={cn(
-                                                                        'mt-0.5 text-[9px]',
+                                                                        'mt-0.5 flex items-center justify-center gap-0.5 text-[9px]',
                                                                         d.isToday
                                                                             ? 'text-primary-foreground/90'
-                                                                            : 'text-muted-foreground',
+                                                                            : holiday
+                                                                              ? 'font-semibold text-rose-600'
+                                                                              : isSunday
+                                                                                ? 'text-rose-500'
+                                                                                : 'text-muted-foreground',
                                                                     )}
                                                                 >
-                                                                    {d.shortDay}
+                                                                    <span>{d.shortDay}</span>
+                                                                    {holiday && (
+                                                                        <span
+                                                                            className={cn(
+                                                                                'inline-block size-1.5 rounded-full',
+                                                                                d.isToday ? 'bg-rose-300' : 'bg-rose-500',
+                                                                            )}
+                                                                        />
+                                                                    )}
                                                                 </div>
                                                             </th>
                                                         );
@@ -1738,11 +1874,23 @@ export default function AttendanceMonitoring({
                                                                     <p className="truncate text-xs font-semibold text-foreground">
                                                                         {emp.name}
                                                                     </p>
-                                                                    <p className="truncate text-[10px] text-muted-foreground">
+                                                                    <p className="flex items-center gap-1 truncate text-[10px] text-muted-foreground">
                                                                         <span className="font-mono text-primary">
                                                                             {emp.employee_code}
-                                                                        </span>{' '}
-                                                                        · {emp.position}
+                                                                        </span>
+                                                                        <span
+                                                                            className={cn(
+                                                                                'shrink-0 rounded px-1 py-px text-[8.5px] font-semibold uppercase leading-tight',
+                                                                                emp.work_type === 'lapangan'
+                                                                                    ? 'bg-teal-50 text-teal-700 ring-1 ring-teal-200/70'
+                                                                                    : 'bg-slate-100 text-slate-600',
+                                                                            )}
+                                                                        >
+                                                                            {emp.work_type === 'lapangan'
+                                                                                ? 'Lapangan'
+                                                                                : 'Studio'}
+                                                                        </span>
+                                                                        <span className="truncate">· {emp.position}</span>
                                                                     </p>
                                                                 </div>
                                                             </div>
@@ -1752,11 +1900,20 @@ export default function AttendanceMonitoring({
                                                                 attendanceLookup.get(
                                                                     `${emp.user_id}-${d.dateStr}`,
                                                                 ) ?? null;
-                                                            const isOffDay =
-                                                                emp.work_type === 'lapangan'
-                                                                    ? d.dow === 0
-                                                                    : d.dow === 0 || d.dow === 6;
+                                                            const isEmpField = emp.work_type === 'lapangan';
+                                                            const isOffDay = isEmpField
+                                                                ? d.dow === 0
+                                                                : d.dow === 0 || d.dow === 6;
+                                                            const holiday = monthHolidays[d.dateStr] ?? null;
                                                             const badge = log ? getCellBadge(log) : null;
+
+                                                            const cellTitle = log
+                                                                ? `${emp.name} · ${badge?.label} (${log.check_in_time ?? '--:--'} - ${log.check_out_time ?? '--:--'})${holiday ? ` · ${holiday.name}` : ''}`
+                                                                : holiday
+                                                                  ? `${emp.name} · ${holiday.kind === 'national' ? 'Tanggal Merah Nasional' : 'Libur Dadakan'}: ${holiday.name}`
+                                                                  : isOffDay
+                                                                    ? `${emp.name} · Libur Akhir Pekan (${isEmpField ? 'Karyawan Lapangan: Minggu' : 'Karyawan Studio: Sabtu & Minggu'})`
+                                                                    : `${emp.name} · ${d.dateStr} (Klik untuk input manual)`;
 
                                                             return (
                                                                 <td
@@ -1765,9 +1922,11 @@ export default function AttendanceMonitoring({
                                                                         'w-[44px] min-w-[44px] max-w-[44px] border-b border-r border-border p-1 text-center align-middle last:border-r-0',
                                                                         d.isToday
                                                                             ? 'bg-primary/5'
-                                                                            : isOffDay
-                                                                              ? 'bg-muted/45'
-                                                                              : '',
+                                                                            : holiday
+                                                                              ? 'bg-rose-50/75'
+                                                                              : isOffDay
+                                                                                ? 'bg-rose-50/35'
+                                                                                : '',
                                                                     )}
                                                                 >
                                                                     <button
@@ -1780,23 +1939,31 @@ export default function AttendanceMonitoring({
                                                                                 log,
                                                                             })
                                                                         }
-                                                                        title={
-                                                                            log
-                                                                                ? `${emp.name} · ${badge?.label} (${log.check_in_time ?? '--:--'} - ${log.check_out_time ?? '--:--'})`
-                                                                                : `${emp.name} · ${d.dateStr} (Klik untuk input manual)`
-                                                                        }
+                                                                        title={cellTitle}
                                                                         className={cn(
-                                                                            'flex h-9 w-full flex-col items-center justify-center rounded-md transition',
+                                                                            'relative flex h-9 w-full flex-col items-center justify-center rounded-md transition',
                                                                             badge
                                                                                 ? cn(
                                                                                       'ring-1 hover:brightness-95',
                                                                                       badge.cls,
                                                                                   )
-                                                                                : 'text-muted-foreground/40 hover:bg-muted hover:text-foreground',
+                                                                                : holiday?.kind === 'national'
+                                                                                  ? 'bg-rose-100/85 text-rose-700 ring-1 ring-rose-200 hover:bg-rose-100'
+                                                                                  : holiday?.kind === 'studio'
+                                                                                    ? 'border border-dashed border-rose-300 bg-rose-100/75 text-rose-700 hover:bg-rose-100'
+                                                                                    : isOffDay
+                                                                                      ? 'bg-rose-50/90 text-rose-500 ring-1 ring-rose-200/60 hover:bg-rose-100/70'
+                                                                                      : 'text-muted-foreground/40 hover:bg-muted hover:text-foreground',
                                                                         )}
                                                                     >
                                                                         {badge ? (
                                                                             <>
+                                                                                {holiday && (
+                                                                                    <span
+                                                                                        className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-rose-500"
+                                                                                        aria-hidden="true"
+                                                                                    />
+                                                                                )}
                                                                                 <span className="text-[10px] font-bold leading-none">
                                                                                     {badge.code}
                                                                                 </span>
@@ -1806,10 +1973,20 @@ export default function AttendanceMonitoring({
                                                                                     </span>
                                                                                 )}
                                                                             </>
-                                                                        ) : (
-                                                                            <span className="text-[10px]">
-                                                                                {isOffDay ? '' : '·'}
+                                                                        ) : holiday?.kind === 'national' ? (
+                                                                            <span className="text-[9.5px] font-bold leading-none">
+                                                                                LN
                                                                             </span>
+                                                                        ) : holiday?.kind === 'studio' ? (
+                                                                            <span className="text-[9.5px] font-bold leading-none">
+                                                                                LD
+                                                                            </span>
+                                                                        ) : isOffDay ? (
+                                                                            <span className="text-[9.5px] font-semibold leading-none">
+                                                                                L
+                                                                            </span>
+                                                                        ) : (
+                                                                            <span className="text-[10px]">·</span>
                                                                         )}
                                                                     </button>
                                                                 </td>
@@ -2014,6 +2191,53 @@ export default function AttendanceMonitoring({
                             </div>
 
                             <div className="space-y-3.5 px-5 py-4 text-xs">
+                                {(() => {
+                                    const cellHoliday = monthHolidays[selectedCell.dateStr] ?? null;
+                                    const cellDow = new Date(`${selectedCell.dateStr}T00:00:00Z`).getUTCDay();
+                                    const cellIsOffDay =
+                                        selectedCell.employee.work_type === 'lapangan'
+                                            ? cellDow === 0
+                                            : cellDow === 0 || cellDow === 6;
+
+                                    if (cellHoliday) {
+                                        return (
+                                            <div
+                                                className={cn(
+                                                    'rounded-xl border px-3.5 py-2.5 text-rose-800',
+                                                    cellHoliday.kind === 'national'
+                                                        ? 'border-rose-200 bg-rose-50/90'
+                                                        : 'border-dashed border-rose-300 bg-rose-50/85',
+                                                )}
+                                            >
+                                                <p className="text-[10px] font-bold uppercase tracking-wider text-rose-600">
+                                                    {cellHoliday.kind === 'national'
+                                                        ? 'Tanggal Merah Nasional'
+                                                        : 'Libur Dadakan / Studio'}
+                                                </p>
+                                                <p className="mt-0.5 font-semibold text-rose-900">
+                                                    {cellHoliday.name}
+                                                </p>
+                                            </div>
+                                        );
+                                    }
+
+                                    if (cellIsOffDay) {
+                                        return (
+                                            <div className="rounded-xl border border-rose-200/70 bg-rose-50/60 px-3.5 py-2.5 text-rose-800">
+                                                <p className="text-[10px] font-bold uppercase tracking-wider text-rose-600">
+                                                    Hari Libur Akhir Pekan
+                                                </p>
+                                                <p className="mt-0.5 text-[11px] text-rose-700">
+                                                    {selectedCell.employee.work_type === 'lapangan'
+                                                        ? 'Karyawan Lapangan: libur khusus hari Minggu (Sabtu masuk kerja).'
+                                                        : 'Karyawan Studio: libur rutin Sabtu & Minggu.'}
+                                                </p>
+                                            </div>
+                                        );
+                                    }
+
+                                    return null;
+                                })()}
                                 {selectedCell.log ? (
                                     <>
                                         <div className="grid grid-cols-2 gap-3 rounded-xl bg-muted/40 p-3">
@@ -2906,6 +3130,231 @@ export default function AttendanceMonitoring({
                                         <span>Kirim via WhatsApp</span>
                                     </button>
                                 </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+                {/* Modal: Kelola Libur Dadakan & Tanggal Merah */}
+                {holidayModalOpen && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+                        <div
+                            className="fixed inset-0 bg-black/35 backdrop-blur-xs"
+                            onClick={() => setHolidayModalOpen(false)}
+                        />
+                        <div className="relative z-10 flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border bg-card shadow-2xl">
+                            <div className="flex items-start justify-between border-b px-6 py-4">
+                                <div>
+                                    <h3 className="text-base font-bold text-foreground">
+                                        Kelola Libur Dadakan &amp; Tanggal Merah
+                                    </h3>
+                                    <p className="mt-0.5 text-xs text-muted-foreground">
+                                        Libur dadakan otomatis mengunci presensi karyawan &amp; tampil di kalender Studio.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setHolidayModalOpen(false)}
+                                    className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                >
+                                    <X className="size-4" />
+                                </button>
+                            </div>
+
+                            <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+                                <form
+                                    onSubmit={handleHolidaySubmit}
+                                    className="space-y-3.5 rounded-xl border border-rose-200/70 bg-rose-50/40 p-4"
+                                >
+                                    <h4 className="text-xs font-bold uppercase tracking-wider text-rose-700">
+                                        Tambah Libur Dadakan Baru
+                                    </h4>
+                                    <div>
+                                        <label className="mb-1 block text-xs font-medium text-foreground">
+                                            Nama / Alasan Libur Dadakan *
+                                        </label>
+                                        <input
+                                            type="text"
+                                            required
+                                            value={holidayForm.data.title}
+                                            onChange={(e) => holidayForm.setData('title', e.target.value)}
+                                            placeholder="Mis. Libur Dadakan Operasional / Cuaca Ekstrem"
+                                            className="h-9 w-full rounded-[8px] border border-slate-200 bg-white px-3 text-xs outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
+                                        />
+                                        {holidayForm.errors.title && (
+                                            <p className="mt-1 text-[11px] text-rose-600">
+                                                {holidayForm.errors.title}
+                                            </p>
+                                        )}
+                                    </div>
+
+                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                        <div>
+                                            <label className="mb-1 block text-xs font-medium text-foreground">
+                                                Tanggal Mulai *
+                                            </label>
+                                            <input
+                                                type="date"
+                                                required
+                                                value={holidayForm.data.start_date}
+                                                onChange={(e) =>
+                                                    holidayForm.setData('start_date', e.target.value)
+                                                }
+                                                className="h-9 w-full rounded-[8px] border border-slate-200 bg-white px-3 text-xs outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
+                                            />
+                                            {holidayForm.errors.start_date && (
+                                                <p className="mt-1 text-[11px] text-rose-600">
+                                                    {holidayForm.errors.start_date}
+                                                </p>
+                                            )}
+                                        </div>
+                                        <div>
+                                            <label className="mb-1 block text-xs font-medium text-foreground">
+                                                Tanggal Selesai (Opsional)
+                                            </label>
+                                            <input
+                                                type="date"
+                                                value={holidayForm.data.end_date}
+                                                min={holidayForm.data.start_date || undefined}
+                                                onChange={(e) =>
+                                                    holidayForm.setData('end_date', e.target.value)
+                                                }
+                                                className="h-9 w-full rounded-[8px] border border-slate-200 bg-white px-3 text-xs outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
+                                            />
+                                            <p className="mt-1 text-[10.5px] text-muted-foreground">
+                                                Kosongkan jika hanya 1 hari.
+                                            </p>
+                                            {holidayForm.errors.end_date && (
+                                                <p className="mt-1 text-[11px] text-rose-600">
+                                                    {holidayForm.errors.end_date}
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="mb-1 block text-xs font-medium text-foreground">
+                                            Catatan (Opsional)
+                                        </label>
+                                        <textarea
+                                            rows={2}
+                                            value={holidayForm.data.description}
+                                            onChange={(e) =>
+                                                holidayForm.setData('description', e.target.value)
+                                            }
+                                            placeholder="Keterangan tambahan untuk tim studio & lapangan..."
+                                            className="w-full rounded-[8px] border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100"
+                                        />
+                                    </div>
+
+                                    <div className="flex justify-end">
+                                        <button
+                                            type="submit"
+                                            disabled={holidayForm.processing}
+                                            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-rose-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
+                                        >
+                                            <Plus className="size-3.5" />
+                                            {holidayForm.processing
+                                                ? 'Menyimpan...'
+                                                : 'Simpan Libur Dadakan'}
+                                        </button>
+                                    </div>
+                                </form>
+
+                                <div className="space-y-2">
+                                    <div className="flex items-center justify-between">
+                                        <h4 className="text-xs font-bold text-foreground">
+                                            Daftar Libur Dadakan ({filters.year})
+                                        </h4>
+                                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-600">
+                                            {customHolidays.length} jadwal
+                                        </span>
+                                    </div>
+                                    {customHolidays.length === 0 ? (
+                                        <p className="rounded-lg border border-dashed bg-muted/20 px-3 py-4 text-center text-xs text-muted-foreground">
+                                            Belum ada libur dadakan tercatat pada tahun {filters.year}.
+                                        </p>
+                                    ) : (
+                                        <ul className="divide-y rounded-xl border bg-background">
+                                            {customHolidays.map((h) => (
+                                                <li
+                                                    key={h.id}
+                                                    className="flex items-start justify-between gap-3 px-3.5 py-2.5 text-xs"
+                                                >
+                                                    <div className="min-w-0">
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <p className="font-semibold text-foreground">
+                                                                {h.title}
+                                                            </p>
+                                                            {h.in_viewed_month && (
+                                                                <span className="rounded bg-rose-100 px-1.5 py-px text-[9.5px] font-semibold text-rose-700">
+                                                                    Bulan Ini
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                                                            {h.start_date === h.end_date
+                                                                ? h.start_date
+                                                                : `${h.start_date} s/d ${h.end_date}`}
+                                                        </p>
+                                                        {h.description && (
+                                                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                                                {h.description}
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDeleteHoliday(h)}
+                                                        title="Hapus libur dadakan"
+                                                        className="inline-flex size-8 shrink-0 items-center justify-center rounded-[8px] border border-rose-200 bg-rose-50 text-rose-600 transition-colors hover:bg-rose-100"
+                                                    >
+                                                        <Trash2 className="size-3.5" />
+                                                    </button>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </div>
+
+                                <div className="space-y-2">
+                                    <h4 className="text-xs font-bold text-foreground">
+                                        Tanggal Merah Nasional ({monthNames[filters.month - 1]} {filters.year})
+                                    </h4>
+                                    <p className="text-[11px] text-muted-foreground">
+                                        Menampilkan Tanggal Merah Nasional saja (Cuti Bersama tidak termasuk libur otomatis).
+                                    </p>
+                                    {monthNationalHolidays.length === 0 ? (
+                                        <p className="rounded-lg border border-dashed bg-muted/20 px-3 py-3 text-center text-xs text-muted-foreground">
+                                            Tidak ada Tanggal Merah Nasional pada bulan ini.
+                                        </p>
+                                    ) : (
+                                        <ul className="divide-y rounded-xl border bg-rose-50/30">
+                                            {monthNationalHolidays.map((h) => (
+                                                <li
+                                                    key={h.date}
+                                                    className="flex items-center justify-between gap-2 px-3.5 py-2 text-xs"
+                                                >
+                                                    <span className="font-medium text-rose-900">
+                                                        {h.name}
+                                                    </span>
+                                                    <span className="shrink-0 font-mono text-[11px] font-semibold text-rose-600">
+                                                        {formatOvertimeDateId(h.date)}
+                                                    </span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="flex justify-end border-t bg-muted/20 px-6 py-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setHolidayModalOpen(false)}
+                                    className="h-9 rounded-[8px] border bg-card px-4 text-xs font-semibold text-foreground hover:bg-muted"
+                                >
+                                    Tutup
+                                </button>
                             </div>
                         </div>
                     </div>

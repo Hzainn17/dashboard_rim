@@ -27,7 +27,10 @@ import {
     X,
 } from 'lucide-react';
 import { CameraCaptureModal } from '@/Components/CameraCaptureModal';
-import { PersonalAttendanceCalendar } from '@/Components/attendance/PersonalAttendanceCalendar';
+import {
+    PersonalAttendanceCalendar,
+    type AttendanceHolidayItem,
+} from '@/Components/attendance/PersonalAttendanceCalendar';
 import { AppShell } from '@/Components/dashboard/app-shell';
 import {
     DropdownMenu,
@@ -143,13 +146,9 @@ interface Props {
     projects: ProjectOption[];
     officeSetting: OfficeSetting;
     isWeekendToday: boolean;
-    todayHoliday?: {
-        date: string;
-        name: string;
-        kind: 'national' | 'studio';
-        source_label: string;
-        event_id?: number;
-    } | null;
+    isFieldWorker?: boolean;
+    todayHoliday?: AttendanceHolidayItem | null;
+    attendanceHolidays?: Record<string, AttendanceHolidayItem>;
     canSimulateWeekend?: boolean;
     todayDate: string;
 }
@@ -191,7 +190,9 @@ export default function AttendanceIndex({
     projects,
     officeSetting,
     isWeekendToday,
+    isFieldWorker: propIsFieldWorker,
     todayHoliday: propTodayHoliday = null,
+    attendanceHolidays = {},
     canSimulateWeekend = false,
     todayDate,
 }: Props) {
@@ -201,7 +202,7 @@ export default function AttendanceIndex({
         siteVisitProjects = [],
         todayUnfinishedDailyTasks = [],
     } = usePage<PageProps>().props;
-    const isFieldWorker = auth?.workType === 'lapangan';
+    const isFieldWorker = propIsFieldWorker ?? auth?.workType === 'lapangan';
     const approvedWfhToday = auth?.approvedWfhToday ?? null;
     const pendingWfhToday = auth?.pendingWfhToday ?? false;
     const todayLatePermit = auth?.todayLatePermit ?? null;
@@ -2123,6 +2124,7 @@ export default function AttendanceIndex({
                                 history={history}
                                 todayDate={todayDate}
                                 isFieldWorker={isFieldWorker}
+                                holidays={attendanceHolidays}
                             />
                         ) : (
                             <div id="pengajuan-izin-section" className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-3">
