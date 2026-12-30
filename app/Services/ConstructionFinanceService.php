@@ -8,6 +8,7 @@ use App\Models\ConstructionClientTerm;
 use App\Models\ConstructionDebt;
 use App\Models\ConstructionDebtPayment;
 use App\Models\ConstructionMaterial;
+use App\Models\ConstructionMaterialMovement;
 use App\Models\ConstructionProjectMaterialImport;
 use App\Models\ConstructionPurchase;
 use App\Models\ConstructionPurchaseItem;
@@ -1070,7 +1071,7 @@ class ConstructionFinanceService
     }
 
     /**
-     * Auto-aggregate project material ledger directly from purchases (weighted avg price & total volume).
+     * Auto-aggregate project material ledger directly from purchases, transfers, and stock opnames.
      *
      * @return array{
      *     items: list<array<string, mixed>>,
@@ -1078,7 +1079,12 @@ class ConstructionFinanceService
      *     item_types_count: int,
      *     categories_count: int,
      *     total_volume: float,
-     *     unpaid_material_debt: int
+     *     unpaid_material_debt: int,
+     *     has_imported_recap: bool,
+     *     movements: list<array<string, mixed>>,
+     *     opname_count: int,
+     *     transfer_count: int,
+     *     last_opname_formatted: string|null
      * }
      */
     public function computeProjectMaterialInventory(Project $project): array
@@ -1127,6 +1133,11 @@ class ConstructionFinanceService
                     'total_value' => 0,
                     'transactions_count' => 0,
                     'purchase_dates' => [],
+                    'transfer_in_qty' => 0.0,
+                    'transfer_out_qty' => 0.0,
+                    'opname_delta_qty' => 0.0,
+                    'last_opname_date' => null,
+                    'last_opname_formatted' => null,
                 ];
             }
 
@@ -1166,6 +1177,7 @@ class ConstructionFinanceService
             }
 
             $key = $matchedKey;
+            $nameUnitToKey[$nameUnit] = $key;
 
             if (! isset($grouped[$key])) {
                 $grouped[$key] = [
@@ -1181,6 +1193,11 @@ class ConstructionFinanceService
                     'total_value' => 0,
                     'transactions_count' => 0,
                     'purchase_dates' => [],
+                    'transfer_in_qty' => 0.0,
+                    'transfer_out_qty' => 0.0,
+                    'opname_delta_qty' => 0.0,
+                    'last_opname_date' => null,
+                    'last_opname_formatted' => null,
                 ];
             }
 
@@ -1211,10 +1228,92 @@ class ConstructionFinanceService
             return $c->format('d').' '.($shortMonths[(int) $c->format('n')] ?? $c->format('M')).' '.$c->format('Y');
         };
 
+        $movementsRaw = ConstructionMaterialMovement::query()
+            ->with([
+                'material:id,code',
+                'fromProject:id,name,project_code',
+                'toProject:id,name,project_code',
+                'creator:id,name',
+            ])
+            ->where(function ($q) use ($project): void {
+                $q->where('to_project_id', $project->id)
+                    ->orWhere('from_project_id', $project->id);
+            })
+            ->orderBy('movement_date')
+            ->orderBy('id')
+            ->get();
+
+        $opnameCount = 0;
+        $transferCount = 0;
+        $lastOpnameDateGlobal = null;
+
+        foreach ($movementsRaw as $mv) {
+            $unitNorm = strtolower(trim($mv->unit ?: 'pcs'));
+            $nameUnit = strtolower(trim($mv->material_name)).'|'.$unitNorm;
+            $matKey = $mv->material_id ? "mat:{$mv->material_id}|{$unitNorm}" : null;
+
+            if ($matKey !== null && isset($grouped[$matKey])) {
+                $key = $matKey;
+            } elseif (isset($nameUnitToKey[$nameUnit]) && isset($grouped[$nameUnitToKey[$nameUnit]])) {
+                $key = $nameUnitToKey[$nameUnit];
+            } elseif (isset($grouped['name:'.$nameUnit])) {
+                $key = 'name:'.$nameUnit;
+            } else {
+                $key = $matKey ?? ('name:'.$nameUnit);
+                $cat = $mv->category ?: 'Material';
+                $nameUnitToKey[$nameUnit] = $key;
+                $grouped[$key] = [
+                    'key' => $key,
+                    'import_id' => null,
+                    'material_id' => $mv->material_id,
+                    'is_imported' => false,
+                    'code' => $mv->material?->code ?? 'CUSTOM',
+                    'name' => $mv->material_name,
+                    'category' => $cat,
+                    'unit' => $mv->unit ?: 'Pcs',
+                    'total_quantity' => 0.0,
+                    'total_value' => 0,
+                    'transactions_count' => 0,
+                    'purchase_dates' => [],
+                    'transfer_in_qty' => 0.0,
+                    'transfer_out_qty' => 0.0,
+                    'opname_delta_qty' => 0.0,
+                    'last_opname_date' => null,
+                    'last_opname_formatted' => null,
+                ];
+                $categories[$cat] = true;
+            }
+
+            if ($mv->movement_type === ConstructionMaterialMovement::TYPE_TRANSFER) {
+                $transferCount++;
+                $qty = abs((float) $mv->qty_delta);
+                if ((int) $mv->to_project_id === $project->id) {
+                    $grouped[$key]['transfer_in_qty'] += $qty;
+                }
+                if ((int) $mv->from_project_id === $project->id) {
+                    $grouped[$key]['transfer_out_qty'] += $qty;
+                }
+            } elseif ($mv->movement_type === ConstructionMaterialMovement::TYPE_OPNAME && (int) $mv->to_project_id === $project->id) {
+                $opnameCount++;
+                $grouped[$key]['opname_delta_qty'] += (float) $mv->qty_delta;
+                $mvDateIso = $mv->movement_date?->format('Y-m-d');
+                if ($mvDateIso) {
+                    $grouped[$key]['last_opname_date'] = $mvDateIso;
+                    $grouped[$key]['last_opname_formatted'] = $formatShortId($mvDateIso);
+                    if ($lastOpnameDateGlobal === null || $mvDateIso >= $lastOpnameDateGlobal) {
+                        $lastOpnameDateGlobal = $mvDateIso;
+                    }
+                }
+            }
+        }
+
         $items = [];
         foreach ($grouped as $row) {
             $qty = (float) $row['total_quantity'];
             $val = (int) $row['total_value'];
+            $transferIn = round((float) $row['transfer_in_qty'], 2);
+            $transferOut = round((float) $row['transfer_out_qty'], 2);
+            $opnameDelta = round((float) $row['opname_delta_qty'], 2);
             $dates = array_keys($row['purchase_dates']);
             sort($dates);
 
@@ -1223,6 +1322,10 @@ class ConstructionFinanceService
 
             unset($row['purchase_dates']);
             $row['total_quantity'] = round($qty, 2);
+            $row['transfer_in_qty'] = $transferIn;
+            $row['transfer_out_qty'] = $transferOut;
+            $row['opname_delta_qty'] = $opnameDelta;
+            $row['current_qty'] = round($qty + $transferIn - $transferOut + $opnameDelta, 2);
             $row['avg_unit_price'] = $qty > 0 ? (int) round($val / $qty) : 0;
             $row['first_purchase_date'] = $firstDate;
             $row['last_purchase_date'] = $lastDate;
@@ -1234,6 +1337,34 @@ class ConstructionFinanceService
         }
 
         usort($items, fn (array $a, array $b): int => $b['total_value'] <=> $a['total_value']);
+
+        $movements = $movementsRaw
+            ->sortByDesc(fn (ConstructionMaterialMovement $m): string => ($m->movement_date?->format('Y-m-d') ?? '').'-'.str_pad((string) $m->id, 10, '0', STR_PAD_LEFT))
+            ->take(150)
+            ->map(fn (ConstructionMaterialMovement $m): array => [
+                'id' => $m->id,
+                'ref_no' => $m->ref_no,
+                'movement_type' => $m->movement_type,
+                'movement_date' => $m->movement_date?->format('Y-m-d') ?? '',
+                'movement_date_formatted' => $formatShortId($m->movement_date?->format('Y-m-d')) ?? '-',
+                'material_id' => $m->material_id,
+                'material_name' => $m->material_name,
+                'category' => $m->category ?: 'Material',
+                'unit' => $m->unit ?: 'Pcs',
+                'from_project_id' => $m->from_project_id,
+                'from_location_code' => $m->fromProject ? $m->fromProject->resolvedProjectCode() : 'KANTOR',
+                'from_location_name' => $m->fromProject ? $m->fromProject->name : 'Gudang Kantor',
+                'to_project_id' => $m->to_project_id,
+                'to_location_code' => $m->toProject ? $m->toProject->resolvedProjectCode() : 'KANTOR',
+                'to_location_name' => $m->toProject ? $m->toProject->name : 'Gudang Kantor',
+                'system_qty' => (float) $m->system_qty,
+                'actual_qty' => (float) $m->actual_qty,
+                'qty_delta' => (float) $m->qty_delta,
+                'notes' => $m->notes,
+                'creator_name' => $m->creator?->name ?? 'Admin',
+            ])
+            ->values()
+            ->all();
 
         $unpaidMaterialDebt = (int) ConstructionDebt::query()
             ->where('project_id', $project->id)
@@ -1250,6 +1381,10 @@ class ConstructionFinanceService
             'total_volume' => round($totalVolume, 2),
             'unpaid_material_debt' => $unpaidMaterialDebt,
             'has_imported_recap' => $hasImportedRecap,
+            'movements' => $movements,
+            'opname_count' => $opnameCount,
+            'transfer_count' => $transferCount,
+            'last_opname_formatted' => $formatShortId($lastOpnameDateGlobal),
         ];
     }
 

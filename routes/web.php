@@ -119,6 +119,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/proyek/{project}/reports/csv', [ConstructionProjectPhase3Controller::class, 'exportReportCsv'])->name('projects.reports.csv');
 
         Route::post('/proyek/{project}/materials/import', [ConstructionProjectPhase3Controller::class, 'importProjectMaterials'])->name('projects.materials.import');
+        Route::post('/proyek/{project}/materials/opname', [ConstructionProjectPhase3Controller::class, 'storeMaterialOpname'])->name('projects.materials.opname.store');
+        Route::delete('/proyek/{project}/materials/opname/{movement}', [ConstructionProjectPhase3Controller::class, 'destroyMaterialMovement'])->name('projects.materials.movements.destroy');
         Route::patch('/proyek/{project}/materials/update-category', [ConstructionProjectPhase3Controller::class, 'updateProjectMaterialCategory'])->name('projects.materials.update-category');
         Route::put('/proyek/{project}/materials/{materialImport}', [ConstructionProjectPhase3Controller::class, 'updateProjectMaterialImport'])->name('projects.materials.update');
         Route::get('/proyek/{project}/materials/export-pdf', [ConstructionProjectPhase3Controller::class, 'exportMaterialsPdf'])->name('projects.materials.pdf');

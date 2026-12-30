@@ -26,6 +26,10 @@ export interface MaterialInventoryItem {
     category: string;
     unit: string;
     total_quantity: number;
+    transfer_in_qty?: number;
+    transfer_out_qty?: number;
+    opname_delta_qty?: number;
+    current_qty?: number;
     avg_unit_price: number;
     total_value: number;
     transactions_count: number;
@@ -33,7 +37,32 @@ export interface MaterialInventoryItem {
     last_purchase_date?: string | null;
     first_purchase_date_formatted?: string | null;
     last_purchase_date_formatted?: string | null;
+    last_opname_date?: string | null;
+    last_opname_formatted?: string | null;
     purchase_dates_count?: number;
+}
+
+export interface ProjectMaterialMovementRow {
+    id: number;
+    ref_no: string;
+    movement_type: 'opname' | 'transfer';
+    movement_date: string;
+    movement_date_formatted: string;
+    material_id: number | null;
+    material_name: string;
+    category: string;
+    unit: string;
+    from_project_id: number | null;
+    from_location_code: string;
+    from_location_name: string;
+    to_project_id: number | null;
+    to_location_code: string;
+    to_location_name: string;
+    system_qty: number;
+    actual_qty: number;
+    qty_delta: number;
+    notes: string | null;
+    creator_name: string;
 }
 
 interface ProjectMaterialExportModalProps {

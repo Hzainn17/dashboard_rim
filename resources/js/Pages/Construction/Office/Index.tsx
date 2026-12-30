@@ -80,8 +80,8 @@ export default function ConstructionOfficeIndex() {
             footerText: 'Buka Modul',
         },
         {
-            title: 'Stok Material',
-            description: 'Stok Gudang Kantor dan nota belanja tanpa proyek.',
+            title: 'Stok Material & Opname',
+            description: 'Gudang kantor, stok proyek, transfer & stok opname.',
             badge: 'STOK',
             badgeClass: 'bg-violet-50 text-violet-700',
             icon: Store,

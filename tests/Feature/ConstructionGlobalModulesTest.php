@@ -383,6 +383,115 @@ class ConstructionGlobalModulesTest extends TestCase
         $this->assertDatabaseMissing('construction_material_movements', ['id' => $opname->id]);
     }
 
+    public function test_project_scoped_stock_opname_syncs_with_company_stock_and_guards_delete(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $data = $this->seedSampleData($admin);
+
+        $otherProject = Project::factory()->create([
+            'project_code' => 'PRJ-098',
+            'name' => 'Renovasi Ruko Pasteur',
+            'client_name' => 'Ibu Rina',
+            'project_type' => 'renovasi',
+            'status' => 'ongoing',
+            'estimated_budget' => 150000000,
+            'owner_id' => $admin->id,
+        ]);
+
+        // Seed 40 sak Semen on main project
+        $purchase = ConstructionPurchase::query()->create([
+            'ref_no' => 'PRC-202612-009',
+            'project_id' => $data['project']->id,
+            'supplier_name' => 'TB Makmur',
+            'account_id' => $data['account']->id,
+            'purchase_date' => now()->format('Y-m-d'),
+            'payment_type' => 'cash',
+            'subtotal' => 2400000,
+            'discount_amount' => 0,
+            'total_amount' => 2400000,
+            'created_by' => $admin->id,
+        ]);
+        ConstructionPurchaseItem::query()->create([
+            'purchase_id' => $purchase->id,
+            'material_name' => 'Semen Gresik 50kg',
+            'category' => 'Material Utama',
+            'unit' => 'sak',
+            'quantity' => 40,
+            'unit_price' => 60000,
+            'total_price' => 2400000,
+        ]);
+
+        // Record Stok Opname from per-project endpoint: 40 -> 34 (delta -6)
+        $this->actingAs($admin)
+            ->post(route('construction.projects.materials.opname.store', $data['project']), [
+                'material_name' => 'Semen Gresik 50kg',
+                'category' => 'Material Utama',
+                'unit' => 'sak',
+                'movement_date' => now()->format('Y-m-d'),
+                'system_qty' => 40,
+                'actual_qty' => 34,
+                'notes' => 'Terpakai pengecoran sloof',
+            ])
+            ->assertRedirect();
+
+        $movement = ConstructionMaterialMovement::query()
+            ->where('to_project_id', $data['project']->id)
+            ->where('movement_type', 'opname')
+            ->firstOrFail();
+        $this->assertEquals(-6.0, $movement->qty_delta);
+
+        // Verify reflected on project Show page (Material Proyek tab)
+        $this->actingAs($admin)
+            ->get(route('construction.projects.show', ['project' => $data['project']->id, 'tab' => 'inventory']))
+            ->assertOk()
+            ->assertInertia(function (Assert $page): void {
+                $inv = $page->toArray()['props']['materialInventory'];
+                $this->assertEquals(1, $inv['opname_count']);
+                $this->assertCount(1, $inv['movements']);
+
+                $semen = collect($inv['items'])->firstWhere('name', 'Semen Gresik 50kg');
+                $this->assertNotNull($semen);
+                $this->assertEquals(40.0, $semen['total_quantity']);
+                $this->assertEquals(-6.0, $semen['opname_delta_qty']);
+                $this->assertEquals(34.0, $semen['current_qty']);
+            });
+
+        // Verify reflected identically on Company Stok Material page
+        $this->actingAs($admin)
+            ->get(route('construction.office.materials'))
+            ->assertOk()
+            ->assertInertia(function (Assert $page) use ($data): void {
+                $stocks = collect($page->toArray()['props']['locationStocks']);
+                $row = $stocks->first(fn (array $s): bool => $s['project_id'] === $data['project']->id && $s['material_name'] === 'Semen Gresik 50kg');
+                $this->assertNotNull($row);
+                $this->assertEquals(34.0, $row['current_qty']);
+                $this->assertEquals(-6.0, $row['opname_delta_qty']);
+            });
+
+        // Deleting movement via another project must return 404
+        $this->actingAs($admin)
+            ->delete(route('construction.projects.materials.movements.destroy', [$otherProject, $movement]))
+            ->assertNotFound();
+
+        // Deleting movement via owning project succeeds and reverts stock to 40
+        $this->actingAs($admin)
+            ->delete(route('construction.projects.materials.movements.destroy', [$data['project'], $movement]))
+            ->assertRedirect();
+
+        $this->assertDatabaseMissing('construction_material_movements', ['id' => $movement->id]);
+
+        $this->actingAs($admin)
+            ->get(route('construction.projects.show', ['project' => $data['project']->id, 'tab' => 'inventory']))
+            ->assertOk()
+            ->assertInertia(function (Assert $page): void {
+                $inv = $page->toArray()['props']['materialInventory'];
+                $this->assertEquals(0, $inv['opname_count']);
+                $semen = collect($inv['items'])->firstWhere('name', 'Semen Gresik 50kg');
+                $this->assertNotNull($semen);
+                $this->assertEquals(40.0, $semen['current_qty']);
+            });
+    }
+
     public function test_non_admin_field_worker_is_forbidden_from_global_construction_modules(): void
     {
         $fieldWorker = User::factory()->create();

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useMemo, useState } from 'react';
-import { useForm } from '@inertiajs/react';
+import { useForm, router } from '@inertiajs/react';
 import {
     ArrowLeft,
     ArrowUpDown,
@@ -9,13 +9,15 @@ import {
     ChevronDown,
     ChevronLeft,
     ChevronRight,
+    ClipboardCheck,
     Download,
     Info,
     Layers,
-    PackageCheck,
+    MapPin,
     Pencil,
     Search,
     ShoppingCart,
+    Trash2,
     Wallet,
     X,
 } from 'lucide-react';
@@ -23,17 +25,29 @@ import { ConstructionDatePicker } from '@/Components/construction/ConstructionDa
 import {
     MaterialInventoryItem,
     ProjectMaterialExportModal,
+    ProjectMaterialMovementRow,
 } from '@/Components/construction/ProjectMaterialExportModal';
 import { RupiahInput } from '@/Components/construction/RupiahInput';
 import { formatRp } from '@/lib/construction';
 import { cn } from '@/lib/utils';
 
-export type { MaterialInventoryItem };
+export type { MaterialInventoryItem, ProjectMaterialMovementRow };
+
+interface MasterMaterialOption {
+    id: number;
+    code: string;
+    name: string;
+    category: string;
+    unit: string;
+    default_price: number;
+}
 
 interface ProjectInventoryTabProps {
     projectId: number;
     projectCode: string;
     projectName: string;
+    todayIso: string;
+    materials?: MasterMaterialOption[];
     materialInventory: {
         items: MaterialInventoryItem[];
         total_spend: number;
@@ -42,11 +56,15 @@ interface ProjectInventoryTabProps {
         total_volume: number;
         unpaid_material_debt: number;
         has_imported_recap?: boolean;
+        movements?: ProjectMaterialMovementRow[];
+        opname_count?: number;
+        transfer_count?: number;
+        last_opname_formatted?: string | null;
     };
     onBackToHub: () => void;
 }
 
-type SortField = 'name' | 'category' | 'last_purchase_date' | 'total_quantity' | 'avg_unit_price' | 'total_value';
+type SortField = 'name' | 'category' | 'last_purchase_date' | 'total_quantity' | 'current_qty' | 'avg_unit_price' | 'total_value';
 
 const CATEGORY_BADGE_MAP: Array<{ match: string; cls: string }> = [
     { match: 'lainnya', cls: 'bg-rose-50 text-rose-600 border-rose-200/70' },
@@ -83,6 +101,8 @@ const FALLBACK_BADGE_STYLES = [
 const FORM_LABEL_CLASS = 'mb-1.5 block text-[12px] font-semibold text-slate-700';
 const FORM_CONTROL_CLASS =
     'h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-3.5 text-[12.5px] font-medium text-slate-800 placeholder:font-normal placeholder:text-slate-400 transition hover:border-slate-300/80 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15 focus:outline-none';
+const FORM_SELECT_CLASS =
+    'h-10 w-full cursor-pointer appearance-none rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] pr-9 pl-3.5 text-[12.5px] font-medium text-slate-800 transition hover:border-slate-300/80 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15 focus:outline-none';
 const FORM_DATE_CLASS =
     'h-10 w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-3.5 text-[12.5px] font-medium text-slate-800 shadow-none hover:border-slate-300/80 focus:border-blue-500 focus:bg-white';
 
@@ -127,11 +147,16 @@ export function ProjectInventoryTab({
     projectId,
     projectCode,
     projectName,
+    todayIso,
+    materials = [],
     materialInventory,
     onBackToHub,
 }: ProjectInventoryTabProps) {
+    const [activeTab, setActiveTab] = useState<'stock' | 'movements'>('stock');
     const [categoryFilter, setCategoryFilter] = useState('all');
+    const [movementTypeFilter, setMovementTypeFilter] = useState<'all' | 'opname' | 'transfer'>('all');
     const [search, setSearch] = useState('');
+    const [movementSearch, setMovementSearch] = useState('');
     const [sortField, setSortField] = useState<SortField>('total_value');
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
     const [perPage, setPerPage] = useState(10);
@@ -139,6 +164,10 @@ export function ProjectInventoryTab({
 
     const [exportOpen, setExportOpen] = useState(false);
     const [editingItem, setEditingItem] = useState<MaterialInventoryItem | null>(null);
+    const [opnameOpen, setOpnameOpen] = useState(false);
+
+    const movements = materialInventory.movements ?? [];
+    const opnameCount = materialInventory.opname_count ?? movements.filter((m) => m.movement_type === 'opname').length;
 
     const editForm = useForm({
         code: '',
@@ -150,6 +179,67 @@ export function ProjectInventoryTab({
         purchase_date: '',
         material_id: null as number | null,
     });
+
+    const opnameForm = useForm({
+        material_id: '',
+        material_name: '',
+        category: 'Material',
+        unit: 'pcs',
+        movement_date: todayIso,
+        system_qty: 0,
+        actual_qty: 0,
+        notes: '',
+    });
+
+    const openOpnameModal = (it?: MaterialInventoryItem) => {
+        opnameForm.clearErrors();
+        if (it) {
+            const sysQty = Math.max(0, Number(it.current_qty ?? it.total_quantity ?? 0));
+            opnameForm.setData({
+                material_id: it.material_id ? String(it.material_id) : '',
+                material_name: it.name,
+                category: it.category || 'Material',
+                unit: it.unit || 'pcs',
+                movement_date: todayIso,
+                system_qty: sysQty,
+                actual_qty: sysQty,
+                notes: '',
+            });
+        } else {
+            opnameForm.setData({
+                material_id: '',
+                material_name: '',
+                category: 'Material',
+                unit: 'pcs',
+                movement_date: todayIso,
+                system_qty: 0,
+                actual_qty: 0,
+                notes: '',
+            });
+        }
+        setOpnameOpen(true);
+    };
+
+    const opnameDelta = Number((Number(opnameForm.data.actual_qty || 0) - Number(opnameForm.data.system_qty || 0)).toFixed(2));
+
+    const submitOpname = (e: React.FormEvent) => {
+        e.preventDefault();
+        opnameForm.post(route('construction.projects.materials.opname.store', projectId), {
+            preserveScroll: true,
+            onSuccess: () => {
+                setOpnameOpen(false);
+                setActiveTab('movements');
+            },
+        });
+    };
+
+    const handleDeleteMovement = (m: ProjectMaterialMovementRow) => {
+        if (confirm(`Hapus mutasi ${m.ref_no} (${m.material_name})? Saldo stok akan kembali menyesuaikan otomatis.`)) {
+            router.delete(route('construction.projects.materials.movements.destroy', [projectId, m.id]), {
+                preserveScroll: true,
+            });
+        }
+    };
 
     const openEditModal = (it: MaterialInventoryItem) => {
         editForm.clearErrors();
@@ -227,6 +317,8 @@ export function ProjectInventoryTab({
                 cmp = (a.last_purchase_date || '').localeCompare(b.last_purchase_date || '');
             } else if (sortField === 'total_quantity') {
                 cmp = a.total_quantity - b.total_quantity;
+            } else if (sortField === 'current_qty') {
+                cmp = (a.current_qty ?? a.total_quantity) - (b.current_qty ?? b.total_quantity);
             } else if (sortField === 'avg_unit_price') {
                 cmp = a.avg_unit_price - b.avg_unit_price;
             } else {
@@ -237,6 +329,18 @@ export function ProjectInventoryTab({
 
         return sorted;
     }, [materialInventory.items, categoryFilter, search, sortField, sortDir]);
+
+    const filteredMovements = useMemo(() => {
+        const mq = movementSearch.trim().toLowerCase();
+        return movements.filter((m) => {
+            if (movementTypeFilter !== 'all' && m.movement_type !== movementTypeFilter) {
+                return false;
+            }
+            if (!mq) return true;
+            const hay = `${m.ref_no} ${m.material_name} ${m.from_location_code} ${m.from_location_name} ${m.to_location_code} ${m.to_location_name} ${m.notes ?? ''} ${m.creator_name}`.toLowerCase();
+            return hay.includes(mq);
+        });
+    }, [movements, movementTypeFilter, movementSearch]);
 
     const totalPages = Math.max(1, Math.ceil(filteredItems.length / perPage));
     const currentPage = Math.min(page, totalPages);
@@ -256,23 +360,34 @@ export function ProjectInventoryTab({
     return (
         <div className="space-y-5">
             {/* Holsite Clean Top Header */}
-            <div className="flex items-start gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                    <button
+                        type="button"
+                        onClick={onBackToHub}
+                        aria-label="Kembali ke Menu Proyek"
+                        className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+                    >
+                        <ArrowLeft className="h-4 w-4" />
+                    </button>
+                    <div>
+                        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                            Material Proyek &amp; Stok Opname
+                        </h1>
+                        <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px]">
+                            Rekap material masuk, sisa stok aktual, dan pengecekan stok opname fisik proyek.
+                        </p>
+                    </div>
+                </div>
+
                 <button
                     type="button"
-                    onClick={onBackToHub}
-                    aria-label="Kembali ke Menu Proyek"
-                    className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
+                    onClick={() => openOpnameModal()}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
                 >
-                    <ArrowLeft className="h-4 w-4" />
+                    <ClipboardCheck className="h-3.5 w-3.5" />
+                    + Stok Opname
                 </button>
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-                        Material Proyek
-                    </h1>
-                    <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px]">
-                        Rekap material dari pembelian proyek.
-                    </p>
-                </div>
             </div>
 
             {/* 4 Gradient-Tinted Real-Time KPI Cards */}
@@ -337,22 +452,57 @@ export function ProjectInventoryTab({
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
                             <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-rose-100 text-rose-500">
-                                <PackageCheck className="h-3.5 w-3.5" />
+                                <ClipboardCheck className="h-3.5 w-3.5" />
                             </span>
-                            Total Item Masuk
+                            Stok Opname &amp; Mutasi
                         </div>
                         <span className="rounded-full border border-rose-200/80 bg-white/85 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
                             Real-time
                         </span>
                     </div>
                     <p className="font-num mt-3 text-[22px] font-bold tracking-tight text-slate-900">
-                        {formatVolume(materialInventory.total_volume)}
+                        {opnameCount} Opname
                     </p>
-                    <p className="mt-1 text-[11px] text-slate-400">Total volume semua material</p>
+                    <p className="mt-1 text-[11px] text-slate-400">
+                        {materialInventory.last_opname_formatted
+                            ? `Terakhir ${materialInventory.last_opname_formatted}`
+                            : 'Belum ada opname fisik'}
+                    </p>
                 </div>
             </div>
 
-            {/* Daftar Inventaris Proyek Card */}
+            {/* Soft Pill Tab Switcher */}
+            <div>
+                <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-slate-200/80 bg-slate-100/80 p-1">
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('stock')}
+                        className={cn(
+                            'rounded-full px-4 py-1.5 text-xs font-semibold transition',
+                            activeTab === 'stock'
+                                ? 'bg-white text-blue-600 shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900',
+                        )}
+                    >
+                        Rekap Material &amp; Stok ({materialInventory.items.length})
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('movements')}
+                        className={cn(
+                            'rounded-full px-4 py-1.5 text-xs font-semibold transition',
+                            activeTab === 'movements'
+                                ? 'bg-white text-blue-600 shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900',
+                        )}
+                    >
+                        Riwayat Opname &amp; Mutasi ({movements.length})
+                    </button>
+                </div>
+            </div>
+
+            {/* Main Card */}
+            {activeTab === 'stock' ? (
             <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
                 <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
                     <div className="flex flex-wrap items-center gap-2.5">
@@ -461,6 +611,16 @@ export function ProjectInventoryTab({
                                 <th className="px-4 py-3 text-right">
                                     <button
                                         type="button"
+                                        onClick={() => toggleSort('current_qty')}
+                                        className="inline-flex items-center gap-1 uppercase transition hover:text-slate-800"
+                                    >
+                                        Stok Aktual
+                                        <ArrowUpDown className={cn('h-3 w-3', sortField === 'current_qty' ? 'text-blue-600' : 'text-slate-300')} />
+                                    </button>
+                                </th>
+                                <th className="px-4 py-3 text-right">
+                                    <button
+                                        type="button"
                                         onClick={() => toggleSort('avg_unit_price')}
                                         className="inline-flex items-center gap-1 uppercase transition hover:text-slate-800"
                                     >
@@ -484,19 +644,28 @@ export function ProjectInventoryTab({
                         <tbody className="divide-y divide-slate-100">
                             {pagedItems.length === 0 ? (
                                 <tr>
-                                    <td colSpan={7} className="px-5 py-12 text-center text-slate-400">
+                                    <td colSpan={8} className="px-5 py-12 text-center text-slate-400">
                                         {materialInventory.items.length === 0
                                             ? 'Material otomatis teragregasi di sini setiap kali Anda mencatat Pembelian Material.'
                                             : 'Tidak ada material yang sesuai dengan filter.'}
                                     </td>
                                 </tr>
                             ) : (
-                                pagedItems.map((it) => (
+                                pagedItems.map((it) => {
+                                    const currentQty = it.current_qty ?? it.total_quantity;
+                                    const opnameDeltaVal = it.opname_delta_qty ?? 0;
+                                    const transferNet = Number(((it.transfer_in_qty ?? 0) - (it.transfer_out_qty ?? 0)).toFixed(2));
+                                    return (
                                     <tr key={it.key} className="transition hover:bg-slate-50/60">
                                         <td className="px-5 py-3">
                                             <p className="font-semibold text-slate-900">{it.name}</p>
                                             <p className="mt-0.5 font-mono text-[10.5px] text-slate-400">
                                                 {it.code}
+                                                {it.last_opname_formatted ? (
+                                                    <span className="ml-1.5 font-sans font-medium text-emerald-600">
+                                                        · Opname {it.last_opname_formatted}
+                                                    </span>
+                                                ) : null}
                                             </p>
                                         </td>
                                         <td className="px-4 py-3">
@@ -519,11 +688,41 @@ export function ProjectInventoryTab({
                                                 </p>
                                             )}
                                         </td>
-                                        <td className="font-num px-4 py-3 text-right font-semibold whitespace-nowrap text-slate-800">
+                                        <td className="font-num px-4 py-3 text-right font-semibold whitespace-nowrap text-slate-700">
                                             {formatVolume(it.total_quantity)}{' '}
                                             <span className="text-[10px] font-medium text-slate-500 uppercase">
                                                 {it.unit}
                                             </span>
+                                        </td>
+                                        <td className="font-num px-4 py-3 text-right whitespace-nowrap">
+                                            <p className="font-bold text-slate-900">
+                                                {formatVolume(currentQty)}{' '}
+                                                <span className="text-[10px] font-medium text-slate-500 uppercase">
+                                                    {it.unit}
+                                                </span>
+                                            </p>
+                                            {opnameDeltaVal !== 0 && (
+                                                <p
+                                                    className={cn(
+                                                        'mt-0.5 text-[10px] font-semibold',
+                                                        opnameDeltaVal > 0 ? 'text-emerald-600' : 'text-rose-600',
+                                                    )}
+                                                >
+                                                    Opname {opnameDeltaVal > 0 ? '+' : ''}
+                                                    {formatVolume(opnameDeltaVal)}
+                                                </p>
+                                            )}
+                                            {transferNet !== 0 && (
+                                                <p
+                                                    className={cn(
+                                                        'mt-0.5 text-[10px] font-semibold',
+                                                        transferNet > 0 ? 'text-blue-600' : 'text-amber-600',
+                                                    )}
+                                                >
+                                                    Transfer {transferNet > 0 ? '+' : ''}
+                                                    {formatVolume(transferNet)}
+                                                </p>
+                                            )}
                                         </td>
                                         <td className="font-num px-4 py-3 text-right font-semibold whitespace-nowrap text-slate-800">
                                             {formatRp(it.avg_unit_price)}
@@ -531,18 +730,29 @@ export function ProjectInventoryTab({
                                         <td className="font-num px-4 py-3 text-right font-bold whitespace-nowrap text-slate-900">
                                             {formatRp(it.total_value)}
                                         </td>
-                                        <td className="px-5 py-3 text-right">
-                                            <button
-                                                type="button"
-                                                onClick={() => openEditModal(it)}
-                                                title="Edit item material"
-                                                className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] border border-slate-200 bg-white text-slate-500 transition hover:border-blue-300 hover:text-blue-600"
-                                            >
-                                                <Pencil className="h-3.5 w-3.5" />
-                                            </button>
+                                        <td className="px-5 py-3 text-right whitespace-nowrap">
+                                            <div className="inline-flex items-center gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openOpnameModal(it)}
+                                                    className="inline-flex h-7 items-center gap-1 rounded-[8px] border border-emerald-200 bg-emerald-50 px-2.5 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                                                >
+                                                    <ClipboardCheck className="h-3 w-3" />
+                                                    Opname
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openEditModal(it)}
+                                                    title="Edit item material"
+                                                    className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] border border-slate-200 bg-white text-slate-500 transition hover:border-blue-300 hover:text-blue-600"
+                                                >
+                                                    <Pencil className="h-3.5 w-3.5" />
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
-                                ))
+                                    );
+                                })
                             )}
                         </tbody>
                     </table>
@@ -616,6 +826,402 @@ export function ProjectInventoryTab({
                     </div>
                 </div>
             </div>
+            ) : (
+            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+                <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                            <ClipboardCheck className="h-4 w-4" />
+                        </span>
+                        <h2 className="text-sm font-bold text-slate-900">
+                            Riwayat Stok Opname &amp; Mutasi
+                        </h2>
+                        <span className="rounded-lg bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                            Tersinkron ke Kantor
+                        </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="relative">
+                            <select
+                                value={movementTypeFilter}
+                                onChange={(e) => setMovementTypeFilter(e.target.value as 'all' | 'opname' | 'transfer')}
+                                aria-label="Filter jenis mutasi"
+                                className="h-9 cursor-pointer appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pr-8 pl-3 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                            >
+                                <option value="all">Semua Jenis</option>
+                                <option value="opname">Stok Opname</option>
+                                <option value="transfer">Transfer Stok</option>
+                            </select>
+                            <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                        </div>
+
+                        <div className="relative">
+                            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            <input
+                                type="text"
+                                value={movementSearch}
+                                onChange={(e) => setMovementSearch(e.target.value)}
+                                placeholder="Cari ref, material, catatan..."
+                                className="h-9 w-52 rounded-[8px] border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                            />
+                        </div>
+                    </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+                            <tr>
+                                <th className="px-5 py-3">Ref</th>
+                                <th className="px-4 py-3">Tanggal</th>
+                                <th className="px-4 py-3">Jenis</th>
+                                <th className="px-4 py-3">Material</th>
+                                <th className="px-4 py-3">Detail / Lokasi</th>
+                                <th className="px-4 py-3 text-right">Sistem → Fisik</th>
+                                <th className="px-4 py-3 text-right">Selisih / Qty</th>
+                                <th className="px-4 py-3">Catatan</th>
+                                <th className="px-4 py-3">Petugas</th>
+                                <th className="px-5 py-3 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                            {filteredMovements.length === 0 ? (
+                                <tr>
+                                    <td colSpan={10} className="px-5 py-16 text-center">
+                                        <ClipboardCheck className="mx-auto mb-2.5 h-9 w-9 text-slate-200" />
+                                        <p className="text-sm font-bold text-slate-700">Belum Ada Riwayat Opname / Mutasi</p>
+                                        <p className="mt-1 text-xs text-slate-400">
+                                            Catat hasil hitung fisik material di gudang proyek secara berkala.
+                                        </p>
+                                        <button
+                                            type="button"
+                                            onClick={() => openOpnameModal()}
+                                            className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm hover:brightness-105"
+                                        >
+                                            <ClipboardCheck className="h-3.5 w-3.5" />
+                                            Catat Stok Opname
+                                        </button>
+                                    </td>
+                                </tr>
+                            ) : (
+                                filteredMovements.map((m) => (
+                                    <tr key={m.id} className="transition hover:bg-slate-50/60">
+                                        <td className="px-5 py-3.5 whitespace-nowrap">
+                                            <span className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                                                {m.ref_no}
+                                            </span>
+                                        </td>
+                                        <td className="px-4 py-3.5 whitespace-nowrap text-slate-600">
+                                            {m.movement_date_formatted}
+                                        </td>
+                                        <td className="px-4 py-3.5 whitespace-nowrap">
+                                            <span
+                                                className={cn(
+                                                    'inline-flex rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
+                                                    m.movement_type === 'opname'
+                                                        ? 'bg-emerald-50 text-emerald-700'
+                                                        : 'bg-blue-50 text-blue-700',
+                                                )}
+                                            >
+                                                {m.movement_type === 'opname' ? 'Stok Opname' : 'Transfer'}
+                                            </span>
+                                        </td>
+                                        <td className="px-4 py-3.5 font-semibold text-slate-900">
+                                            {m.material_name}
+                                        </td>
+                                        <td className="px-4 py-3.5 whitespace-nowrap text-slate-700">
+                                            {m.movement_type === 'opname' ? (
+                                                <span>{m.to_location_code} · Cek Fisik</span>
+                                            ) : (
+                                                <span>
+                                                    <strong>{m.from_location_code}</strong> →{' '}
+                                                    <strong>{m.to_location_code}</strong>
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td className="font-num px-4 py-3.5 text-right whitespace-nowrap text-slate-600">
+                                            {m.movement_type === 'opname'
+                                                ? `${formatVolume(m.system_qty)} → ${formatVolume(m.actual_qty)} ${m.unit}`
+                                                : '—'}
+                                        </td>
+                                        <td className="font-num px-4 py-3.5 text-right whitespace-nowrap">
+                                            <span
+                                                className={cn(
+                                                    'font-bold',
+                                                    m.movement_type === 'transfer'
+                                                        ? 'text-blue-700'
+                                                        : m.qty_delta > 0
+                                                          ? 'text-emerald-700'
+                                                          : m.qty_delta < 0
+                                                            ? 'text-rose-600'
+                                                            : 'text-slate-500',
+                                                )}
+                                            >
+                                                {m.movement_type === 'opname' && m.qty_delta > 0 ? '+' : ''}
+                                                {formatVolume(m.qty_delta)} {m.unit}
+                                            </span>
+                                        </td>
+                                        <td className="max-w-[200px] truncate px-4 py-3.5 text-slate-500">
+                                            {m.notes || '-'}
+                                        </td>
+                                        <td className="px-4 py-3.5 whitespace-nowrap text-slate-600">
+                                            {m.creator_name}
+                                        </td>
+                                        <td className="px-5 py-3.5 text-right">
+                                            <button
+                                                type="button"
+                                                title="Hapus mutasi"
+                                                onClick={() => handleDeleteMovement(m)}
+                                                className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                                            >
+                                                <Trash2 className="h-3.5 w-3.5" />
+                                            </button>
+                                        </td>
+                                    </tr>
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            )}
+
+            {/* Modal: Stok Opname (Cek Fisik) */}
+            {opnameOpen && (
+                <div
+                    onClick={() => setOpnameOpen(false)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+                >
+                    <form
+                        onSubmit={submitOpname}
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex max-h-[92vh] w-full max-w-[580px] flex-col overflow-hidden rounded-2xl bg-[#EDF1F7] shadow-2xl"
+                    >
+                        <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-emerald-600 shadow-2xs">
+                                    <ClipboardCheck className="h-4.5 w-4.5" />
+                                </span>
+                                <div>
+                                    <h2 className="text-[17px] font-bold tracking-tight text-slate-900">
+                                        Stok Opname (Cek Fisik)
+                                    </h2>
+                                    <p className="mt-0.5 text-xs text-slate-500">
+                                        Input sisa material fisik di proyek. Otomatis tersinkron ke Perusahaan / Kantor.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setOpnameOpen(false)}
+                                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300/70 bg-white text-slate-500 hover:text-slate-800"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <div className="flex-1 space-y-3 overflow-y-auto px-6 pb-4">
+                            <div className="space-y-3.5 rounded-xl border border-slate-200/70 bg-white p-4 shadow-2xs">
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label className={FORM_LABEL_CLASS}>Lokasi Proyek (Terkunci)</label>
+                                        <div className="flex h-10 items-center gap-2 rounded-[8px] border border-blue-200/70 bg-blue-50/70 px-3 text-[12.5px] font-semibold text-blue-800">
+                                            <MapPin className="h-3.5 w-3.5 shrink-0 text-blue-600" />
+                                            <span className="truncate">
+                                                {projectCode} · {projectName}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <label className={FORM_LABEL_CLASS}>
+                                            Tanggal Opname <span className="text-rose-500">*</span>
+                                        </label>
+                                        <ConstructionDatePicker
+                                            required
+                                            value={opnameForm.data.movement_date}
+                                            onChange={(val) => opnameForm.setData('movement_date', val)}
+                                            className={FORM_DATE_CLASS}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className={FORM_LABEL_CLASS}>Pilih Cepat dari Stok / Katalog</label>
+                                    <div className="relative">
+                                        <select
+                                            value=""
+                                            onChange={(e) => {
+                                                const val = e.target.value;
+                                                if (!val) return;
+                                                if (val.startsWith('stk:')) {
+                                                    const found = materialInventory.items.find((s) => s.key === val.slice(4));
+                                                    if (found) {
+                                                        const sysQty = Math.max(0, Number(found.current_qty ?? found.total_quantity ?? 0));
+                                                        opnameForm.setData((prev) => ({
+                                                            ...prev,
+                                                            material_id: found.material_id ? String(found.material_id) : '',
+                                                            material_name: found.name,
+                                                            category: found.category || 'Material',
+                                                            unit: found.unit || 'pcs',
+                                                            system_qty: sysQty,
+                                                            actual_qty: sysQty,
+                                                        }));
+                                                    }
+                                                } else if (val.startsWith('mst:')) {
+                                                    const found = materials.find((m) => String(m.id) === val.slice(4));
+                                                    if (found) {
+                                                        opnameForm.setData((prev) => ({
+                                                            ...prev,
+                                                            material_id: String(found.id),
+                                                            material_name: found.name,
+                                                            category: found.category || 'Material',
+                                                            unit: found.unit || 'pcs',
+                                                            system_qty: 0,
+                                                            actual_qty: 0,
+                                                        }));
+                                                    }
+                                                }
+                                            }}
+                                            className={FORM_SELECT_CLASS}
+                                        >
+                                            <option value="">— Pilih item untuk isi otomatis —</option>
+                                            {materialInventory.items.length > 0 && (
+                                                <optgroup label="Stok di Proyek Ini">
+                                                    {materialInventory.items.map((s) => (
+                                                        <option key={s.key} value={`stk:${s.key}`}>
+                                                            {s.name} (Sistem: {formatVolume(s.current_qty ?? s.total_quantity)} {s.unit})
+                                                        </option>
+                                                    ))}
+                                                </optgroup>
+                                            )}
+                                            {materials.length > 0 && (
+                                                <optgroup label="Katalog Master Material">
+                                                    {materials.map((m) => (
+                                                        <option key={m.id} value={`mst:${m.id}`}>
+                                                            {m.code} · {m.name} ({m.unit})
+                                                        </option>
+                                                    ))}
+                                                </optgroup>
+                                            )}
+                                        </select>
+                                        <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                    <div className="sm:col-span-2">
+                                        <label className={FORM_LABEL_CLASS}>
+                                            Nama Material <span className="text-rose-500">*</span>
+                                        </label>
+                                        <input
+                                            type="text"
+                                            required
+                                            value={opnameForm.data.material_name}
+                                            onChange={(e) => opnameForm.setData('material_name', e.target.value)}
+                                            placeholder="Mis. Semen Tiga Roda 50kg"
+                                            className={FORM_CONTROL_CLASS}
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className={FORM_LABEL_CLASS}>
+                                            Satuan <span className="text-rose-500">*</span>
+                                        </label>
+                                        <input
+                                            type="text"
+                                            required
+                                            value={opnameForm.data.unit}
+                                            onChange={(e) => opnameForm.setData('unit', e.target.value)}
+                                            placeholder="sak / pcs / m³"
+                                            className={FORM_CONTROL_CLASS}
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="space-y-3.5 rounded-xl border border-slate-200/70 bg-white p-4 shadow-2xs">
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label className={FORM_LABEL_CLASS}>
+                                            Stok di Sistem <span className="text-rose-500">*</span>
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            step="0.01"
+                                            required
+                                            value={opnameForm.data.system_qty}
+                                            onChange={(e) => opnameForm.setData('system_qty', Number(e.target.value))}
+                                            className={cn(FORM_CONTROL_CLASS, 'font-num font-bold')}
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className={FORM_LABEL_CLASS}>
+                                            Stok Fisik Aktual <span className="text-rose-500">*</span>
+                                        </label>
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            step="0.01"
+                                            required
+                                            value={opnameForm.data.actual_qty}
+                                            onChange={(e) => opnameForm.setData('actual_qty', Number(e.target.value))}
+                                            className={cn(FORM_CONTROL_CLASS, 'font-num font-bold')}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div
+                                    className={cn(
+                                        'flex items-center justify-between rounded-[8px] border px-3.5 py-2.5 text-xs font-semibold',
+                                        opnameDelta === 0
+                                            ? 'border-slate-200 bg-slate-50 text-slate-700'
+                                            : opnameDelta > 0
+                                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                              : 'border-rose-200 bg-rose-50 text-rose-700',
+                                    )}
+                                >
+                                    <span>Selisih (Fisik − Sistem)</span>
+                                    <span className="font-num text-sm font-bold">
+                                        {opnameDelta === 0
+                                            ? 'Sesuai (0)'
+                                            : `${opnameDelta > 0 ? '+' : ''}${formatVolume(opnameDelta)} ${opnameForm.data.unit} (${opnameDelta > 0 ? 'Lebih' : 'Terpakai / Kurang'})`}
+                                    </span>
+                                </div>
+
+                                <div>
+                                    <label className={FORM_LABEL_CLASS}>Catatan / Alasan</label>
+                                    <textarea
+                                        rows={2}
+                                        value={opnameForm.data.notes}
+                                        onChange={(e) => opnameForm.setData('notes', e.target.value)}
+                                        placeholder="Mis. Terpakai pengecoran lantai 2, rusak, atau sesuai fisik"
+                                        className="w-full rounded-[8px] border border-slate-200/75 bg-[#EEF2F6] px-3.5 py-2 text-[12.5px] text-slate-800 placeholder:text-slate-400 transition hover:border-slate-300/80 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15 focus:outline-none"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2 border-t border-slate-200/80 bg-[#F4F7FB] px-6 py-3.5">
+                            <button
+                                type="button"
+                                onClick={() => setOpnameOpen(false)}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={opnameForm.processing}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm hover:brightness-105 disabled:opacity-50"
+                            >
+                                <Check className="h-3.5 w-3.5" />
+                                Simpan Stok Opname
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
 
             {/* Modal Edit Item Material */}
             {editingItem && (

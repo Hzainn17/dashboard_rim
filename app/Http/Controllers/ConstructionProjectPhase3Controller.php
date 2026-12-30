@@ -6,6 +6,7 @@ use App\Models\ActivityLog;
 use App\Models\ConstructionDebt;
 use App\Models\ConstructionEquipmentRental;
 use App\Models\ConstructionMaterial;
+use App\Models\ConstructionMaterialMovement;
 use App\Models\ConstructionProjectMaterialImport;
 use App\Models\ConstructionPurchaseItem;
 use App\Models\ConstructionSubcontract;
@@ -713,6 +714,77 @@ class ConstructionProjectPhase3Controller extends Controller
         }
 
         return redirect()->back()->with('success', "Kategori material {$validated['name']} berhasil diperbarui.");
+    }
+
+    /**
+     * Store a physical stock opname count scoped directly to a construction project.
+     */
+    public function storeMaterialOpname(Request $request, Project $project): RedirectResponse
+    {
+        $user = $this->authorizeProject($request, $project);
+
+        $validated = $request->validate([
+            'material_id' => ['nullable', 'exists:construction_materials,id'],
+            'material_name' => ['required', 'string', 'max:255'],
+            'category' => ['nullable', 'string', 'max:100'],
+            'unit' => ['required', 'string', 'max:32'],
+            'movement_date' => ['required', 'date'],
+            'system_qty' => ['required', 'numeric', 'min:0'],
+            'actual_qty' => ['required', 'numeric', 'min:0'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $date = Carbon::parse((string) $validated['movement_date']);
+        $systemQty = round((float) $validated['system_qty'], 2);
+        $actualQty = round((float) $validated['actual_qty'], 2);
+        $delta = round($actualQty - $systemQty, 2);
+
+        $movement = ConstructionMaterialMovement::query()->create([
+            'ref_no' => $this->finance->nextMonthlyRef('construction_material_movements', 'OPN', $date),
+            'movement_type' => ConstructionMaterialMovement::TYPE_OPNAME,
+            'movement_date' => $date->format('Y-m-d'),
+            'material_id' => ! empty($validated['material_id']) ? (int) $validated['material_id'] : null,
+            'material_name' => trim((string) $validated['material_name']),
+            'category' => ! empty($validated['category']) ? trim((string) $validated['category']) : 'Material',
+            'unit' => trim((string) $validated['unit']) ?: 'Pcs',
+            'from_project_id' => null,
+            'to_project_id' => $project->id,
+            'system_qty' => $systemQty,
+            'actual_qty' => $actualQty,
+            'qty_delta' => $delta,
+            'notes' => ! empty($validated['notes']) ? trim((string) $validated['notes']) : null,
+            'created_by' => $user->id,
+        ]);
+
+        ActivityLog::record(
+            action: 'construction_material_opname',
+            description: "{$user->name} mencatat Stok Opname {$movement->ref_no} pada proyek {$project->resolvedProjectCode()}: {$movement->material_name} (sistem {$systemQty} → fisik {$actualQty} {$movement->unit})",
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Stok Opname {$movement->ref_no} berhasil disimpan.");
+    }
+
+    /**
+     * Delete a stock opname or transfer movement belonging to the project.
+     */
+    public function destroyMaterialMovement(Request $request, Project $project, ConstructionMaterialMovement $movement): RedirectResponse
+    {
+        $user = $this->authorizeProject($request, $project);
+        abort_unless($movement->to_project_id === $project->id || $movement->from_project_id === $project->id, 404);
+
+        $ref = $movement->ref_no;
+        $movement->delete();
+
+        ActivityLog::record(
+            action: 'construction_material_movement_deleted',
+            description: "{$user->name} menghapus mutasi stok {$ref} pada proyek {$project->resolvedProjectCode()}.",
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Mutasi stok {$ref} berhasil dihapus.");
     }
 
     public function exportMaterialsPdf(Request $request, Project $project): HttpResponse

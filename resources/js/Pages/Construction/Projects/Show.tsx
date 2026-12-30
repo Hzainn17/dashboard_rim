@@ -47,6 +47,10 @@ import {
     ProjectFinanceTransactionRow,
 } from '@/Components/construction/ProjectFinanceTab';
 import { ProjectInventoryTab } from '@/Components/construction/ProjectInventoryTab';
+import {
+    MaterialInventoryItem,
+    ProjectMaterialMovementRow,
+} from '@/Components/construction/ProjectMaterialExportModal';
 import { ProjectOverviewTab } from '@/Components/construction/ProjectOverviewTab';
 import {
     ProjectClientPaymentRow,
@@ -170,31 +174,17 @@ interface Props extends PageProps {
     transactions: ProjectFinanceTransactionRow[];
     purchases: PurchaseRow[];
     materialInventory: {
-        items: Array<{
-            key: string;
-            import_id?: number | null;
-            material_id?: number | null;
-            is_imported?: boolean;
-            code: string;
-            name: string;
-            category: string;
-            unit: string;
-            total_quantity: number;
-            avg_unit_price: number;
-            total_value: number;
-            transactions_count: number;
-            first_purchase_date?: string | null;
-            last_purchase_date?: string | null;
-            first_purchase_date_formatted?: string | null;
-            last_purchase_date_formatted?: string | null;
-            purchase_dates_count?: number;
-        }>;
+        items: MaterialInventoryItem[];
         total_spend: number;
         item_types_count: number;
         categories_count: number;
         total_volume: number;
         unpaid_material_debt: number;
         has_imported_recap?: boolean;
+        movements?: ProjectMaterialMovementRow[];
+        opname_count?: number;
+        transfer_count?: number;
+        last_opname_formatted?: string | null;
     };
     debts: DebtRow[];
     clientReceivables?: ClientReceivableDocument[];
@@ -507,9 +497,9 @@ export default function ConstructionProjectShow({
                 },
                 {
                     id: 'inventory',
-                    title: 'Material Proyek',
-                    description: 'Stok & volume masuk',
-                    stat: `${materialInventory.item_types_count} Jenis · ${materialInventory.total_volume} unit`,
+                    title: 'Material Proyek & Stok Opname',
+                    description: 'Stok aktual, opname fisik & volume masuk',
+                    stat: `${materialInventory.item_types_count} Jenis · ${materialInventory.opname_count ?? 0} Opname`,
                     icon: Boxes,
                     iconBg: 'bg-indigo-50',
                     iconText: 'text-indigo-700',
@@ -1008,12 +998,14 @@ export default function ConstructionProjectShow({
                     />
                 )}
 
-                {/* TAB 5: MATERIAL PROYEK (AUTO-AGGREGATED) */}
+                {/* TAB 5: MATERIAL PROYEK & STOK OPNAME */}
                 {tab === 'inventory' && (
                     <ProjectInventoryTab
                         projectId={project.id}
                         projectCode={project.project_code}
                         projectName={project.name}
+                        todayIso={todayIso}
+                        materials={materials}
                         materialInventory={materialInventory}
                         onBackToHub={() => openModule('hub')}
                     />

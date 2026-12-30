@@ -340,7 +340,7 @@ export default function OfficeMaterials({
             onSearchChange={setSearchQuery}
             searchPlaceholder="Cari material, lokasi, kode, atau supplier..."
         >
-            <Head title="Stok Material — Perusahaan / Kantor" />
+            <Head title="Stok Material & Opname — Perusahaan / Kantor" />
 
             <div className="space-y-5">
                 {/* Unified Header */}
@@ -355,7 +355,7 @@ export default function OfficeMaterials({
                         </Link>
                         <div>
                             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-                                Stok Material
+                                Stok Material &amp; Opname
                             </h1>
                             <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px]">
                                 Gudang kantor, stok lintas proyek, transfer material, dan stok opname fisik.
