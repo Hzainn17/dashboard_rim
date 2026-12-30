@@ -176,6 +176,12 @@ class ConstructionGlobalModulesTest extends TestCase
                 ->has('debts.0.days_until_due')
                 ->has('debts.0.source_items')
                 ->has('debts.0.source_terms')
+                ->has('clientReceivables', 1)
+                ->where('clientReceivables.0.contract_value', 500000000)
+                ->where('clientReceivables.0.remaining_amount', 500000000)
+                ->has('clientReceivables.0.invoice_ref')
+                ->has('clientReceivables.0.terms')
+                ->has('clientReceivables.0.payments')
             );
 
         $this->actingAs($admin)

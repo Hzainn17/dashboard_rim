@@ -100,8 +100,67 @@ class ConstructionPhase3Service
                 }
             }
 
+            $this->syncSubcontractDebt($subcontract, $userId);
+
             return $subcontract->load(['terms', 'payments', 'progressLogs']);
         });
+    }
+
+    /**
+     * Create or update the linked payable debt record for a subcontractor SPK.
+     */
+    public function syncSubcontractDebt(ConstructionSubcontract $subcontract, ?int $userId = null): void
+    {
+        $existing = ConstructionDebt::query()
+            ->where('source_type', 'subcontract')
+            ->where('source_id', $subcontract->id)
+            ->first();
+
+        $contractValue = (int) $subcontract->contract_value;
+        if ($contractValue <= 0 || $subcontract->status === 'cancelled') {
+            return;
+        }
+
+        $subcontractPaidSum = (int) $subcontract->payments()->sum('amount');
+        $debtPaidSum = $existing ? (int) $existing->payments()->sum('amount') : 0;
+        $syncedPaid = min($contractValue, max($subcontractPaidSum, $debtPaidSum));
+
+        $startDate = $subcontract->start_date ?? Carbon::today();
+        $dueDate = $subcontract->end_date ?? $subcontract->payment_schedule_date;
+        $notes = "Subkon {$subcontract->vendor_name} - {$subcontract->scope_title}";
+
+        if ($existing) {
+            $existing->update([
+                'supplier_id' => $subcontract->supplier_id,
+                'counterparty_name' => $subcontract->vendor_name,
+                'reference_number' => $subcontract->ref_no,
+                'transaction_date' => $startDate->format('Y-m-d'),
+                'due_date' => $dueDate?->format('Y-m-d'),
+                'total_amount' => $contractValue,
+                'paid_amount' => $syncedPaid,
+                'notes' => $notes,
+            ]);
+
+            return;
+        }
+
+        ConstructionDebt::query()->create([
+            'ref_no' => $this->finance->nextMonthlyRef('construction_debts', 'HUT', $startDate),
+            'project_id' => $subcontract->project_id,
+            'direction' => 'payable',
+            'category' => 'subkon',
+            'supplier_id' => $subcontract->supplier_id,
+            'counterparty_name' => $subcontract->vendor_name,
+            'reference_number' => $subcontract->ref_no,
+            'transaction_date' => $startDate->format('Y-m-d'),
+            'due_date' => $dueDate?->format('Y-m-d'),
+            'total_amount' => $contractValue,
+            'paid_amount' => $syncedPaid,
+            'notes' => $notes,
+            'source_type' => 'subcontract',
+            'source_id' => $subcontract->id,
+            'created_by' => $userId ?? $subcontract->created_by,
+        ]);
     }
 
     /**
@@ -142,6 +201,7 @@ class ConstructionPhase3Service
         }
 
         $subcontract->update($payload);
+        $this->syncSubcontractDebt($subcontract->fresh());
 
         return $subcontract;
     }

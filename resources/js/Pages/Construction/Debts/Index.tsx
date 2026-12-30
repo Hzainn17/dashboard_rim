@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Head, router } from '@inertiajs/react';
 import {
+    ClientReceivableDocument,
     DebtProjectOption,
     ProjectDebtRow,
     ProjectDebtsTab,
@@ -24,6 +25,7 @@ interface Props extends PageProps {
         };
     };
     debts: ProjectDebtRow[];
+    clientReceivables: ClientReceivableDocument[];
     projects: DebtProjectOption[];
     suppliers: Array<{ id: number; code: string; name: string; category: string }>;
     accounts: Array<{ id: number; code: string; name: string; account_type: string }>;
@@ -33,6 +35,7 @@ export default function ConstructionDebtsIndex({
     todayIso,
     summary,
     debts,
+    clientReceivables,
     projects,
     suppliers,
     accounts,
@@ -43,6 +46,7 @@ export default function ConstructionDebtsIndex({
 
             <ProjectDebtsTab
                 projects={projects}
+                clientReceivables={clientReceivables}
                 todayIso={todayIso}
                 clientReceivable={summary.total_client_receivable}
                 debts={debts}

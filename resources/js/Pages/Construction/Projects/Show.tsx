@@ -36,6 +36,7 @@ import { ConstructionShell } from '@/Layouts/ConstructionShell';
 import { ProjectAttendanceTab } from '@/Components/construction/ProjectAttendanceTab';
 import { ProjectDailyReportsTab } from '@/Components/construction/ProjectDailyReportsTab';
 import {
+    ClientReceivableDocument,
     ProjectDebtRow,
     ProjectDebtsTab,
 } from '@/Components/construction/ProjectDebtsTab';
@@ -196,6 +197,7 @@ interface Props extends PageProps {
         has_imported_recap?: boolean;
     };
     debts: DebtRow[];
+    clientReceivables?: ClientReceivableDocument[];
     activityFeed: Array<{
         tag: string;
         date_formatted: string;
@@ -247,6 +249,7 @@ export default function ConstructionProjectShow({
     purchases,
     materialInventory,
     debts,
+    clientReceivables = [],
     activityFeed,
     accounts,
     suppliers,
@@ -1022,6 +1025,7 @@ export default function ConstructionProjectShow({
                         projectId={project.id}
                         projectCode={project.project_code}
                         projectName={project.name}
+                        clientReceivables={clientReceivables}
                         todayIso={todayIso}
                         clientReceivable={metrics?.client_receivable ?? 0}
                         debts={debts}

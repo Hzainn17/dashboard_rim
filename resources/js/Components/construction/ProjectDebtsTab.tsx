@@ -1,9 +1,10 @@
 import * as React from 'react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, router, useForm } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowLeft,
+    Calendar,
     CalendarClock,
     Check,
     ChevronDown,
@@ -16,6 +17,7 @@ import {
     Handshake,
     Info,
     Landmark,
+    MoreHorizontal,
     Package,
     Paperclip,
     Plus,
@@ -27,6 +29,7 @@ import {
     TrendingDown,
     TrendingUp,
     UploadCloud,
+    Users,
     Wallet,
     Wrench,
     X,
@@ -49,6 +52,7 @@ export interface ProjectDebtRow {
     counterparty_name: string;
     reference_number?: string | null;
     transaction_date?: string;
+    transaction_date_slash?: string;
     due_date?: string | null;
     due_date_formatted: string | null;
     days_until_due?: number | null;
@@ -71,11 +75,55 @@ export interface ProjectDebtRow {
     payments?: Array<{
         id: number;
         payment_date: string;
+        payment_date_iso?: string;
         amount: number;
         account_name: string | null;
         reference_number: string | null;
         notes?: string | null;
         proof_url?: string | null;
+        is_subcontract_payment?: boolean;
+        subcontract_id?: number;
+        project_id?: number;
+    }>;
+}
+
+export interface ClientReceivableDocument {
+    project_id: number;
+    project_code: string;
+    project_name: string;
+    invoice_ref: string;
+    client_name: string;
+    reference_number: string | null;
+    contract_value: number;
+    paid_amount: number;
+    remaining_amount: number;
+    status: string;
+    due_date: string | null;
+    due_date_formatted: string | null;
+    days_until_due: number | null;
+    is_overdue: boolean;
+    transaction_date: string;
+    transaction_date_slash: string;
+    terms: Array<{
+        id: number;
+        name: string;
+        amount: number;
+        paid_amount: number;
+        remaining_amount: number;
+        target_date_formatted: string | null;
+        status: string;
+    }>;
+    payments: Array<{
+        id: number;
+        ref_no: string;
+        payment_date: string;
+        payment_date_iso: string;
+        term_name: string;
+        amount: number;
+        account_name: string | null;
+        reference_number: string | null;
+        notes: string | null;
+        proof_url: string | null;
     }>;
 }
 
@@ -92,6 +140,7 @@ interface ProjectDebtsTabProps {
     projectCode?: string;
     projectName?: string;
     projects?: DebtProjectOption[];
+    clientReceivables?: ClientReceivableDocument[];
     subtitle?: string;
     backLabel?: string;
     todayIso: string;
@@ -146,11 +195,23 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
     );
 }
 
+function formatShortSlashDate(iso: string): string {
+    if (!iso) {
+        return '';
+    }
+    const parts = iso.split('-');
+    if (parts.length !== 3) {
+        return iso;
+    }
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
 export function ProjectDebtsTab({
     projectId,
     projectCode = '',
     projectName = '',
     projects,
+    clientReceivables = [],
     subtitle,
     backLabel,
     todayIso,
@@ -166,25 +227,90 @@ export function ProjectDebtsTab({
     const [subTab, setSubTab] = useState<'payable' | 'receivable' | 'history'>('payable');
     const [categoryFilter, setCategoryFilter] = useState<string>('all');
     const [statusFilter, setStatusFilter] = useState<string>('all');
+    const [historyTypeFilter, setHistoryTypeFilter] = useState<'all' | 'payable' | 'receivable'>('all');
+    const [dateFrom, setDateFrom] = useState('');
+    const [dateTo, setDateTo] = useState('');
+    const [draftFrom, setDraftFrom] = useState('');
+    const [draftTo, setDraftTo] = useState('');
+    const [datePopoverOpen, setDatePopoverOpen] = useState(false);
     const [search, setSearch] = useState('');
     const [perPage, setPerPage] = useState(10);
     const [page, setPage] = useState(1);
 
-    // Modals
+    // Modals & floating row dropdown
     const [detailDebtId, setDetailDebtId] = useState<number | null>(null);
+    const [detailReceivableProjectId, setDetailReceivableProjectId] = useState<number | null>(null);
     const [detailSubTab, setDetailSubTab] = useState<'items' | 'payments'>('items');
     const [createModal, setCreateModal] = useState(false);
     const [payDebtId, setPayDebtId] = useState<number | null>(null);
+    const [payReceivableProjectId, setPayReceivableProjectId] = useState<number | null>(null);
+    const [openMenu, setOpenMenu] = useState<{
+        kind: 'debt' | 'receivable';
+        id: number;
+        top: number;
+        left: number;
+    } | null>(null);
+
     const proofInputRef = useRef<HTMLInputElement>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
+    const datePopoverRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!openMenu) {
+            return;
+        }
+        const handleClickOutside = (e: MouseEvent) => {
+            if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+                setOpenMenu(null);
+            }
+        };
+        const handleScrollOrResize = () => setOpenMenu(null);
+        document.addEventListener('mousedown', handleClickOutside);
+        window.addEventListener('scroll', handleScrollOrResize, true);
+        window.addEventListener('resize', handleScrollOrResize);
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside);
+            window.removeEventListener('scroll', handleScrollOrResize, true);
+            window.removeEventListener('resize', handleScrollOrResize);
+        };
+    }, [openMenu]);
+
+    useEffect(() => {
+        if (!datePopoverOpen) {
+            return;
+        }
+        const handleClickOutside = (e: MouseEvent) => {
+            if (datePopoverRef.current && !datePopoverRef.current.contains(e.target as Node)) {
+                setDatePopoverOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, [datePopoverOpen]);
 
     const detailDebt = useMemo(
         () => debts.find((d) => d.id === detailDebtId) ?? null,
         [debts, detailDebtId],
     );
+    const detailReceivable = useMemo(
+        () => clientReceivables.find((r) => r.project_id === detailReceivableProjectId) ?? null,
+        [clientReceivables, detailReceivableProjectId],
+    );
     const payDebt = useMemo(
         () => debts.find((d) => d.id === payDebtId) ?? null,
         [debts, payDebtId],
     );
+    const payReceivable = useMemo(
+        () => clientReceivables.find((r) => r.project_id === payReceivableProjectId) ?? null,
+        [clientReceivables, payReceivableProjectId],
+    );
+
+    const [rcvPayDate, setRcvPayDate] = useState(todayIso);
+    const [rcvTermId, setRcvTermId] = useState('');
+    const [rcvAmount, setRcvAmount] = useState(0);
+    const [rcvAccountId, setRcvAccountId] = useState('');
+    const [rcvNotes, setRcvNotes] = useState('');
+    const [rcvSubmitting, setRcvSubmitting] = useState(false);
 
     const createForm = useForm({
         project_id: projectId ? String(projectId) : '',
@@ -227,6 +353,19 @@ export function ProjectDebtsTab({
         return debts.filter((d) => String(d.project_id) === projectFilter);
     }, [debts, isMultiProject, projectFilter]);
 
+    const scopedClientReceivables = useMemo(() => {
+        if (!isMultiProject) {
+            return clientReceivables;
+        }
+        if (projectFilter === 'office') {
+            return [] as ClientReceivableDocument[];
+        }
+        if (projectFilter === 'all') {
+            return clientReceivables;
+        }
+        return clientReceivables.filter((r) => String(r.project_id) === projectFilter);
+    }, [clientReceivables, isMultiProject, projectFilter]);
+
     const scopedClientReceivableRows = useMemo(() => {
         if (!isMultiProject) {
             return [] as DebtProjectOption[];
@@ -246,11 +385,14 @@ export function ProjectDebtsTab({
     }, [isMultiProject, projects, projectFilter]);
 
     const activeClientReceivableTotal = useMemo(() => {
+        if (scopedClientReceivables.length > 0 || clientReceivables.length > 0) {
+            return scopedClientReceivables.reduce((sum, r) => sum + r.remaining_amount, 0);
+        }
         if (!isMultiProject) {
             return clientReceivable;
         }
         return scopedClientReceivableRows.reduce((sum, pr) => sum + pr.client_receivable, 0);
-    }, [isMultiProject, clientReceivable, scopedClientReceivableRows]);
+    }, [scopedClientReceivables, clientReceivables.length, isMultiProject, clientReceivable, scopedClientReceivableRows]);
 
     const selectedProjectOption = useMemo(() => {
         if (!isMultiProject || projectFilter === 'all' || projectFilter === 'office') {
@@ -296,7 +438,13 @@ export function ProjectDebtsTab({
             payableCount: openPayables.length,
             receivableCount:
                 openReceivables.length +
-                (isMultiProject ? scopedClientReceivableRows.length : clientReceivable > 0 ? 1 : 0),
+                (clientReceivables.length > 0
+                    ? scopedClientReceivables.filter((r) => r.remaining_amount > 0).length
+                    : isMultiProject
+                      ? scopedClientReceivableRows.length
+                      : clientReceivable > 0
+                        ? 1
+                        : 0),
             totalPayables,
             totalReceivables,
             netDiff: totalReceivables - totalPayables,
@@ -306,7 +454,26 @@ export function ProjectDebtsTab({
             supplier,
             pinjaman,
         };
-    }, [scopedDebts, activeClientReceivableTotal, isMultiProject, scopedClientReceivableRows.length, clientReceivable]);
+    }, [scopedDebts, activeClientReceivableTotal, clientReceivables.length, scopedClientReceivables, isMultiProject, scopedClientReceivableRows.length, clientReceivable]);
+
+    const filteredReceivableDocs = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        return scopedClientReceivables.filter((doc) => {
+            if (statusFilter !== 'all' && doc.status !== statusFilter) {
+                return false;
+            }
+            if (categoryFilter !== 'all') {
+                return false;
+            }
+            if (q) {
+                const hay = `${doc.invoice_ref} ${doc.project_code} ${doc.project_name} ${doc.client_name}`.toLowerCase();
+                if (!hay.includes(q)) {
+                    return false;
+                }
+            }
+            return true;
+        });
+    }, [scopedClientReceivables, statusFilter, categoryFilter, search]);
 
     const filteredRows = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -330,9 +497,159 @@ export function ProjectDebtsTab({
         });
     }, [scopedDebts, subTab, categoryFilter, statusFilter, search]);
 
-    const totalPages = Math.max(1, Math.ceil(filteredRows.length / perPage));
+    interface UnifiedHistoryRow {
+        key: string;
+        kind: 'debt' | 'receivable';
+        id: number;
+        ref_no: string;
+        source_label: string;
+        sub_caption: string;
+        partner_name: string;
+        project_id: number | null;
+        project_code: string;
+        project_name: string;
+        description: string;
+        date_iso: string;
+        date_slash: string;
+        direction: 'payable' | 'receivable';
+        total_paid: number;
+        debt?: ProjectDebtRow;
+        receivable?: ClientReceivableDocument;
+    }
+
+    const historyRows = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        const combined: UnifiedHistoryRow[] = [];
+
+        for (const d of scopedDebts) {
+            if (d.paid_amount <= 0) {
+                continue;
+            }
+            const sourceLabel = d.source_type
+                ? SOURCE_LABELS[d.source_type] ?? d.source_type
+                : DEBT_CATEGORY_LABELS[d.category] ?? 'Manual';
+            combined.push({
+                key: `debt-${d.id}`,
+                kind: 'debt',
+                id: d.id,
+                ref_no: d.ref_no,
+                source_label: sourceLabel,
+                sub_caption: sourceLabel.toUpperCase(),
+                partner_name: d.counterparty_name,
+                project_id: d.project_id ?? projectId ?? null,
+                project_code: d.project_code ?? projectCode ?? 'Kantor',
+                project_name: d.project_name ?? projectName ?? 'Kantor (Umum)',
+                description: d.notes || DEBT_CATEGORY_LABELS[d.category] || '-',
+                date_iso: d.transaction_date || '',
+                date_slash: d.transaction_date_slash || formatShortSlashDate(d.transaction_date || ''),
+                direction: d.direction,
+                total_paid: d.paid_amount,
+                debt: d,
+            });
+        }
+
+        for (const doc of scopedClientReceivables) {
+            if (doc.paid_amount <= 0) {
+                continue;
+            }
+            combined.push({
+                key: `rcv-${doc.project_id}`,
+                kind: 'receivable',
+                id: doc.project_id,
+                ref_no: doc.invoice_ref,
+                source_label: 'Proyek',
+                sub_caption: 'PROJECT',
+                partner_name: doc.client_name,
+                project_id: doc.project_id,
+                project_code: doc.project_code,
+                project_name: doc.project_name,
+                description: `Nilai proyek ${doc.project_name}`,
+                date_iso: doc.transaction_date || '',
+                date_slash: doc.transaction_date_slash || formatShortSlashDate(doc.transaction_date || ''),
+                direction: 'receivable',
+                total_paid: doc.paid_amount,
+                receivable: doc,
+            });
+        }
+
+        return combined
+            .filter((row) => {
+                if (historyTypeFilter !== 'all' && row.direction !== historyTypeFilter) {
+                    return false;
+                }
+                if (dateFrom && row.date_iso && row.date_iso < dateFrom) {
+                    return false;
+                }
+                if (dateTo && row.date_iso && row.date_iso > dateTo) {
+                    return false;
+                }
+                if (q) {
+                    const hay = `${row.ref_no} ${row.source_label} ${row.partner_name} ${row.project_code} ${row.project_name} ${row.description}`.toLowerCase();
+                    if (!hay.includes(q)) {
+                        return false;
+                    }
+                }
+                return true;
+            })
+            .sort((a, b) => (b.date_iso || '').localeCompare(a.date_iso || ''));
+    }, [scopedDebts, scopedClientReceivables, historyTypeFilter, dateFrom, dateTo, search, projectId, projectCode, projectName]);
+
+    const activeTotalItems = subTab === 'history' ? historyRows.length : filteredRows.length + (subTab === 'receivable' ? filteredReceivableDocs.length : 0);
+    const totalPages = Math.max(1, Math.ceil((subTab === 'history' ? historyRows.length : filteredRows.length) / perPage));
     const currentPage = Math.min(page, totalPages);
     const pagedRows = filteredRows.slice((currentPage - 1) * perPage, currentPage * perPage);
+    const pagedHistoryRows = historyRows.slice((currentPage - 1) * perPage, currentPage * perPage);
+    const activeDisplayedCount =
+        subTab === 'history'
+            ? pagedHistoryRows.length
+            : pagedRows.length + (subTab === 'receivable' ? filteredReceivableDocs.length : 0);
+
+    const openPayReceivableModal = (doc: ClientReceivableDocument) => {
+        const firstUnpaid = doc.terms.find((t) => t.remaining_amount > 0) ?? doc.terms[0] ?? null;
+        setRcvPayDate(todayIso);
+        setRcvTermId(firstUnpaid ? String(firstUnpaid.id) : '');
+        setRcvAmount(0);
+        setRcvAccountId('');
+        setRcvNotes('');
+        setPayReceivableProjectId(doc.project_id);
+    };
+
+    const submitReceivablePayment = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!payReceivable || !rcvTermId || !rcvAccountId || rcvAmount <= 0 || !rcvPayDate || rcvSubmitting) {
+            return;
+        }
+        setRcvSubmitting(true);
+        router.post(
+            route('construction.projects.payments.store', payReceivable.project_id),
+            {
+                term_id: rcvTermId,
+                account_id: rcvAccountId,
+                payment_date: rcvPayDate,
+                amount: rcvAmount,
+                notes: rcvNotes,
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => setPayReceivableProjectId(null),
+                onFinish: () => setRcvSubmitting(false),
+            },
+        );
+    };
+
+    const toggleRowMenu = (kind: 'debt' | 'receivable', id: number, trigger: HTMLButtonElement) => {
+        if (openMenu && openMenu.kind === kind && openMenu.id === id) {
+            setOpenMenu(null);
+            return;
+        }
+        const rect = trigger.getBoundingClientRect();
+        const menuWidth = 186;
+        const menuHeight = 140;
+        const spaceBelow = window.innerHeight - rect.bottom;
+        const top = spaceBelow < menuHeight + 12 ? Math.max(12, rect.top - menuHeight - 6) : rect.bottom + 6;
+        const left = Math.max(12, Math.min(window.innerWidth - menuWidth - 12, rect.right - menuWidth));
+        setOpenMenu({ kind, id, top, left });
+    };
 
     const toggleCategory = (cat: string) => {
         setSubTab('payable');
@@ -440,7 +757,32 @@ export function ProjectDebtsTab({
             ? 'Daftar Kewajiban Hutang'
             : subTab === 'receivable'
               ? 'Daftar Piutang Proyek'
-              : 'Riwayat Pelunasan & Cicilan';
+              : 'Arsip Pembayaran & Pelunasan';
+
+    const dateRangeLabel =
+        dateFrom && dateTo
+            ? `${formatShortSlashDate(dateFrom)} – ${formatShortSlashDate(dateTo)}`
+            : dateFrom
+              ? `Dari ${formatShortSlashDate(dateFrom)}`
+              : dateTo
+                ? `Sampai ${formatShortSlashDate(dateTo)}`
+                : 'Pilih rentang...';
+
+    const hasDateRange = Boolean(dateFrom || dateTo);
+
+    const activeMenuDebt =
+        openMenu?.kind === 'debt' ? debts.find((d) => d.id === openMenu.id) ?? null : null;
+    const activeMenuReceivable =
+        openMenu?.kind === 'receivable'
+            ? clientReceivables.find((r) => r.project_id === openMenu.id) ?? null
+            : null;
+
+    const rcvFilledReq =
+        (rcvPayDate ? 1 : 0) +
+        (rcvTermId ? 1 : 0) +
+        (rcvAmount > 0 ? 1 : 0) +
+        (rcvAccountId ? 1 : 0);
+    const rcvMissingReq = 4 - rcvFilledReq;
 
     return (
         <div className="space-y-5">
@@ -671,23 +1013,123 @@ export function ProjectDebtsTab({
                                 <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                             </div>
                         )}
-                        <div className="relative">
-                            <select
-                                value={statusFilter}
-                                onChange={(e) => {
-                                    setStatusFilter(e.target.value);
-                                    setPage(1);
-                                }}
-                                aria-label="Filter status hutang"
-                                className="h-9 appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
-                            >
-                                <option value="all">Semua</option>
-                                <option value="unpaid">Unpaid</option>
-                                <option value="partial">Partial</option>
-                                <option value="paid">Paid</option>
-                            </select>
-                            <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                        </div>
+                        {subTab === 'history' ? (
+                            <>
+                                <div className="relative">
+                                    <select
+                                        value={historyTypeFilter}
+                                        onChange={(e) => {
+                                            setHistoryTypeFilter(e.target.value as 'all' | 'payable' | 'receivable');
+                                            setPage(1);
+                                        }}
+                                        aria-label="Filter jenis riwayat"
+                                        className="h-9 appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                    >
+                                        <option value="all">Semua</option>
+                                        <option value="payable">Hutang</option>
+                                        <option value="receivable">Piutang</option>
+                                    </select>
+                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                </div>
+                                <div ref={datePopoverRef} className="relative">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setDraftFrom(dateFrom);
+                                            setDraftTo(dateTo);
+                                            setDatePopoverOpen((o) => !o);
+                                        }}
+                                        className={cn(
+                                            'inline-flex h-9 items-center gap-2 rounded-[8px] border px-3 text-xs font-medium transition',
+                                            hasDateRange
+                                                ? 'border-blue-200 bg-blue-50/60 text-blue-700'
+                                                : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-slate-300 hover:bg-white hover:text-slate-700',
+                                        )}
+                                    >
+                                        <span className="truncate">{dateRangeLabel}</span>
+                                        <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                    </button>
+                                    {datePopoverOpen && (
+                                        <div className="absolute right-0 z-30 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
+                                            <div className="mb-3 flex items-center justify-between">
+                                                <p className="text-xs font-bold text-slate-900">Rentang Tanggal</p>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setDatePopoverOpen(false)}
+                                                    className="rounded-md p-0.5 text-slate-400 hover:text-slate-700"
+                                                >
+                                                    <X className="h-3.5 w-3.5" />
+                                                </button>
+                                            </div>
+                                            <div className="space-y-3">
+                                                <div>
+                                                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">Dari</label>
+                                                    <ConstructionDatePicker
+                                                        value={draftFrom}
+                                                        onChange={setDraftFrom}
+                                                        className="h-9 w-full rounded-[8px] border border-slate-200 bg-slate-50 px-3 text-xs text-slate-800"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">Sampai</label>
+                                                    <ConstructionDatePicker
+                                                        value={draftTo}
+                                                        onChange={setDraftTo}
+                                                        className="h-9 w-full rounded-[8px] border border-slate-200 bg-slate-50 px-3 text-xs text-slate-800"
+                                                    />
+                                                </div>
+                                            </div>
+                                            <div className="mt-4 flex items-center justify-between gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setDateFrom('');
+                                                        setDateTo('');
+                                                        setDraftFrom('');
+                                                        setDraftTo('');
+                                                        setPage(1);
+                                                        setDatePopoverOpen(false);
+                                                    }}
+                                                    className="h-8 rounded-[8px] border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                                                >
+                                                    Reset
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setDateFrom(draftFrom);
+                                                        setDateTo(draftTo);
+                                                        setPage(1);
+                                                        setDatePopoverOpen(false);
+                                                    }}
+                                                    className="h-8 rounded-[8px] bg-[#0F4CB8] px-3.5 text-xs font-semibold text-white hover:bg-[#0D419F]"
+                                                >
+                                                    Terapkan
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </>
+                        ) : (
+                            <div className="relative">
+                                <select
+                                    value={statusFilter}
+                                    onChange={(e) => {
+                                        setStatusFilter(e.target.value);
+                                        setPage(1);
+                                    }}
+                                    aria-label="Filter status hutang"
+                                    className="h-9 appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                >
+                                    <option value="all">Semua</option>
+                                    <option value="unpaid">Unpaid</option>
+                                    <option value="partial">Partial</option>
+                                    <option value="paid">Paid</option>
+                                </select>
+                                <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            </div>
+                        )}
                         <div className="relative">
                             <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                             <input
@@ -705,22 +1147,235 @@ export function ProjectDebtsTab({
                 </div>
 
                 <div className="overflow-x-auto">
+                    {subTab === 'history' ? (
+                        <table className="w-full text-left text-xs">
+                            <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
+                                <tr>
+                                    <th className="px-5 py-3">No. Sistem / Ref</th>
+                                    <th className="px-4 py-3">Sumber</th>
+                                    <th className="px-4 py-3">Mitra / Partner</th>
+                                    {isMultiProject && <th className="px-4 py-3">Proyek</th>}
+                                    <th className="px-4 py-3">Keterangan</th>
+                                    <th className="px-4 py-3">Tanggal</th>
+                                    <th className="px-4 py-3">Status</th>
+                                    <th className="px-4 py-3 text-right">Total Terbayar</th>
+                                    <th className="px-5 py-3 text-right">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {pagedHistoryRows.length === 0 ? (
+                                    <tr>
+                                        <td
+                                            colSpan={isMultiProject ? 9 : 8}
+                                            className="px-5 py-12 text-center text-slate-400"
+                                        >
+                                            Belum ada riwayat pembayaran atau pelunasan sesuai filter.
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    pagedHistoryRows.map((row) => (
+                                        <tr key={row.key} className="transition hover:bg-slate-50/60">
+                                            <td className="px-5 py-3.5 whitespace-nowrap">
+                                                <span className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#12203B]">
+                                                    {row.ref_no}
+                                                </span>
+                                            </td>
+                                            <td className="px-4 py-3.5 whitespace-nowrap">
+                                                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700">
+                                                    {row.source_label}
+                                                </span>
+                                            </td>
+                                            <td className="px-4 py-3.5 font-semibold text-slate-900">
+                                                {row.partner_name}
+                                            </td>
+                                            {isMultiProject && (
+                                                <td className="px-4 py-3.5 whitespace-nowrap">
+                                                    {row.project_id ? (
+                                                        <Link
+                                                            href={route('construction.projects.show', row.project_id)}
+                                                            title={row.project_name}
+                                                            className="inline-block rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700"
+                                                        >
+                                                            {row.project_code}
+                                                        </Link>
+                                                    ) : (
+                                                        <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-600">
+                                                            Kantor
+                                                        </span>
+                                                    )}
+                                                </td>
+                                            )}
+                                            <td className="max-w-[260px] px-4 py-3.5">
+                                                <p className="truncate font-medium text-slate-800">{row.description}</p>
+                                                <p className="mt-0.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                                                    {row.sub_caption}
+                                                </p>
+                                            </td>
+                                            <td className="font-num px-4 py-3.5 whitespace-nowrap text-slate-700">
+                                                {row.date_slash || '—'}
+                                            </td>
+                                            <td className="px-4 py-3.5 whitespace-nowrap">
+                                                <span
+                                                    className={cn(
+                                                        'inline-flex rounded-md px-2.5 py-0.5 text-[10px] font-bold tracking-wider uppercase',
+                                                        row.direction === 'receivable'
+                                                            ? 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/80'
+                                                            : 'bg-rose-50 text-rose-600 ring-1 ring-rose-200/80',
+                                                    )}
+                                                >
+                                                    {row.direction === 'receivable' ? 'PIUTANG' : 'HUTANG'}
+                                                </span>
+                                            </td>
+                                            <td className="font-num px-4 py-3.5 text-right font-bold whitespace-nowrap text-slate-900">
+                                                {formatRp(row.total_paid)}
+                                            </td>
+                                            <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                                                <div className="inline-flex items-center justify-end gap-1.5">
+                                                    <button
+                                                        type="button"
+                                                        title="Lihat Rincian Dokumen"
+                                                        onClick={() => {
+                                                            setDetailSubTab('items');
+                                                            if (row.kind === 'receivable') {
+                                                                setDetailDebtId(null);
+                                                                setDetailReceivableProjectId(row.id);
+                                                            } else {
+                                                                setDetailReceivableProjectId(null);
+                                                                setDetailDebtId(row.id);
+                                                            }
+                                                        }}
+                                                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-blue-600"
+                                                    >
+                                                        <Eye className="h-4 w-4" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        aria-label={`Menu aksi ${row.ref_no}`}
+                                                        onClick={(e) => toggleRowMenu(row.kind, row.id, e.currentTarget)}
+                                                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                                                    >
+                                                        <MoreHorizontal className="h-4 w-4" />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))
+                                )}
+                            </tbody>
+                        </table>
+                    ) : (
                     <table className="w-full text-left text-xs">
                         <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
                             <tr>
                                 <th className="px-5 py-3">No. Sistem / Ref</th>
                                 {isMultiProject && <th className="px-4 py-3">Proyek</th>}
                                 <th className="px-4 py-3">Sumber</th>
-                                <th className="px-4 py-3">Pemberi Hutang</th>
+                                <th className="px-4 py-3">
+                                    {subTab === 'receivable' ? 'Mitra / Partner' : 'Pemberi Hutang'}
+                                </th>
                                 <th className="px-4 py-3">Keterangan</th>
                                 <th className="px-4 py-3">Jatuh Tempo</th>
                                 <th className="px-4 py-3">Status</th>
-                                <th className="px-4 py-3 text-right">Sisa Hutang</th>
+                                <th className="px-4 py-3 text-right">
+                                    {subTab === 'receivable' ? 'Sisa Piutang' : 'Sisa Hutang'}
+                                </th>
                                 <th className="px-5 py-3 text-right">Aksi</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                            {subTab === 'receivable' && !isMultiProject && clientReceivable > 0 && (
+                            {subTab === 'receivable' &&
+                                filteredReceivableDocs.map((doc) => {
+                                    const sm = PAYMENT_STATUS_META[doc.status] ?? PAYMENT_STATUS_META.unpaid;
+                                    return (
+                                        <tr key={`rcv-doc-${doc.project_id}`} className="transition hover:bg-slate-50/60">
+                                            <td className="px-5 py-3 whitespace-nowrap">
+                                                <span className="inline-block rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-bold text-[#12203B]">
+                                                    {doc.invoice_ref}
+                                                </span>
+                                            </td>
+                                            {isMultiProject && (
+                                                <td className="px-4 py-3 whitespace-nowrap">
+                                                    <Link
+                                                        href={route('construction.projects.show', doc.project_id)}
+                                                        title={doc.project_name}
+                                                        className="inline-block rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700"
+                                                    >
+                                                        {doc.project_code}
+                                                    </Link>
+                                                </td>
+                                            )}
+                                            <td className="px-4 py-3 whitespace-nowrap">
+                                                <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700">
+                                                    Proyek
+                                                </span>
+                                            </td>
+                                            <td className="px-4 py-3 font-semibold text-slate-900">
+                                                {doc.client_name}
+                                            </td>
+                                            <td className="max-w-[240px] truncate px-4 py-3 text-slate-600">
+                                                Nilai proyek {doc.project_name}
+                                            </td>
+                                            <td
+                                                className={cn(
+                                                    'font-num px-4 py-3 text-[11.5px] whitespace-nowrap',
+                                                    doc.is_overdue ? 'font-bold text-rose-600' : 'text-slate-700',
+                                                )}
+                                            >
+                                                <span className="inline-flex items-center gap-1">
+                                                    {doc.is_overdue && <AlertTriangle className="h-3 w-3" />}
+                                                    {doc.due_date_formatted || '—'}
+                                                </span>
+                                            </td>
+                                            <td className="px-4 py-3 whitespace-nowrap">
+                                                <span
+                                                    className={cn(
+                                                        'inline-flex rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
+                                                        sm.badgeClass,
+                                                    )}
+                                                >
+                                                    {sm.label}
+                                                </span>
+                                            </td>
+                                            <td className="font-num px-4 py-3 text-right font-bold whitespace-nowrap text-slate-900">
+                                                {formatRp(doc.remaining_amount)}
+                                            </td>
+                                            <td className="px-5 py-3 text-right whitespace-nowrap">
+                                                <div className="inline-flex items-center gap-1.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setDetailDebtId(null);
+                                                            setDetailSubTab('items');
+                                                            setDetailReceivableProjectId(doc.project_id);
+                                                        }}
+                                                        title="Lihat Rincian Dokumen"
+                                                        className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 transition hover:border-blue-300 hover:text-blue-600"
+                                                    >
+                                                        <Eye className="h-3.5 w-3.5" />
+                                                    </button>
+                                                    {doc.remaining_amount > 0 && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openPayReceivableModal(doc)}
+                                                            className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-emerald-700"
+                                                        >
+                                                            Bayar
+                                                        </button>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        aria-label={`Menu aksi ${doc.invoice_ref}`}
+                                                        onClick={(e) => toggleRowMenu('receivable', doc.project_id, e.currentTarget)}
+                                                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                                                    >
+                                                        <MoreHorizontal className="h-4 w-4" />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            {subTab === 'receivable' && clientReceivables.length === 0 && !isMultiProject && clientReceivable > 0 && (
                                 <tr className="bg-emerald-50/30">
                                     <td className="px-5 py-3">
                                         <span className="rounded-md border border-emerald-200 bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-700">
@@ -746,59 +1401,9 @@ export function ProjectDebtsTab({
                                     <td className="px-5 py-3 text-right text-[11px] text-slate-400">Via Pembayaran</td>
                                 </tr>
                             )}
-                            {subTab === 'receivable' &&
-                                isMultiProject &&
-                                scopedClientReceivableRows.map((pr) => (
-                                    <tr key={`client-rec-${pr.id}`} className="bg-emerald-50/30">
-                                        <td className="px-5 py-3">
-                                            <span className="rounded-md border border-emerald-200 bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-700">
-                                                TERMIN-KLIEN
-                                            </span>
-                                        </td>
-                                        <td className="px-4 py-3 whitespace-nowrap">
-                                            <Link
-                                                href={route('construction.projects.show', pr.id)}
-                                                title={pr.name}
-                                                className="inline-block rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700"
-                                            >
-                                                {pr.code}
-                                            </Link>
-                                        </td>
-                                        <td className="px-4 py-3">
-                                            <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-800">
-                                                Termin Klien
-                                            </span>
-                                        </td>
-                                        <td className="px-4 py-3 font-semibold text-slate-900">
-                                            {pr.client_name || 'Klien Proyek'}
-                                        </td>
-                                        <td className="px-4 py-3 text-slate-600">
-                                            Sisa tagihan termin kontrak proyek
-                                        </td>
-                                        <td className="px-4 py-3 text-slate-500">—</td>
-                                        <td className="px-4 py-3">
-                                            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-amber-700">
-                                                Partial
-                                            </span>
-                                        </td>
-                                        <td className="font-num px-4 py-3 text-right font-bold text-emerald-700">
-                                            {formatRp(pr.client_receivable)}
-                                        </td>
-                                        <td className="px-5 py-3 text-right text-[11px]">
-                                            <Link
-                                                href={route('construction.office.client-payments')}
-                                                className="font-semibold text-blue-600 hover:underline"
-                                            >
-                                                Via Pembayaran
-                                            </Link>
-                                        </td>
-                                    </tr>
-                                ))}
                             {pagedRows.length === 0 ? (
                                 subTab === 'receivable' &&
-                                (isMultiProject
-                                    ? scopedClientReceivableRows.length > 0
-                                    : clientReceivable > 0) ? null : (
+                                (filteredReceivableDocs.length > 0 || (clientReceivables.length === 0 && !isMultiProject && clientReceivable > 0)) ? null : (
                                     <tr>
                                         <td
                                             colSpan={isMultiProject ? 9 : 8}
@@ -873,13 +1478,14 @@ export function ProjectDebtsTab({
                                                 </span>
                                             </td>
                                             <td className="font-num px-4 py-3 text-right font-bold text-slate-900">
-                                                {formatRp(subTab === 'history' ? d.paid_amount : d.remaining_amount)}
+                                                {formatRp(d.remaining_amount)}
                                             </td>
                                             <td className="px-5 py-3 text-right">
                                                 <div className="inline-flex items-center gap-1.5">
                                                     <button
                                                         type="button"
                                                         onClick={() => {
+                                                            setDetailReceivableProjectId(null);
                                                             setDetailSubTab('items');
                                                             setDetailDebtId(d.id);
                                                         }}
@@ -921,6 +1527,7 @@ export function ProjectDebtsTab({
                             )}
                         </tbody>
                     </table>
+                    )}
                 </div>
 
                 {/* Pagination Footer */}
@@ -943,7 +1550,7 @@ export function ProjectDebtsTab({
                             <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3 w-3 -translate-y-1/2 text-slate-400" />
                         </div>
                         <span>
-                            Menampilkan {pagedRows.length} dari {filteredRows.length} data
+                            Menampilkan {activeDisplayedCount} dari {activeTotalItems} data
                         </span>
                     </div>
                     <div className="inline-flex items-center gap-1">
@@ -1201,7 +1808,18 @@ export function ProjectDebtsTab({
                                                                         title="Hapus pembayaran"
                                                                         onClick={() => {
                                                                             if (confirm(`Hapus pembayaran sebesar ${formatRp(p.amount)} tanggal ${p.payment_date}?`)) {
-                                                                                router.delete(route('construction.debts.payments.destroy', [detailDebt.id, p.id]), {
+                                                                                const deleteUrl =
+                                                                                    p.is_subcontract_payment && p.project_id && p.subcontract_id
+                                                                                        ? route('construction.projects.subcontracts.payments.destroy', [
+                                                                                              p.project_id,
+                                                                                              p.subcontract_id,
+                                                                                              p.id,
+                                                                                          ])
+                                                                                        : route('construction.debts.payments.destroy', [
+                                                                                              detailDebt.id,
+                                                                                              p.id,
+                                                                                          ]);
+                                                                                router.delete(deleteUrl, {
                                                                                     preserveScroll: true,
                                                                                 });
                                                                             }
@@ -1844,6 +2462,616 @@ export function ProjectDebtsTab({
                             </div>
                         </form>
                     </div>
+                </div>
+            )}
+
+            {/* ===================== MODAL 1B: RINCIAN DOKUMEN FINANSIAL (PIUTANG PROYEK — Screenshots 1 & 2) ===================== */}
+            {detailReceivable && (() => {
+                const paidPct = detailReceivable.contract_value > 0
+                    ? Math.min(100, Math.round((detailReceivable.paid_amount / detailReceivable.contract_value) * 100))
+                    : 0;
+                const dueInfo =
+                    detailReceivable.days_until_due === null
+                        ? 'Tidak ada jatuh tempo'
+                        : detailReceivable.remaining_amount <= 0
+                          ? 'Sudah lunas'
+                          : detailReceivable.days_until_due < 0
+                            ? `Lewat ${Math.abs(detailReceivable.days_until_due)} hari`
+                            : detailReceivable.days_until_due === 0
+                              ? 'Jatuh tempo hari ini'
+                              : `Jatuh tempo ${detailReceivable.days_until_due} hari lagi`;
+
+                return (
+                    <div
+                        onClick={() => setDetailReceivableProjectId(null)}
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+                    >
+                        <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-[#EDF1F7] shadow-2xl"
+                        >
+                            {/* Header */}
+                            <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-4">
+                                <div className="flex items-center gap-3">
+                                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
+                                        <FileText className="h-4.5 w-4.5" />
+                                    </span>
+                                    <div>
+                                        <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">
+                                            Rincian Dokumen Finansial
+                                        </h3>
+                                        <p className="text-[11.5px] text-slate-500">
+                                            Arsip transaksi keuangan, rincian item pekerjaan, dan riwayat pembayaran dokumen ini.
+                                        </p>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setDetailReceivableProjectId(null)}
+                                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-400 transition hover:text-slate-700"
+                                >
+                                    <X className="h-4 w-4" />
+                                </button>
+                            </div>
+
+                            {/* Body */}
+                            <div className="flex-1 space-y-3.5 overflow-y-auto px-6 pb-4">
+                                {/* Card 1: Identitas Dokumen */}
+                                <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <div className="mb-3.5 flex items-center gap-2 text-xs font-bold text-slate-800">
+                                        <Receipt className="h-4 w-4 text-violet-500" />
+                                        Identitas Dokumen
+                                    </div>
+
+                                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                                        <div className="flex items-center gap-3.5">
+                                            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-sky-50 text-blue-600 ring-1 ring-sky-100">
+                                                <Users className="h-5 w-5" />
+                                            </span>
+                                            <div>
+                                                <p className="text-base font-bold text-slate-900">{detailReceivable.client_name}</p>
+                                                <p className="mt-0.5 text-[11.5px] text-slate-500">
+                                                    <span className="font-mono font-semibold text-slate-600">{detailReceivable.invoice_ref}</span>
+                                                    {' '}&middot; Piutang
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-1.5 text-[11.5px] sm:min-w-[265px]">
+                                            <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-1.5">
+                                                <span className="text-slate-500">Total Nilai</span>
+                                                <strong className="font-num text-slate-900">{formatRp(detailReceivable.contract_value)}</strong>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-1.5">
+                                                <div className="flex items-center justify-between rounded-lg bg-emerald-50/70 px-2.5 py-1.5">
+                                                    <span className="text-[10.5px] text-slate-500">Terbayar</span>
+                                                    <strong className="font-num text-[11px] text-emerald-700">{formatRp(detailReceivable.paid_amount)}</strong>
+                                                </div>
+                                                <div className="flex items-center justify-between rounded-lg bg-amber-50/70 px-2.5 py-1.5">
+                                                    <span className="text-[10.5px] text-slate-500">Sisa Tagihan</span>
+                                                    <strong className="font-num text-[11px] text-amber-700">{formatRp(detailReceivable.remaining_amount)}</strong>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Progress Bar */}
+                                    <div className="mt-4 flex items-center gap-3">
+                                        <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                                            <div
+                                                className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500"
+                                                style={{ width: `${paidPct}%` }}
+                                            />
+                                        </div>
+                                        <span className="font-num text-[11.5px] font-bold text-slate-700">{paidPct}%</span>
+                                    </div>
+
+                                    {/* 3 Info Fields */}
+                                    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                        <div>
+                                            <p className="mb-1.5 text-[11px] font-semibold text-slate-600">Tanggal Jatuh Tempo</p>
+                                            <div className="rounded-[8px] border border-slate-200/70 bg-[#EEF2F6] px-3.5 py-2.5 text-[12px] font-medium text-slate-800">
+                                                {detailReceivable.due_date_formatted || '-'}
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <p className="mb-1.5 text-[11px] font-semibold text-slate-600">Proyek Terkait</p>
+                                            <div
+                                                className="truncate rounded-[8px] border border-slate-200/70 bg-[#EEF2F6] px-3.5 py-2.5 text-[12px] font-medium text-slate-800"
+                                                title={detailReceivable.project_name}
+                                            >
+                                                {detailReceivable.project_name}
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <p className="mb-1.5 text-[11px] font-semibold text-slate-600">Ref. Eksternal</p>
+                                            <div className="truncate rounded-[8px] border border-slate-200/70 bg-[#EEF2F6] px-3.5 py-2.5 text-[12px] font-medium text-slate-800">
+                                                {detailReceivable.reference_number || '-'}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Card 2: Tabs */}
+                                <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <div className="inline-flex rounded-full bg-slate-100 p-1 text-xs font-semibold">
+                                        <button
+                                            type="button"
+                                            onClick={() => setDetailSubTab('items')}
+                                            className={cn(
+                                                'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition',
+                                                detailSubTab === 'items'
+                                                    ? 'bg-white text-blue-700 shadow-2xs ring-1 ring-blue-500/40'
+                                                    : 'text-slate-600 hover:text-slate-900',
+                                            )}
+                                        >
+                                            <Package className="h-3.5 w-3.5 text-orange-500" />
+                                            Rincian Progress Pekerjaan / Tagihan
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setDetailSubTab('payments')}
+                                            className={cn(
+                                                'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 transition',
+                                                detailSubTab === 'payments'
+                                                    ? 'bg-white text-blue-700 shadow-2xs ring-1 ring-blue-500/40'
+                                                    : 'text-slate-600 hover:text-slate-900',
+                                            )}
+                                        >
+                                            <Receipt className="h-3.5 w-3.5 text-emerald-600" />
+                                            Riwayat Pembayaran
+                                        </button>
+                                    </div>
+
+                                    {detailSubTab === 'items' ? (
+                                        <div className="mt-4">
+                                            {detailReceivable.terms.length > 0 ? (
+                                                <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/80">
+                                                    {detailReceivable.terms.map((t) => {
+                                                        const tMeta = PAYMENT_STATUS_META[t.status] ?? PAYMENT_STATUS_META.unpaid;
+                                                        return (
+                                                            <div key={t.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                                                                <div>
+                                                                    <p className="font-semibold text-slate-900">{t.name}</p>
+                                                                    <p className="text-[10.5px] text-slate-500">
+                                                                        {t.target_date_formatted ? `Target ${t.target_date_formatted} · ` : ''}
+                                                                        <span className="font-semibold">{tMeta.label}</span>
+                                                                        {t.paid_amount > 0 && t.remaining_amount > 0 && (
+                                                                            <> · Sisa {formatRp(t.remaining_amount)}</>
+                                                                        )}
+                                                                    </p>
+                                                                </div>
+                                                                <strong className="font-num whitespace-nowrap text-slate-900">
+                                                                    {formatRp(t.amount)}
+                                                                </strong>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            ) : (
+                                                <div className="flex items-center gap-2 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-3.5 text-xs text-slate-500">
+                                                    <Info className="h-4 w-4 shrink-0 text-slate-400" />
+                                                    <span>Tidak ada rincian item untuk dokumen ini.</span>
+                                                </div>
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <div className="mt-4 overflow-hidden rounded-xl border border-slate-200/80">
+                                            <table className="w-full text-left text-xs">
+                                                <thead className="border-b border-slate-100 bg-slate-50 text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+                                                    <tr>
+                                                        <th className="px-3.5 py-2.5">Tgl. Bayar</th>
+                                                        <th className="px-3 py-2.5">Termin</th>
+                                                        <th className="px-3 py-2.5 text-right">Nominal</th>
+                                                        <th className="px-3 py-2.5">Rekening</th>
+                                                        <th className="px-3 py-2.5 text-center">Bukti</th>
+                                                        <th className="px-3 py-2.5 text-center">Aksi</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-100">
+                                                    {detailReceivable.payments.length === 0 ? (
+                                                        <tr>
+                                                            <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
+                                                                Belum ada riwayat pembayaran.
+                                                            </td>
+                                                        </tr>
+                                                    ) : (
+                                                        detailReceivable.payments.map((p) => (
+                                                            <tr key={p.id} className="hover:bg-slate-50/60">
+                                                                <td className="px-3.5 py-2.5 whitespace-nowrap text-slate-700">{p.payment_date}</td>
+                                                                <td className="max-w-[120px] truncate px-3 py-2.5 text-slate-600">{p.term_name || '-'}</td>
+                                                                <td className="font-num px-3 py-2.5 text-right font-bold whitespace-nowrap text-slate-900">
+                                                                    {formatRp(p.amount)}
+                                                                </td>
+                                                                <td className="max-w-[130px] truncate px-3 py-2.5 text-slate-600">
+                                                                    {p.account_name || '-'}
+                                                                </td>
+                                                                <td className="px-3 py-2.5 text-center">
+                                                                    {p.proof_url ? (
+                                                                        <a
+                                                                            href={p.proof_url}
+                                                                            target="_blank"
+                                                                            rel="noreferrer"
+                                                                            title="Lihat bukti transfer"
+                                                                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-blue-600 hover:bg-blue-50"
+                                                                        >
+                                                                            <Paperclip className="h-3.5 w-3.5" />
+                                                                        </a>
+                                                                    ) : (
+                                                                        <span className="text-slate-300">—</span>
+                                                                    )}
+                                                                </td>
+                                                                <td className="px-3 py-2.5 text-center">
+                                                                    <button
+                                                                        type="button"
+                                                                        title="Hapus pembayaran"
+                                                                        onClick={() => {
+                                                                            if (confirm(`Hapus pembayaran ${p.ref_no} (${formatRp(p.amount)})?`)) {
+                                                                                router.delete(
+                                                                                    route('construction.projects.payments.destroy', [
+                                                                                        detailReceivable.project_id,
+                                                                                        p.id,
+                                                                                    ]),
+                                                                                    { preserveScroll: true },
+                                                                                );
+                                                                            }
+                                                                        }}
+                                                                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                                                                    >
+                                                                        <Trash2 className="h-3.5 w-3.5" />
+                                                                    </button>
+                                                                </td>
+                                                            </tr>
+                                                        ))
+                                                    )}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* Footer */}
+                            <div className="mx-6 mt-1 mb-5 flex items-center justify-between gap-3 rounded-[12px] border border-slate-200/75 bg-white/85 px-4 py-2.5 shadow-2xs">
+                                <span
+                                    className={cn(
+                                        'inline-flex items-center gap-1.5 rounded-[8px] border bg-[#EEF2F6]/70 px-3 py-1.5 text-[11px] font-medium',
+                                        detailReceivable.is_overdue && detailReceivable.remaining_amount > 0
+                                            ? 'border-rose-200 bg-rose-50/70 text-rose-600'
+                                            : 'border-slate-200/70 text-slate-600',
+                                    )}
+                                >
+                                    <CalendarClock className="h-3.5 w-3.5 text-sky-500" />
+                                    {dueInfo}
+                                </span>
+                                <div className="flex items-center gap-2">
+                                    {detailReceivable.remaining_amount > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const target = detailReceivable;
+                                                setDetailReceivableProjectId(null);
+                                                openPayReceivableModal(target);
+                                            }}
+                                            className="h-9 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm hover:brightness-105"
+                                        >
+                                            Input Pembayaran
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => setDetailReceivableProjectId(null)}
+                                        className="h-9 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+                                    >
+                                        Tutup
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {/* ===================== MODAL 4: INPUT PENERIMAAN PIUTANG (Screenshot 3) ===================== */}
+            {payReceivable && (
+                <div
+                    onClick={() => setPayReceivableProjectId(null)}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-[#EDF1F7] shadow-2xl"
+                    >
+                        <div className="flex items-center justify-between px-6 pt-5 pb-4">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-slate-200/80 bg-white text-blue-600 shadow-2xs">
+                                    <Wallet className="h-4.5 w-4.5" />
+                                </span>
+                                <h3 className="text-[17px] font-semibold tracking-tight text-slate-900">
+                                    Input Pembayaran
+                                </h3>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setPayReceivableProjectId(null)}
+                                className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-400 transition hover:text-slate-700"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={submitReceivablePayment} className="flex min-h-0 flex-1 flex-col">
+                            <div className="flex-1 space-y-3.5 overflow-y-auto px-6 pb-4 text-xs">
+                                <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <div className="mb-4 flex items-center justify-between">
+                                        <span className="inline-flex items-center gap-2 text-[13px] font-bold text-slate-800">
+                                            <Users className="h-4 w-4 text-violet-500" />
+                                            Input Penerimaan Piutang
+                                        </span>
+                                        <span
+                                            className={cn(
+                                                'rounded-[6px] px-2.5 py-0.5 text-[10.5px] font-semibold',
+                                                rcvMissingReq === 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-violet-50 text-violet-700',
+                                            )}
+                                        >
+                                            {rcvMissingReq === 0 ? 'Lengkap' : `${rcvMissingReq} wajib diisi`}
+                                        </span>
+                                    </div>
+
+                                    {payReceivable.terms.length === 0 && (
+                                        <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-800">
+                                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                                            <p>
+                                                Proyek <strong>{payReceivable.project_name}</strong> belum memiliki jadwal termin.{' '}
+                                                <Link
+                                                    href={route('construction.projects.show', { project: payReceivable.project_id, tab: 'payments' })}
+                                                    className="font-bold underline hover:text-amber-950"
+                                                >
+                                                    Buat termin di Pembayaran Klien
+                                                </Link>{' '}
+                                                terlebih dahulu.
+                                            </p>
+                                        </div>
+                                    )}
+
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>
+                                                Tanggal Transaksi <span className="text-rose-500">*</span>
+                                            </label>
+                                            <ConstructionDatePicker
+                                                required
+                                                value={rcvPayDate}
+                                                onChange={setRcvPayDate}
+                                                className={FORM_DATE_CLASS}
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>
+                                                Mulai Potong dari Termin <span className="text-rose-500">*</span>
+                                            </label>
+                                            <div className="relative">
+                                                <select
+                                                    required
+                                                    value={rcvTermId}
+                                                    onChange={(e) => setRcvTermId(e.target.value)}
+                                                    className={FORM_SELECT_CLASS}
+                                                >
+                                                    <option value="">-- Pilih Termin --</option>
+                                                    {payReceivable.terms.map((t) => (
+                                                        <option key={t.id} value={String(t.id)}>
+                                                            {t.name} ({t.remaining_amount > 0 ? `Sisa ${formatRp(t.remaining_amount)}` : 'Lunas'})
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>
+                                                Nominal Pembayaran <span className="text-rose-500">*</span>
+                                            </label>
+                                            <div className="relative">
+                                                <RupiahInput
+                                                    min={1}
+                                                    max={payReceivable.remaining_amount}
+                                                    required
+                                                    value={rcvAmount}
+                                                    onValueChange={setRcvAmount}
+                                                    className={cn(
+                                                        FORM_CONTROL_CLASS,
+                                                        'pr-16 font-semibold',
+                                                        rcvAmount === 0 ? 'text-slate-500' : 'text-slate-900',
+                                                    )}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setRcvAmount(payReceivable.remaining_amount)}
+                                                    className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-[6px] px-2 py-1 text-[11px] font-bold text-blue-600 transition hover:bg-blue-50"
+                                                >
+                                                    Lunas
+                                                </button>
+                                            </div>
+                                            <p className="font-num mt-1.5 text-[11px] text-slate-400">
+                                                Maks: {formatRp(payReceivable.remaining_amount)}
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <label className={FORM_LABEL_CLASS}>
+                                                Rekening Tujuan (Kas/Bank) <span className="text-rose-500">*</span>
+                                            </label>
+                                            <div className="relative">
+                                                <select
+                                                    required
+                                                    value={rcvAccountId}
+                                                    onChange={(e) => setRcvAccountId(e.target.value)}
+                                                    className={FORM_SELECT_CLASS}
+                                                >
+                                                    <option value="">Pilih rekening...</option>
+                                                    {accounts.map((a) => (
+                                                        <option key={a.id} value={String(a.id)}>
+                                                            {a.code} · {a.name}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="rounded-[14px] border border-slate-200/75 bg-white p-5 shadow-2xs">
+                                    <div className="mb-3.5 flex items-center justify-between">
+                                        <span className="inline-flex items-center gap-2 text-[13px] font-bold text-slate-800">
+                                            <UploadCloud className="h-4 w-4 text-blue-500" />
+                                            Dokumentasi
+                                        </span>
+                                        <span className="rounded-[6px] bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-500">
+                                            Opsional
+                                        </span>
+                                    </div>
+                                    <label className={FORM_LABEL_CLASS}>Catatan / Referensi (Opsional)</label>
+                                    <textarea
+                                        rows={2}
+                                        value={rcvNotes}
+                                        onChange={(e) => setRcvNotes(e.target.value)}
+                                        placeholder="Misal: Bukti transfer BCA no. 12938102, atau catatan tahap pembayaran..."
+                                        className={FORM_TEXTAREA_CLASS}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="mx-6 mt-1 mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-slate-200/75 bg-white/85 px-4 py-2.5 shadow-2xs">
+                                <div className="flex items-center gap-2.5 text-[12px] font-medium text-slate-600">
+                                    <ProgressRing done={rcvFilledReq} total={4} />
+                                    <span>
+                                        <strong className="text-slate-900">{rcvFilledReq} dari 4</strong> isian wajib terisi
+                                    </span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setPayReceivableProjectId(null)}
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+                                    >
+                                        <X className="h-3.5 w-3.5 text-rose-500" />
+                                        Batal
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={rcvSubmitting || rcvMissingReq > 0 || payReceivable.terms.length === 0}
+                                        className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-5 text-xs font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-60"
+                                    >
+                                        <Check className="h-3.5 w-3.5" />
+                                        Simpan
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* ===================== FLOATING ACTION MENU (Unclipped outside table scroll) ===================== */}
+            {openMenu && (activeMenuDebt || activeMenuReceivable) && (
+                <div
+                    ref={menuRef}
+                    style={{ top: openMenu.top, left: openMenu.left }}
+                    className="fixed z-40 w-[186px] rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-xl"
+                >
+                    {activeMenuReceivable && (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setDetailDebtId(null);
+                                    setDetailSubTab('items');
+                                    setDetailReceivableProjectId(activeMenuReceivable.project_id);
+                                    setOpenMenu(null);
+                                }}
+                                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                            >
+                                <Eye className="h-4 w-4 text-slate-500" />
+                                Lihat Rincian
+                            </button>
+                            {activeMenuReceivable.remaining_amount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        openPayReceivableModal(activeMenuReceivable);
+                                        setOpenMenu(null);
+                                    }}
+                                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-emerald-700 transition hover:bg-emerald-50"
+                                >
+                                    <Wallet className="h-4 w-4" />
+                                    Input Pembayaran
+                                </button>
+                            )}
+                            <Link
+                                href={route('construction.projects.show', {
+                                    project: activeMenuReceivable.project_id,
+                                    tab: 'payments',
+                                })}
+                                onClick={() => setOpenMenu(null)}
+                                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-blue-600 transition hover:bg-blue-50"
+                            >
+                                <Receipt className="h-4 w-4" />
+                                Buka Pembayaran
+                            </Link>
+                        </>
+                    )}
+                    {activeMenuDebt && (
+                        <>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setDetailReceivableProjectId(null);
+                                    setDetailSubTab('items');
+                                    setDetailDebtId(activeMenuDebt.id);
+                                    setOpenMenu(null);
+                                }}
+                                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                            >
+                                <Eye className="h-4 w-4 text-slate-500" />
+                                Lihat Rincian
+                            </button>
+                            {activeMenuDebt.remaining_amount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        openPayModal(activeMenuDebt);
+                                        setOpenMenu(null);
+                                    }}
+                                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-emerald-700 transition hover:bg-emerald-50"
+                                >
+                                    <Wallet className="h-4 w-4" />
+                                    Input Pembayaran
+                                </button>
+                            )}
+                            {(!activeMenuDebt.source_type || activeMenuDebt.source_type === 'manual') &&
+                                activeMenuDebt.paid_amount === 0 && (
+                                    <>
+                                        <div className="my-1 border-t border-slate-100" />
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const target = activeMenuDebt;
+                                                setOpenMenu(null);
+                                                if (confirm(`Hapus catatan ${target.ref_no}?`)) {
+                                                    router.delete(route('construction.debts.destroy', target.id), {
+                                                        preserveScroll: true,
+                                                    });
+                                                }
+                                            }}
+                                            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-rose-600 transition hover:bg-rose-50"
+                                        >
+                                            <Trash2 className="h-4 w-4" />
+                                            Hapus
+                                        </button>
+                                    </>
+                                )}
+                        </>
+                    )}
                 </div>
             )}
         </div>

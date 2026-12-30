@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
+use App\Models\ConstructionDebt;
 use App\Models\ConstructionEquipmentRental;
 use App\Models\ConstructionMaterial;
 use App\Models\ConstructionProjectMaterialImport;
@@ -220,6 +221,17 @@ class ConstructionProjectPhase3Controller extends Controller
         if ($subcontract->payments()->exists()) {
             return redirect()->back()->with('error', 'Kontrak SPK yang sudah memiliki riwayat pembayaran tidak dapat dihapus. Hapus pembayarannya terlebih dahulu.');
         }
+
+        $linkedDebt = ConstructionDebt::query()
+            ->where('source_type', 'subcontract')
+            ->where('source_id', $subcontract->id)
+            ->first();
+
+        if ($linkedDebt && $linkedDebt->payments()->exists()) {
+            return redirect()->back()->with('error', 'Kontrak SPK ini sudah memiliki riwayat cicilan hutang. Hapus pembayarannya terlebih dahulu dari menu Hutang & Piutang.');
+        }
+
+        $linkedDebt?->delete();
 
         $ref = $subcontract->ref_no;
         $subcontract->delete();

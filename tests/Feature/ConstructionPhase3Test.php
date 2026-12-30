@@ -107,6 +107,14 @@ class ConstructionPhase3Test extends TestCase
         $this->assertSame(2, $spk->terms()->count());
         $dpTerm = $spk->terms()->where('name', 'DP 30%')->firstOrFail();
 
+        // Creating an SPK auto-syncs a linked subcontract payable debt
+        $syncedDebt = ConstructionDebt::query()
+            ->where('source_type', 'subcontract')
+            ->where('source_id', $spk->id)
+            ->firstOrFail();
+        $this->assertSame(50000000, $syncedDebt->total_amount);
+        $this->assertSame(0, $syncedDebt->paid_amount);
+
         // Record progress 60%
         $this->actingAs($admin)
             ->post(route('construction.projects.subcontracts.progress.store', [$project, $spk]), [

@@ -306,6 +306,32 @@ class ConstructionProjectController extends Controller
 
         // Project Debts
         $today = Carbon::today();
+        $idMonthsFull = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ];
+
+        if ($canViewFinancials) {
+            $linkedSubcontractIds = ConstructionDebt::query()
+                ->where('project_id', $project->id)
+                ->where('source_type', 'subcontract')
+                ->whereNotNull('source_id')
+                ->pluck('source_id')
+                ->map(fn ($id): int => (int) $id)
+                ->all();
+
+            $unlinkedSubcontracts = $project->constructionSubcontracts()
+                ->whereIn('status', ['active', 'completed'])
+                ->where('contract_value', '>', 0)
+                ->when(! empty($linkedSubcontractIds), fn ($q) => $q->whereNotIn('id', $linkedSubcontractIds))
+                ->get();
+
+            foreach ($unlinkedSubcontracts as $unlinkedSpk) {
+                $this->phase3->syncSubcontractDebt($unlinkedSpk, $user->id);
+            }
+        }
+
         $debtsRaw = $canViewFinancials
             ? $project->constructionDebts()
                 ->with(['supplier:id,name,code', 'payments.account:id,name,code'])
@@ -321,12 +347,17 @@ class ConstructionProjectController extends Controller
             ? ConstructionPurchase::query()->with('items')->whereIn('id', $purchaseSourceIds)->get()->keyBy('id')
             : collect();
         $subcontractsById = $subcontractSourceIds->isNotEmpty()
-            ? ConstructionSubcontract::query()->with('terms')->whereIn('id', $subcontractSourceIds)->get()->keyBy('id')
+            ? ConstructionSubcontract::query()
+                ->with(['terms', 'payments.account:id,name,code', 'payments.term:id,name'])
+                ->whereIn('id', $subcontractSourceIds)
+                ->get()
+                ->keyBy('id')
             : collect();
 
-        $debts = $debtsRaw->map(function (ConstructionDebt $d) use ($today, $purchasesById, $subcontractsById): array {
+        $debts = $debtsRaw->map(function (ConstructionDebt $d) use ($today, $purchasesById, $subcontractsById, $idMonthsShort): array {
             $sourceItems = [];
             $sourceTerms = [];
+            $linkedSubcontract = null;
 
             if ($d->source_type === 'purchase' && $d->source_id && $purchasesById->has($d->source_id)) {
                 /** @var ConstructionPurchase $pur */
@@ -341,6 +372,7 @@ class ConstructionProjectController extends Controller
             } elseif ($d->source_type === 'subcontract' && $d->source_id && $subcontractsById->has($d->source_id)) {
                 /** @var ConstructionSubcontract $sub */
                 $sub = $subcontractsById->get($d->source_id);
+                $linkedSubcontract = $sub;
                 foreach ($sub->terms as $t) {
                     $sourceTerms[] = [
                         'id' => $t->id,
@@ -355,6 +387,51 @@ class ConstructionProjectController extends Controller
                 }
             }
 
+            $paymentRows = $d->payments->map(function ($p) use ($idMonthsShort): array {
+                $pd = $p->payment_date;
+                $fmt = $pd
+                    ? $pd->format('j').' '.($idMonthsShort[(int) $pd->month] ?? $pd->format('M')).' '.$pd->format('Y')
+                    : '-';
+
+                return [
+                    'id' => $p->id,
+                    'payment_date' => $fmt,
+                    'payment_date_iso' => $pd?->format('Y-m-d') ?? '',
+                    'amount' => (int) $p->amount,
+                    'account_name' => $p->account?->name,
+                    'reference_number' => $p->reference_number,
+                    'notes' => $p->notes,
+                    'proof_url' => $p->proof_url,
+                    'is_subcontract_payment' => false,
+                ];
+            })->all();
+
+            if (empty($paymentRows) && $linkedSubcontract && $linkedSubcontract->payments->isNotEmpty()) {
+                $paymentRows = $linkedSubcontract->payments->map(function ($sp) use ($linkedSubcontract, $idMonthsShort): array {
+                    $pd = $sp->payment_date;
+                    $fmt = $pd
+                        ? $pd->format('j').' '.($idMonthsShort[(int) $pd->month] ?? $pd->format('M')).' '.$pd->format('Y')
+                        : '-';
+
+                    return [
+                        'id' => $sp->id,
+                        'payment_date' => $fmt,
+                        'payment_date_iso' => $pd?->format('Y-m-d') ?? '',
+                        'amount' => (int) $sp->amount,
+                        'account_name' => $sp->account?->name,
+                        'reference_number' => $sp->reference_number,
+                        'notes' => $sp->term?->name ?: $sp->notes,
+                        'proof_url' => $sp->proof_url,
+                        'is_subcontract_payment' => true,
+                        'subcontract_id' => $linkedSubcontract->id,
+                        'project_id' => $linkedSubcontract->project_id,
+                    ];
+                })->all();
+            }
+
+            $latestPayIso = collect($paymentRows)->pluck('payment_date_iso')->filter()->sortDesc()->first();
+            $displayDate = $latestPayIso ? Carbon::parse((string) $latestPayIso) : $d->transaction_date;
+
             return [
                 'id' => $d->id,
                 'ref_no' => $d->ref_no,
@@ -363,7 +440,8 @@ class ConstructionProjectController extends Controller
                 'source_type' => $d->source_type,
                 'counterparty_name' => $d->counterparty_name,
                 'reference_number' => $d->reference_number,
-                'transaction_date' => $d->transaction_date->format('Y-m-d'),
+                'transaction_date' => $displayDate->format('Y-m-d'),
+                'transaction_date_slash' => $displayDate->format('j/n/Y'),
                 'due_date' => $d->due_date?->format('Y-m-d'),
                 'due_date_formatted' => $d->due_date?->format('d M Y'),
                 'days_until_due' => $d->due_date ? (int) $today->diffInDays($d->due_date, false) : null,
@@ -375,17 +453,67 @@ class ConstructionProjectController extends Controller
                 'notes' => $d->notes,
                 'source_items' => $sourceItems,
                 'source_terms' => $sourceTerms,
-                'payments' => $d->payments->map(fn ($p): array => [
-                    'id' => $p->id,
-                    'payment_date' => $p->payment_date->format('d M Y'),
-                    'amount' => (int) $p->amount,
-                    'account_name' => $p->account?->name,
-                    'reference_number' => $p->reference_number,
-                    'notes' => $p->notes,
-                    'proof_url' => $p->proof_url,
-                ])->all(),
+                'payments' => $paymentRows,
             ];
         })->values()->all();
+
+        $clientReceivables = [];
+        if ($canViewFinancials && $metrics && ((int) $metrics['contract_value'] > 0 || (int) $metrics['client_paid'] > 0)) {
+            $sortedTerms = $project->constructionClientTerms
+                ->sortBy([['sort_order', 'asc'], ['id', 'asc']])
+                ->values();
+            $dueDate = $project->due_date
+                ?: $sortedTerms->first(fn (ConstructionClientTerm $t): bool => $t->remainingAmount() > 0 && $t->target_date !== null)?->target_date
+                ?: $sortedTerms->last(fn (ConstructionClientTerm $t): bool => $t->target_date !== null)?->target_date;
+            $dueFull = $dueDate
+                ? $dueDate->format('j').' '.($idMonthsFull[(int) $dueDate->month] ?? $dueDate->format('F')).' '.$dueDate->format('Y')
+                : null;
+            $clientPaidVal = (int) $metrics['client_paid'];
+            $clientRemVal = (int) $metrics['client_receivable'];
+            $chronologicalPayments = collect($clientPayments)->sortBy([['payment_date', 'asc'], ['id', 'asc']])->values();
+            $firstPayDateStr = $chronologicalPayments->first()['payment_date'] ?? null;
+            $refDate = $firstPayDateStr ? Carbon::parse((string) $firstPayDateStr) : ($project->start_date ?: $project->created_at ?: $today);
+
+            $clientReceivables[] = [
+                'project_id' => $project->id,
+                'project_code' => $projectCode,
+                'project_name' => $project->name,
+                'invoice_ref' => sprintf('INV-%s-%04d', $refDate->format('my'), $project->id),
+                'client_name' => $project->client_name ?: 'Klien Proyek',
+                'reference_number' => null,
+                'contract_value' => (int) $metrics['contract_value'],
+                'paid_amount' => $clientPaidVal,
+                'remaining_amount' => $clientRemVal,
+                'status' => $clientPaidVal <= 0 ? 'unpaid' : ($clientRemVal <= 0 ? 'paid' : 'partial'),
+                'due_date' => $dueDate?->format('Y-m-d'),
+                'due_date_formatted' => $dueFull,
+                'days_until_due' => $dueDate ? (int) $today->diffInDays($dueDate, false) : null,
+                'is_overdue' => $clientRemVal > 0 && $dueDate !== null && $dueDate->lt($today),
+                'transaction_date' => $refDate->format('Y-m-d'),
+                'transaction_date_slash' => $refDate->format('j/n/Y'),
+                'terms' => collect($terms)->map(fn (array $t): array => [
+                    'id' => (int) $t['id'],
+                    'name' => (string) $t['name'],
+                    'amount' => (int) $t['amount'],
+                    'paid_amount' => (int) $t['paid_amount'],
+                    'remaining_amount' => (int) $t['remaining_amount'],
+                    'target_date_formatted' => $t['target_date_formatted'] ?? null,
+                    'status' => (string) $t['status'],
+                ])->all(),
+                'payments' => $chronologicalPayments->map(fn (array $cp): array => [
+                    'id' => (int) $cp['id'],
+                    'ref_no' => (string) $cp['ref_no'],
+                    'payment_date' => (string) $cp['payment_date_formatted'],
+                    'payment_date_iso' => (string) $cp['payment_date'],
+                    'term_name' => (string) $cp['term_name'],
+                    'amount' => (int) $cp['amount'],
+                    'account_name' => $cp['account_name'] ?? null,
+                    'reference_number' => $cp['reference_number'] ?? null,
+                    'notes' => $cp['notes'] ?? null,
+                    'proof_url' => $cp['proof_url'] ?? null,
+                ])->all(),
+            ];
+        }
 
         // Phase 2: Project Team, Attendance, Kasbon, Wage Payroll & Daily Reports (LHP)
         $openKasbonByWorker = $project->constructionWorkerAdvances()
@@ -857,6 +985,7 @@ class ConstructionProjectController extends Controller
             'purchases' => $purchases,
             'materialInventory' => $materialInventory,
             'debts' => $debts,
+            'clientReceivables' => $clientReceivables,
             'activityFeed' => $activityFeed,
             'accounts' => $accounts,
             'suppliers' => ConstructionSupplier::query()->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name', 'category']),
