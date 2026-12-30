@@ -120,6 +120,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::post('/proyek/{project}/materials/import', [ConstructionProjectPhase3Controller::class, 'importProjectMaterials'])->name('projects.materials.import');
         Route::post('/proyek/{project}/materials/opname', [ConstructionProjectPhase3Controller::class, 'storeMaterialOpname'])->name('projects.materials.opname.store');
+        Route::post('/proyek/{project}/materials/transfer', [ConstructionProjectPhase3Controller::class, 'storeMaterialTransfer'])->name('projects.materials.transfer.store');
         Route::delete('/proyek/{project}/materials/opname/{movement}', [ConstructionProjectPhase3Controller::class, 'destroyMaterialMovement'])->name('projects.materials.movements.destroy');
         Route::patch('/proyek/{project}/materials/update-category', [ConstructionProjectPhase3Controller::class, 'updateProjectMaterialCategory'])->name('projects.materials.update-category');
         Route::put('/proyek/{project}/materials/{materialImport}', [ConstructionProjectPhase3Controller::class, 'updateProjectMaterialImport'])->name('projects.materials.update');

@@ -138,6 +138,8 @@ export default function OfficeMaterials({
     const [searchQuery, setSearchQuery] = useState('');
 
     const [opnameOpen, setOpnameOpen] = useState(false);
+    const [selectedOpnameKey, setSelectedOpnameKey] = useState('');
+    const [opnameLockedRow, setOpnameLockedRow] = useState<LocationStockRow | null>(null);
     const [transferOpen, setTransferOpen] = useState(false);
 
     const opnameForm = useForm({
@@ -232,6 +234,8 @@ export default function OfficeMaterials({
     const openOpnameModal = (row?: LocationStockRow) => {
         opnameForm.clearErrors();
         if (row) {
+            setOpnameLockedRow(row);
+            setSelectedOpnameKey(`stk:${row.key}`);
             opnameForm.setData({
                 project_id: row.project_id === null ? '' : String(row.project_id),
                 material_id: row.material_id ? String(row.material_id) : '',
@@ -244,6 +248,8 @@ export default function OfficeMaterials({
                 notes: '',
             });
         } else {
+            setOpnameLockedRow(null);
+            setSelectedOpnameKey('');
             opnameForm.setData({
                 project_id: locationFilter !== 'all' && locationFilter !== 'office' ? locationFilter : '',
                 material_id: '',
@@ -839,8 +845,19 @@ export default function OfficeMaterials({
                                         <div className="relative">
                                             <select
                                                 value={opnameForm.data.project_id}
-                                                onChange={(e) => opnameForm.setData('project_id', e.target.value)}
-                                                className={SELECT_CLASS}
+                                                disabled={Boolean(opnameLockedRow)}
+                                                onChange={(e) => {
+                                                    opnameForm.setData((prev) => ({
+                                                        ...prev,
+                                                        project_id: e.target.value,
+                                                        material_id: '',
+                                                        material_name: '',
+                                                        system_qty: 0,
+                                                        actual_qty: 0,
+                                                    }));
+                                                    setSelectedOpnameKey('');
+                                                }}
+                                                className={cn(SELECT_CLASS, opnameLockedRow && 'cursor-not-allowed opacity-75')}
                                             >
                                                 <option value="">Gudang Kantor</option>
                                                 {projects.map((pr) => (
@@ -862,110 +879,149 @@ export default function OfficeMaterials({
                                     </div>
                                 </div>
 
-                                <div>
-                                    <label className={LABEL_CLASS}>Pilih Cepat dari Stok / Katalog</label>
-                                    <div className="relative">
-                                        <select
-                                            value=""
-                                            onChange={(e) => {
-                                                const val = e.target.value;
-                                                if (!val) return;
-                                                if (val.startsWith('stk:')) {
-                                                    const found = opnameCandidates.find((s) => s.key === val.slice(4));
-                                                    if (found) {
-                                                        opnameForm.setData((prev) => ({
-                                                            ...prev,
-                                                            material_id: found.material_id ? String(found.material_id) : '',
-                                                            material_name: found.material_name,
-                                                            category: found.category || 'Umum',
-                                                            unit: found.unit || 'pcs',
-                                                            system_qty: Math.max(0, found.current_qty),
-                                                            actual_qty: Math.max(0, found.current_qty),
-                                                        }));
-                                                    }
-                                                } else if (val.startsWith('mst:')) {
-                                                    const found = masterMaterials.find((m) => String(m.id) === val.slice(4));
-                                                    if (found) {
-                                                        opnameForm.setData((prev) => ({
-                                                            ...prev,
-                                                            material_id: String(found.id),
-                                                            material_name: found.name,
-                                                            category: found.category || 'Umum',
-                                                            unit: found.unit || 'pcs',
-                                                            system_qty: 0,
-                                                            actual_qty: 0,
-                                                        }));
-                                                    }
-                                                }
-                                            }}
-                                            className={SELECT_CLASS}
+                                {opnameLockedRow ? (
+                                    <div className="flex items-start justify-between gap-3 rounded-[10px] border border-emerald-200/80 bg-emerald-50/55 px-3.5 py-3">
+                                        <div className="min-w-0">
+                                            <p className="text-[10.5px] font-semibold tracking-wider text-emerald-700 uppercase">
+                                                Material yang Sedang Dicek
+                                            </p>
+                                            <p className="mt-0.5 text-[13px] font-bold text-slate-900">
+                                                {opnameForm.data.material_name}
+                                            </p>
+                                            <p className="mt-0.5 text-[11px] text-slate-500">
+                                                {opnameLockedRow.category || 'Umum'} · Satuan: <strong>{opnameForm.data.unit}</strong>
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setOpnameLockedRow(null)}
+                                            className="shrink-0 rounded-[7px] border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50"
                                         >
-                                            <option value="">— Pilih item untuk isi otomatis —</option>
-                                            {opnameCandidates.length > 0 && (
-                                                <optgroup label="Stok di Lokasi Ini">
-                                                    {opnameCandidates.map((s) => (
-                                                        <option key={s.key} value={`stk:${s.key}`}>
-                                                            {s.material_name} (Sistem: {formatQty(s.current_qty)} {s.unit})
-                                                        </option>
-                                                    ))}
-                                                </optgroup>
-                                            )}
-                                            {masterMaterials.length > 0 && (
-                                                <optgroup label="Katalog Master Material">
-                                                    {masterMaterials.map((m) => (
-                                                        <option key={m.id} value={`mst:${m.id}`}>
-                                                            {m.code} · {m.name} ({m.unit})
-                                                        </option>
-                                                    ))}
-                                                </optgroup>
-                                            )}
-                                        </select>
-                                        <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                            Ganti item
+                                        </button>
                                     </div>
-                                </div>
+                                ) : (
+                                    <>
+                                        <div>
+                                            <label className={LABEL_CLASS}>Pilih Material dari Stok / Katalog *</label>
+                                            <div className="relative">
+                                                <select
+                                                    value={selectedOpnameKey}
+                                                    onChange={(e) => {
+                                                        const val = e.target.value;
+                                                        setSelectedOpnameKey(val);
+                                                        if (!val) return;
+                                                        if (val === '__manual__') {
+                                                            opnameForm.setData((prev) => ({
+                                                                ...prev,
+                                                                material_id: '',
+                                                                material_name: '',
+                                                                category: 'Umum',
+                                                                unit: 'pcs',
+                                                                system_qty: 0,
+                                                                actual_qty: 0,
+                                                            }));
+                                                            return;
+                                                        }
+                                                        if (val.startsWith('stk:')) {
+                                                            const found = opnameCandidates.find((s) => s.key === val.slice(4));
+                                                            if (found) {
+                                                                opnameForm.setData((prev) => ({
+                                                                    ...prev,
+                                                                    material_id: found.material_id ? String(found.material_id) : '',
+                                                                    material_name: found.material_name,
+                                                                    category: found.category || 'Umum',
+                                                                    unit: found.unit || 'pcs',
+                                                                    system_qty: Math.max(0, found.current_qty),
+                                                                    actual_qty: Math.max(0, found.current_qty),
+                                                                }));
+                                                            }
+                                                        } else if (val.startsWith('mst:')) {
+                                                            const found = masterMaterials.find((m) => String(m.id) === val.slice(4));
+                                                            if (found) {
+                                                                opnameForm.setData((prev) => ({
+                                                                    ...prev,
+                                                                    material_id: String(found.id),
+                                                                    material_name: found.name,
+                                                                    category: found.category || 'Umum',
+                                                                    unit: found.unit || 'pcs',
+                                                                    system_qty: 0,
+                                                                    actual_qty: 0,
+                                                                }));
+                                                            }
+                                                        }
+                                                    }}
+                                                    className={SELECT_CLASS}
+                                                >
+                                                    <option value="">— Pilih material untuk dicek —</option>
+                                                    {opnameCandidates.length > 0 && (
+                                                        <optgroup label="Stok di Lokasi Ini">
+                                                            {opnameCandidates.map((s) => (
+                                                                <option key={s.key} value={`stk:${s.key}`}>
+                                                                    {s.material_name} (Sistem: {formatQty(s.current_qty)} {s.unit})
+                                                                </option>
+                                                            ))}
+                                                        </optgroup>
+                                                    )}
+                                                    {masterMaterials.length > 0 && (
+                                                        <optgroup label="Katalog Master Material">
+                                                            {masterMaterials.map((m) => (
+                                                                <option key={m.id} value={`mst:${m.id}`}>
+                                                                    {m.code} · {m.name} ({m.unit})
+                                                                </option>
+                                                            ))}
+                                                        </optgroup>
+                                                    )}
+                                                    <option value="__manual__">+ Input manual item baru</option>
+                                                </select>
+                                                <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                            </div>
+                                        </div>
 
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                                    <div className="sm:col-span-2">
-                                        <label className={LABEL_CLASS}>Nama Material *</label>
-                                        <input
-                                            type="text"
-                                            required
-                                            value={opnameForm.data.material_name}
-                                            onChange={(e) => opnameForm.setData('material_name', e.target.value)}
-                                            placeholder="Mis. Semen Tiga Roda 50kg"
-                                            className={INPUT_CLASS}
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className={LABEL_CLASS}>Satuan *</label>
-                                        <input
-                                            type="text"
-                                            required
-                                            value={opnameForm.data.unit}
-                                            onChange={(e) => opnameForm.setData('unit', e.target.value)}
-                                            placeholder="sak / pcs / m³"
-                                            className={INPUT_CLASS}
-                                        />
-                                    </div>
-                                </div>
+                                        {selectedOpnameKey === '__manual__' && (
+                                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                                <div className="sm:col-span-2">
+                                                    <label className={LABEL_CLASS}>Nama Material *</label>
+                                                    <input
+                                                        type="text"
+                                                        required
+                                                        value={opnameForm.data.material_name}
+                                                        onChange={(e) => opnameForm.setData('material_name', e.target.value)}
+                                                        placeholder="Mis. Semen Tiga Roda 50kg"
+                                                        className={INPUT_CLASS}
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className={LABEL_CLASS}>Satuan *</label>
+                                                    <input
+                                                        type="text"
+                                                        required
+                                                        value={opnameForm.data.unit}
+                                                        onChange={(e) => opnameForm.setData('unit', e.target.value)}
+                                                        placeholder="sak / pcs / m³"
+                                                        className={INPUT_CLASS}
+                                                    />
+                                                </div>
+                                            </div>
+                                        )}
+                                    </>
+                                )}
                             </div>
 
                             <div className="space-y-3.5 rounded-xl border border-slate-200/70 bg-white p-4 shadow-2xs">
                                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                     <div>
-                                        <label className={LABEL_CLASS}>Stok Tercatat di Sistem *</label>
-                                        <input
-                                            type="number"
-                                            min={0}
-                                            step="0.01"
-                                            required
-                                            value={opnameForm.data.system_qty}
-                                            onChange={(e) => opnameForm.setData('system_qty', Number(e.target.value))}
-                                            className={cn(INPUT_CLASS, 'font-num font-bold')}
-                                        />
+                                        <label className={LABEL_CLASS}>Stok Tercatat di Sistem</label>
+                                        <div className="flex h-10 flex-col justify-center rounded-[8px] border border-slate-200/80 bg-slate-100/80 px-3">
+                                            <p className="font-num text-[14px] font-bold leading-none text-slate-900">
+                                                {formatQty(opnameForm.data.system_qty)}{' '}
+                                                <span className="text-[11px] font-semibold text-slate-500">{opnameForm.data.unit}</span>
+                                            </p>
+                                        </div>
+                                        <p className="mt-1 text-[10.5px] text-slate-400">Otomatis dari pembelian &amp; mutasi</p>
                                     </div>
                                     <div>
-                                        <label className={LABEL_CLASS}>Stok Fisik Hasil Hitung *</label>
+                                        <label className={LABEL_CLASS}>Sisa Fisik di Lokasi (Belum Terpakai) *</label>
                                         <input
                                             type="number"
                                             min={0}
@@ -975,25 +1031,42 @@ export default function OfficeMaterials({
                                             onChange={(e) => opnameForm.setData('actual_qty', Number(e.target.value))}
                                             className={cn(INPUT_CLASS, 'font-num font-bold')}
                                         />
+                                        <p className="mt-1 text-[10.5px] text-slate-400">Hitung fisik sisa barang yang masih ada</p>
                                     </div>
                                 </div>
 
                                 <div
                                     className={cn(
-                                        'flex items-center justify-between rounded-[8px] border px-3.5 py-2.5 text-xs font-semibold',
+                                        'rounded-[8px] border px-3.5 py-2.5 text-xs',
                                         opnameDelta === 0
                                             ? 'border-slate-200 bg-slate-50 text-slate-700'
                                             : opnameDelta > 0
-                                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                                              : 'border-rose-200 bg-rose-50 text-rose-700',
+                                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                              : 'border-amber-200 bg-amber-50 text-amber-900',
                                     )}
                                 >
-                                    <span>Selisih (Fisik − Sistem)</span>
-                                    <span className="font-num text-sm font-bold">
-                                        {opnameDelta === 0
-                                            ? 'Sesuai (0)'
-                                            : `${opnameDelta > 0 ? '+' : ''}${formatQty(opnameDelta)} ${opnameForm.data.unit} (${opnameDelta > 0 ? 'Lebih' : 'Terpakai / Kurang'})`}
-                                    </span>
+                                    <div className="flex items-center justify-between gap-2 font-semibold">
+                                        <span>
+                                            {opnameDelta === 0
+                                                ? 'Status Hitung'
+                                                : opnameDelta > 0
+                                                  ? 'Lebih / Bertambah'
+                                                  : 'Terpakai / Berkurang'}
+                                        </span>
+                                        <span className="font-num text-sm font-bold">
+                                            {opnameDelta === 0
+                                                ? 'Sesuai catatan sistem (0 selisih)'
+                                                : opnameDelta > 0
+                                                  ? `+${formatQty(opnameDelta)} ${opnameForm.data.unit}`
+                                                  : `${formatQty(Math.abs(opnameDelta))} ${opnameForm.data.unit}`}
+                                        </span>
+                                    </div>
+                                    {opnameDelta !== 0 && (
+                                        <p className="mt-0.5 text-[11px] opacity-80">
+                                            Sisa stok di lokasi ini otomatis diperbarui menjadi{' '}
+                                            <strong>{formatQty(opnameForm.data.actual_qty)} {opnameForm.data.unit}</strong>.
+                                        </p>
+                                    )}
                                 </div>
 
                                 <div>

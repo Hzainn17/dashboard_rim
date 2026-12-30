@@ -767,6 +767,70 @@ class ConstructionProjectPhase3Controller extends Controller
     }
 
     /**
+     * Transfer remaining material stock from a construction project to Gudang Kantor (or another project).
+     */
+    public function storeMaterialTransfer(Request $request, Project $project): RedirectResponse
+    {
+        $user = $this->authorizeProject($request, $project);
+
+        $validated = $request->validate([
+            'to_project_id' => ['nullable', 'exists:projects,id'],
+            'material_id' => ['nullable', 'exists:construction_materials,id'],
+            'material_name' => ['required', 'string', 'max:255'],
+            'category' => ['nullable', 'string', 'max:100'],
+            'unit' => ['required', 'string', 'max:32'],
+            'movement_date' => ['required', 'date'],
+            'quantity' => ['required', 'numeric', 'gt:0'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $toId = ! empty($validated['to_project_id']) ? (int) $validated['to_project_id'] : null;
+
+        if ($toId === $project->id) {
+            return redirect()->back()->withErrors([
+                'to_project_id' => 'Lokasi tujuan tidak boleh sama dengan proyek asal.',
+            ]);
+        }
+
+        $date = Carbon::parse((string) $validated['movement_date']);
+        $qty = round((float) $validated['quantity'], 2);
+
+        $movement = ConstructionMaterialMovement::query()->create([
+            'ref_no' => $this->finance->nextMonthlyRef('construction_material_movements', 'TRF', $date),
+            'movement_type' => ConstructionMaterialMovement::TYPE_TRANSFER,
+            'movement_date' => $date->format('Y-m-d'),
+            'material_id' => ! empty($validated['material_id']) ? (int) $validated['material_id'] : null,
+            'material_name' => trim((string) $validated['material_name']),
+            'category' => ! empty($validated['category']) ? trim((string) $validated['category']) : 'Material',
+            'unit' => trim((string) $validated['unit']) ?: 'Pcs',
+            'from_project_id' => $project->id,
+            'to_project_id' => $toId,
+            'system_qty' => 0,
+            'actual_qty' => $qty,
+            'qty_delta' => $qty,
+            'notes' => ! empty($validated['notes']) ? trim((string) $validated['notes']) : null,
+            'created_by' => $user->id,
+        ]);
+
+        $targetLabel = 'Gudang Kantor';
+        if ($toId !== null) {
+            $targetProject = Project::query()->find($toId);
+            if ($targetProject) {
+                $targetLabel = $targetProject->resolvedProjectCode().' · '.$targetProject->name;
+            }
+        }
+
+        ActivityLog::record(
+            action: 'construction_material_transfer',
+            description: "{$user->name} menarik sisa material {$movement->ref_no} dari {$project->resolvedProjectCode()} ke {$targetLabel}: {$movement->material_name} ({$qty} {$movement->unit})",
+            reference: $project,
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Sisa material berhasil ditarik ke {$targetLabel} ({$movement->ref_no}).");
+    }
+
+    /**
      * Delete a stock opname or transfer movement belonging to the project.
      */
     public function destroyMaterialMovement(Request $request, Project $project, ConstructionMaterialMovement $movement): RedirectResponse

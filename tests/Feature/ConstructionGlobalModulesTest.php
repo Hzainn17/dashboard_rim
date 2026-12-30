@@ -526,6 +526,46 @@ class ConstructionGlobalModulesTest extends TestCase
                 $this->assertNotNull($semen);
                 $this->assertEquals(40.0, $semen['current_qty']);
             });
+
+        // Reject transfer back to same project
+        $this->actingAs($admin)
+            ->post(route('construction.projects.materials.transfer.store', $data['project']), [
+                'to_project_id' => $data['project']->id,
+                'material_name' => 'Semen Gresik 50kg',
+                'category' => 'Material Utama',
+                'unit' => 'sak',
+                'movement_date' => now()->format('Y-m-d'),
+                'quantity' => 10,
+            ])
+            ->assertSessionHasErrors('to_project_id');
+
+        // Pull 10 sak remaining stock to Gudang Kantor (to_project_id = null)
+        $this->actingAs($admin)
+            ->post(route('construction.projects.materials.transfer.store', $data['project']), [
+                'to_project_id' => null,
+                'material_name' => 'Semen Gresik 50kg',
+                'category' => 'Material Utama',
+                'unit' => 'sak',
+                'movement_date' => now()->format('Y-m-d'),
+                'quantity' => 10,
+                'notes' => 'Sisa proyek dikembalikan ke studio',
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($admin)
+            ->get(route('construction.office.materials'))
+            ->assertOk()
+            ->assertInertia(function (Assert $page) use ($data): void {
+                $stocks = collect($page->toArray()['props']['locationStocks']);
+                $projRow = $stocks->first(fn (array $s): bool => $s['project_id'] === $data['project']->id && $s['material_name'] === 'Semen Gresik 50kg');
+                $officeRow = $stocks->first(fn (array $s): bool => $s['project_id'] === null && $s['material_name'] === 'Semen Gresik 50kg');
+
+                $this->assertNotNull($projRow);
+                $this->assertNotNull($officeRow);
+                $this->assertEquals(30.0, $projRow['current_qty']);
+                $this->assertEquals(10.0, $officeRow['current_qty']);
+                $this->assertEquals(10.0, $officeRow['transfer_in_qty']);
+            });
     }
 
     public function test_non_admin_field_worker_is_forbidden_from_global_construction_modules(): void
