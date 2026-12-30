@@ -12,6 +12,7 @@ use App\Models\ConstructionDebtPayment;
 use App\Models\ConstructionEquipment;
 use App\Models\ConstructionMaterial;
 use App\Models\ConstructionPurchase;
+use App\Models\ConstructionSubcontract;
 use App\Models\ConstructionSupplier;
 use App\Models\ConstructionTransaction;
 use App\Models\ConstructionWorker;
@@ -1084,8 +1085,25 @@ class ConstructionController extends Controller
     {
         $user = $this->authorizeWorkspace($request, true);
         $fieldProjects = $this->accessibleFieldProjects($user);
+        $balances = $this->finance->computeAccountBalances();
+        $projectVirtualBalances = $balances['project_virtual_balances'];
         $today = Carbon::today();
         $soon = $today->copy()->addDays(7);
+
+        $totalClientReceivable = 0;
+        $projectOptions = $fieldProjects->map(function (Project $p) use ($projectVirtualBalances, &$totalClientReceivable): array {
+            $metrics = $this->finance->computeProjectMetrics($p, $projectVirtualBalances);
+            $clientReceivable = (int) $metrics['client_receivable'];
+            $totalClientReceivable += $clientReceivable;
+
+            return [
+                'id' => $p->id,
+                'code' => $p->resolvedProjectCode(),
+                'name' => $p->name,
+                'client_name' => $p->client_name,
+                'client_receivable' => $clientReceivable,
+            ];
+        })->values();
 
         $debts = ConstructionDebt::query()
             ->with(['project:id,name,project_code', 'supplier:id,name,code', 'payments.account:id,name,code'])
@@ -1094,12 +1112,22 @@ class ConstructionController extends Controller
             ->orderByDesc('id')
             ->get();
 
+        $purchaseSourceIds = $debts->where('source_type', 'purchase')->pluck('source_id')->filter()->values();
+        $subcontractSourceIds = $debts->where('source_type', 'subcontract')->pluck('source_id')->filter()->values();
+
+        $purchasesById = $purchaseSourceIds->isNotEmpty()
+            ? ConstructionPurchase::query()->with('items')->whereIn('id', $purchaseSourceIds)->get()->keyBy('id')
+            : collect();
+        $subcontractsById = $subcontractSourceIds->isNotEmpty()
+            ? ConstructionSubcontract::query()->with('terms')->whereIn('id', $subcontractSourceIds)->get()->keyBy('id')
+            : collect();
+
         $totalPayable = 0;
         $totalReceivable = 0;
         $dueSoonCount = 0;
         $byCategory = ['supplier' => 0, 'subkon' => 0, 'sewa_alat' => 0, 'pinjaman' => 0];
 
-        $formattedDebts = $debts->map(function (ConstructionDebt $d) use ($today, $soon, &$totalPayable, &$totalReceivable, &$dueSoonCount, &$byCategory): array {
+        $formattedDebts = $debts->map(function (ConstructionDebt $d) use ($today, $soon, $purchasesById, $subcontractsById, &$totalPayable, &$totalReceivable, &$dueSoonCount, &$byCategory): array {
             $rem = $d->remainingAmount();
             $isOverdue = $rem > 0 && $d->due_date && $d->due_date->lt($today);
             $isDueSoon = $rem > 0 && $d->due_date && $d->due_date->lte($soon);
@@ -1116,11 +1144,46 @@ class ConstructionController extends Controller
                 $totalReceivable += $rem;
             }
 
+            $sourceItems = [];
+            $sourceTerms = [];
+
+            if ($d->source_type === 'purchase' && $d->source_id && $purchasesById->has($d->source_id)) {
+                /** @var ConstructionPurchase $pur */
+                $pur = $purchasesById->get($d->source_id);
+                foreach ($pur->items as $it) {
+                    $sourceItems[] = [
+                        'title' => $it->material_name,
+                        'subtitle' => trim($it->quantity.' '.$it->unit.' @ Rp '.number_format((int) $it->unit_price, 0, ',', '.')),
+                        'amount' => (int) $it->total_price,
+                    ];
+                }
+            } elseif ($d->source_type === 'subcontract' && $d->source_id && $subcontractsById->has($d->source_id)) {
+                /** @var ConstructionSubcontract $sub */
+                $sub = $subcontractsById->get($d->source_id);
+                foreach ($sub->terms as $t) {
+                    $sourceTerms[] = [
+                        'id' => $t->id,
+                        'name' => $t->name,
+                        'amount' => (int) $t->amount,
+                    ];
+                    $sourceItems[] = [
+                        'title' => $t->name,
+                        'subtitle' => ($sub->scope_title ? $sub->scope_title.' · ' : '').'Target '.($t->target_date?->format('d M Y') ?? '-'),
+                        'amount' => (int) $t->amount,
+                    ];
+                }
+            }
+
+            $projectCode = $d->project ? $d->project->resolvedProjectCode() : 'Kantor';
+            $projectName = $d->project ? $d->project->name : 'Kantor (Umum)';
+
             return [
                 'id' => $d->id,
                 'ref_no' => $d->ref_no,
                 'project_id' => $d->project_id,
-                'project_label' => $d->project ? $d->project->resolvedProjectCode().' · '.$d->project->name : 'Kantor',
+                'project_code' => $projectCode,
+                'project_name' => $projectName,
+                'project_label' => $d->project ? $projectCode.' · '.$projectName : 'Kantor (Umum)',
                 'direction' => $d->direction,
                 'category' => $d->category,
                 'source_type' => $d->source_type,
@@ -1129,12 +1192,15 @@ class ConstructionController extends Controller
                 'transaction_date' => $d->transaction_date->format('Y-m-d'),
                 'due_date' => $d->due_date?->format('Y-m-d'),
                 'due_date_formatted' => $d->due_date?->format('d M Y'),
+                'days_until_due' => $d->due_date ? (int) $today->diffInDays($d->due_date, false) : null,
                 'is_overdue' => $isOverdue,
                 'total_amount' => (int) $d->total_amount,
                 'paid_amount' => (int) $d->paid_amount,
                 'remaining_amount' => $rem,
                 'status' => $d->computedStatus(),
                 'notes' => $d->notes,
+                'source_items' => $sourceItems,
+                'source_terms' => $sourceTerms,
                 'payments' => $d->payments->map(fn ($p): array => [
                     'id' => $p->id,
                     'payment_date' => $p->payment_date->format('d M Y'),
@@ -1142,6 +1208,7 @@ class ConstructionController extends Controller
                     'account_name' => $p->account?->name,
                     'reference_number' => $p->reference_number,
                     'notes' => $p->notes,
+                    'proof_url' => $p->proof_url,
                 ])->all(),
             ];
         })->values();
@@ -1151,16 +1218,13 @@ class ConstructionController extends Controller
             'summary' => [
                 'total_payable' => $totalPayable,
                 'total_receivable' => $totalReceivable,
+                'total_client_receivable' => $totalClientReceivable,
                 'net' => $totalReceivable - $totalPayable,
                 'due_soon_count' => $dueSoonCount,
                 'by_category' => $byCategory,
             ],
             'debts' => $formattedDebts,
-            'projects' => $fieldProjects->map(fn (Project $p): array => [
-                'id' => $p->id,
-                'code' => $p->resolvedProjectCode(),
-                'name' => $p->name,
-            ])->values(),
+            'projects' => $projectOptions,
             'suppliers' => ConstructionSupplier::query()->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name', 'category']),
             'accounts' => ConstructionAccount::query()->where('is_active', true)->orderBy('account_type')->orderBy('code')->get(['id', 'code', 'name', 'account_type']),
         ]);

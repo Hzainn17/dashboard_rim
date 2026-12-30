@@ -167,6 +167,18 @@ class ConstructionGlobalModulesTest extends TestCase
             );
 
         $this->actingAs($admin)
+            ->get(route('construction.debts.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Construction/Debts/Index')
+                ->where('summary.total_client_receivable', 500000000)
+                ->has('projects.0.client_receivable')
+                ->has('debts.0.days_until_due')
+                ->has('debts.0.source_items')
+                ->has('debts.0.source_terms')
+            );
+
+        $this->actingAs($admin)
             ->get(route('construction.reports.index'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useMemo, useRef, useState } from 'react';
-import { router, useForm } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowLeft,
@@ -39,6 +39,10 @@ import { cn } from '@/lib/utils';
 export interface ProjectDebtRow {
     id: number;
     ref_no: string;
+    project_id?: number | null;
+    project_code?: string;
+    project_name?: string;
+    project_label?: string;
     direction: 'payable' | 'receivable';
     category: string;
     source_type: string | null;
@@ -75,10 +79,21 @@ export interface ProjectDebtRow {
     }>;
 }
 
+export interface DebtProjectOption {
+    id: number;
+    code: string;
+    name: string;
+    client_name?: string;
+    client_receivable: number;
+}
+
 interface ProjectDebtsTabProps {
-    projectId: number;
+    projectId?: number;
     projectCode?: string;
-    projectName: string;
+    projectName?: string;
+    projects?: DebtProjectOption[];
+    subtitle?: string;
+    backLabel?: string;
     todayIso: string;
     clientReceivable: number;
     debts: ProjectDebtRow[];
@@ -134,7 +149,10 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
 export function ProjectDebtsTab({
     projectId,
     projectCode = '',
-    projectName,
+    projectName = '',
+    projects,
+    subtitle,
+    backLabel,
     todayIso,
     clientReceivable,
     debts,
@@ -143,6 +161,8 @@ export function ProjectDebtsTab({
     onBackToHub,
     onOpenPayDebt,
 }: ProjectDebtsTabProps) {
+    const isMultiProject = Array.isArray(projects);
+    const [projectFilter, setProjectFilter] = useState<string>('all');
     const [subTab, setSubTab] = useState<'payable' | 'receivable' | 'history'>('payable');
     const [categoryFilter, setCategoryFilter] = useState<string>('all');
     const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -167,7 +187,7 @@ export function ProjectDebtsTab({
     );
 
     const createForm = useForm({
-        project_id: String(projectId),
+        project_id: projectId ? String(projectId) : '',
         direction: 'payable' as 'payable' | 'receivable',
         category: 'pinjaman' as 'supplier' | 'subkon' | 'sewa_alat' | 'pinjaman' | 'lainnya',
         record_mode: 'cash_in' as 'cash_in' | 'opening',
@@ -197,12 +217,64 @@ export function ProjectDebtsTab({
         proof: null,
     });
 
+    const scopedDebts = useMemo(() => {
+        if (!isMultiProject || projectFilter === 'all') {
+            return debts;
+        }
+        if (projectFilter === 'office') {
+            return debts.filter((d) => d.project_id === null || d.project_id === undefined);
+        }
+        return debts.filter((d) => String(d.project_id) === projectFilter);
+    }, [debts, isMultiProject, projectFilter]);
+
+    const scopedClientReceivableRows = useMemo(() => {
+        if (!isMultiProject) {
+            return [] as DebtProjectOption[];
+        }
+        if (projectFilter === 'office') {
+            return [] as DebtProjectOption[];
+        }
+        return projects.filter((pr) => {
+            if (pr.client_receivable <= 0) {
+                return false;
+            }
+            if (projectFilter !== 'all' && String(pr.id) !== projectFilter) {
+                return false;
+            }
+            return true;
+        });
+    }, [isMultiProject, projects, projectFilter]);
+
+    const activeClientReceivableTotal = useMemo(() => {
+        if (!isMultiProject) {
+            return clientReceivable;
+        }
+        return scopedClientReceivableRows.reduce((sum, pr) => sum + pr.client_receivable, 0);
+    }, [isMultiProject, clientReceivable, scopedClientReceivableRows]);
+
+    const selectedProjectOption = useMemo(() => {
+        if (!isMultiProject || projectFilter === 'all' || projectFilter === 'office') {
+            return null;
+        }
+        return projects.find((pr) => String(pr.id) === projectFilter) ?? null;
+    }, [isMultiProject, projects, projectFilter]);
+
+    const activeScopeBadge = isMultiProject
+        ? projectFilter === 'all'
+            ? 'Semua Proyek'
+            : projectFilter === 'office'
+              ? 'Kantor (Umum)'
+              : selectedProjectOption
+                ? `${selectedProjectOption.code} · ${selectedProjectOption.name}`
+                : 'Proyek'
+        : projectName;
+
     const summary = useMemo(() => {
-        const openPayables = debts.filter((d) => d.direction === 'payable' && d.remaining_amount > 0);
-        const openReceivables = debts.filter((d) => d.direction === 'receivable' && d.remaining_amount > 0);
+        const openPayables = scopedDebts.filter((d) => d.direction === 'payable' && d.remaining_amount > 0);
+        const openReceivables = scopedDebts.filter((d) => d.direction === 'receivable' && d.remaining_amount > 0);
         const totalPayables = openPayables.reduce((s, d) => s + d.remaining_amount, 0);
         const otherReceivables = openReceivables.reduce((s, d) => s + d.remaining_amount, 0);
-        const totalReceivables = clientReceivable + otherReceivables;
+        const totalReceivables = activeClientReceivableTotal + otherReceivables;
         const dueSoonCount = openPayables.filter(
             (d) => d.is_overdue || (d.days_until_due !== null && d.days_until_due !== undefined && d.days_until_due <= 7),
         ).length;
@@ -222,7 +294,9 @@ export function ProjectDebtsTab({
 
         return {
             payableCount: openPayables.length,
-            receivableCount: openReceivables.length + (clientReceivable > 0 ? 1 : 0),
+            receivableCount:
+                openReceivables.length +
+                (isMultiProject ? scopedClientReceivableRows.length : clientReceivable > 0 ? 1 : 0),
             totalPayables,
             totalReceivables,
             netDiff: totalReceivables - totalPayables,
@@ -232,11 +306,11 @@ export function ProjectDebtsTab({
             supplier,
             pinjaman,
         };
-    }, [debts, clientReceivable]);
+    }, [scopedDebts, activeClientReceivableTotal, isMultiProject, scopedClientReceivableRows.length, clientReceivable]);
 
     const filteredRows = useMemo(() => {
         const q = search.trim().toLowerCase();
-        return debts.filter((d) => {
+        return scopedDebts.filter((d) => {
             if (subTab === 'payable' && d.direction !== 'payable') return false;
             if (subTab === 'receivable' && d.direction !== 'receivable') return false;
             if (subTab === 'history' && d.paid_amount <= 0) return false;
@@ -249,12 +323,12 @@ export function ProjectDebtsTab({
             }
             if (statusFilter !== 'all' && d.status !== statusFilter) return false;
             if (q) {
-                const hay = `${d.ref_no} ${d.counterparty_name} ${d.notes ?? ''} ${d.reference_number ?? ''}`.toLowerCase();
+                const hay = `${d.ref_no} ${d.counterparty_name} ${d.project_code ?? ''} ${d.project_name ?? ''} ${d.project_label ?? ''} ${d.notes ?? ''} ${d.reference_number ?? ''}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;
         });
-    }, [debts, subTab, categoryFilter, statusFilter, search]);
+    }, [scopedDebts, subTab, categoryFilter, statusFilter, search]);
 
     const totalPages = Math.max(1, Math.ceil(filteredRows.length / perPage));
     const currentPage = Math.min(page, totalPages);
@@ -267,8 +341,15 @@ export function ProjectDebtsTab({
     };
 
     const openCreateModal = () => {
+        const defaultProjectId = isMultiProject
+            ? projectFilter !== 'all' && projectFilter !== 'office'
+                ? projectFilter
+                : ''
+            : projectId
+              ? String(projectId)
+              : '';
         createForm.setData({
-            project_id: String(projectId),
+            project_id: defaultProjectId,
             direction: subTab === 'receivable' ? 'receivable' : 'payable',
             category: subTab === 'receivable' ? 'lainnya' : 'pinjaman',
             record_mode: subTab === 'receivable' ? 'opening' : 'cash_in',
@@ -368,7 +449,7 @@ export function ProjectDebtsTab({
                 <button
                     type="button"
                     onClick={onBackToHub}
-                    aria-label="Kembali ke Menu Proyek"
+                    aria-label={backLabel ?? 'Kembali ke Menu Proyek'}
                     className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
                 >
                     <ArrowLeft className="h-4 w-4" />
@@ -378,7 +459,7 @@ export function ProjectDebtsTab({
                         Hutang &amp; Piutang
                     </h1>
                     <p className="mt-0.5 text-xs text-slate-500 sm:text-[13px]">
-                        Hutang supplier, tagihan klien, dan kasbon pekerja.
+                        {subtitle ?? 'Hutang supplier, tagihan klien, dan kasbon pekerja.'}
                     </p>
                 </div>
             </div>
@@ -533,10 +614,14 @@ export function ProjectDebtsTab({
                 <button
                     type="button"
                     onClick={openCreateModal}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
                 >
                     <Plus className="h-3.5 w-3.5" />
-                    Catat Hutang
+                    {subTab === 'receivable'
+                        ? 'Catat Piutang'
+                        : isMultiProject
+                          ? 'Catat Hutang / Piutang'
+                          : 'Catat Hutang'}
                 </button>
             </div>
 
@@ -549,7 +634,7 @@ export function ProjectDebtsTab({
                         </span>
                         <h2 className="text-sm font-bold text-slate-900">{cardTitle}</h2>
                         <span className="rounded-lg bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-700">
-                            {projectName}
+                            {activeScopeBadge}
                         </span>
                         {categoryFilter !== 'all' && (
                             <button
@@ -564,20 +649,45 @@ export function ProjectDebtsTab({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                        <select
-                            value={statusFilter}
-                            onChange={(e) => {
-                                setStatusFilter(e.target.value);
-                                setPage(1);
-                            }}
-                            aria-label="Filter status hutang"
-                            className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
-                        >
-                            <option value="all">Semua</option>
-                            <option value="unpaid">Unpaid</option>
-                            <option value="partial">Partial</option>
-                            <option value="paid">Paid</option>
-                        </select>
+                        {isMultiProject && (
+                            <div className="relative">
+                                <select
+                                    value={projectFilter}
+                                    onChange={(e) => {
+                                        setProjectFilter(e.target.value);
+                                        setPage(1);
+                                    }}
+                                    aria-label="Filter proyek"
+                                    className="h-9 max-w-[220px] appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                >
+                                    <option value="all">Semua Proyek</option>
+                                    <option value="office">Kantor (Umum)</option>
+                                    {projects.map((pr) => (
+                                        <option key={pr.id} value={String(pr.id)}>
+                                            {pr.code} · {pr.name}
+                                        </option>
+                                    ))}
+                                </select>
+                                <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                            </div>
+                        )}
+                        <div className="relative">
+                            <select
+                                value={statusFilter}
+                                onChange={(e) => {
+                                    setStatusFilter(e.target.value);
+                                    setPage(1);
+                                }}
+                                aria-label="Filter status hutang"
+                                className="h-9 appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                            >
+                                <option value="all">Semua</option>
+                                <option value="unpaid">Unpaid</option>
+                                <option value="partial">Partial</option>
+                                <option value="paid">Paid</option>
+                            </select>
+                            <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                        </div>
                         <div className="relative">
                             <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                             <input
@@ -588,7 +698,7 @@ export function ProjectDebtsTab({
                                     setPage(1);
                                 }}
                                 placeholder="Cari mitra, dokumen..."
-                                className="h-9 w-56 rounded-xl border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                className="h-9 w-56 rounded-[8px] border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
                             />
                         </div>
                     </div>
@@ -599,6 +709,7 @@ export function ProjectDebtsTab({
                         <thead className="border-b border-slate-100 bg-slate-50/80 text-[10.5px] font-bold tracking-wider text-slate-500 uppercase">
                             <tr>
                                 <th className="px-5 py-3">No. Sistem / Ref</th>
+                                {isMultiProject && <th className="px-4 py-3">Proyek</th>}
                                 <th className="px-4 py-3">Sumber</th>
                                 <th className="px-4 py-3">Pemberi Hutang</th>
                                 <th className="px-4 py-3">Keterangan</th>
@@ -609,7 +720,7 @@ export function ProjectDebtsTab({
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                            {subTab === 'receivable' && clientReceivable > 0 && (
+                            {subTab === 'receivable' && !isMultiProject && clientReceivable > 0 && (
                                 <tr className="bg-emerald-50/30">
                                     <td className="px-5 py-3">
                                         <span className="rounded-md border border-emerald-200 bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-700">
@@ -635,12 +746,68 @@ export function ProjectDebtsTab({
                                     <td className="px-5 py-3 text-right text-[11px] text-slate-400">Via Pembayaran</td>
                                 </tr>
                             )}
+                            {subTab === 'receivable' &&
+                                isMultiProject &&
+                                scopedClientReceivableRows.map((pr) => (
+                                    <tr key={`client-rec-${pr.id}`} className="bg-emerald-50/30">
+                                        <td className="px-5 py-3">
+                                            <span className="rounded-md border border-emerald-200 bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-700">
+                                                TERMIN-KLIEN
+                                            </span>
+                                        </td>
+                                        <td className="px-4 py-3 whitespace-nowrap">
+                                            <Link
+                                                href={route('construction.projects.show', pr.id)}
+                                                title={pr.name}
+                                                className="inline-block rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700"
+                                            >
+                                                {pr.code}
+                                            </Link>
+                                        </td>
+                                        <td className="px-4 py-3">
+                                            <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-800">
+                                                Termin Klien
+                                            </span>
+                                        </td>
+                                        <td className="px-4 py-3 font-semibold text-slate-900">
+                                            {pr.client_name || 'Klien Proyek'}
+                                        </td>
+                                        <td className="px-4 py-3 text-slate-600">
+                                            Sisa tagihan termin kontrak proyek
+                                        </td>
+                                        <td className="px-4 py-3 text-slate-500">—</td>
+                                        <td className="px-4 py-3">
+                                            <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-semibold text-amber-700">
+                                                Partial
+                                            </span>
+                                        </td>
+                                        <td className="font-num px-4 py-3 text-right font-bold text-emerald-700">
+                                            {formatRp(pr.client_receivable)}
+                                        </td>
+                                        <td className="px-5 py-3 text-right text-[11px]">
+                                            <Link
+                                                href={route('construction.office.client-payments')}
+                                                className="font-semibold text-blue-600 hover:underline"
+                                            >
+                                                Via Pembayaran
+                                            </Link>
+                                        </td>
+                                    </tr>
+                                ))}
                             {pagedRows.length === 0 ? (
-                                <tr>
-                                    <td colSpan={8} className="px-5 py-12 text-center text-slate-400">
-                                        Tidak ada data hutang/piutang sesuai filter.
-                                    </td>
-                                </tr>
+                                subTab === 'receivable' &&
+                                (isMultiProject
+                                    ? scopedClientReceivableRows.length > 0
+                                    : clientReceivable > 0) ? null : (
+                                    <tr>
+                                        <td
+                                            colSpan={isMultiProject ? 9 : 8}
+                                            className="px-5 py-12 text-center text-slate-400"
+                                        >
+                                            Tidak ada data hutang/piutang sesuai filter.
+                                        </td>
+                                    </tr>
+                                )
                             ) : (
                                 pagedRows.map((d) => {
                                     const sm = PAYMENT_STATUS_META[d.status] ?? PAYMENT_STATUS_META.unpaid;
@@ -656,6 +823,23 @@ export function ProjectDebtsTab({
                                                     {d.ref_no}
                                                 </span>
                                             </td>
+                                            {isMultiProject && (
+                                                <td className="px-4 py-3 whitespace-nowrap">
+                                                    {d.project_id ? (
+                                                        <Link
+                                                            href={route('construction.projects.show', d.project_id)}
+                                                            title={d.project_name}
+                                                            className="inline-block rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50/50 hover:text-blue-700"
+                                                        >
+                                                            {d.project_code}
+                                                        </Link>
+                                                    ) : (
+                                                        <span className="inline-block rounded-md bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-600">
+                                                            Kantor
+                                                        </span>
+                                                    )}
+                                                </td>
+                                            )}
                                             <td className="px-4 py-3">
                                                 <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700">
                                                     {sourceLabel}
@@ -742,19 +926,22 @@ export function ProjectDebtsTab({
                 {/* Pagination Footer */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
                     <div className="flex items-center gap-2.5">
-                        <select
-                            value={perPage}
-                            onChange={(e) => {
-                                setPerPage(Number(e.target.value));
-                                setPage(1);
-                            }}
-                            aria-label="Baris per halaman"
-                            className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700"
-                        >
-                            <option value={10}>10</option>
-                            <option value={25}>25</option>
-                            <option value={50}>50</option>
-                        </select>
+                        <div className="relative">
+                            <select
+                                value={perPage}
+                                onChange={(e) => {
+                                    setPerPage(Number(e.target.value));
+                                    setPage(1);
+                                }}
+                                aria-label="Baris per halaman"
+                                className="h-8 appearance-none rounded-[8px] border border-slate-200 bg-white pl-2.5 pr-7 text-xs font-semibold text-slate-700"
+                            >
+                                <option value={10}>10</option>
+                                <option value={25}>25</option>
+                                <option value={50}>50</option>
+                            </select>
+                            <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3 w-3 -translate-y-1/2 text-slate-400" />
+                        </div>
                         <span>
                             Menampilkan {pagedRows.length} dari {filteredRows.length} data
                         </span>
@@ -896,7 +1083,7 @@ export function ProjectDebtsTab({
                                         <div>
                                             <p className="mb-1.5 text-[11px] font-semibold text-slate-600">Proyek Terkait</p>
                                             <div className="truncate rounded-[8px] border border-slate-200/70 bg-[#EEF2F6] px-3.5 py-2.5 text-[12px] font-medium text-slate-800">
-                                                {projectName}
+                                                {detailDebt.project_label || detailDebt.project_name || projectName || 'Kantor (Umum)'}
                                             </div>
                                         </div>
                                         <div>
@@ -1124,6 +1311,52 @@ export function ProjectDebtsTab({
                                     </div>
 
                                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                        {isMultiProject && (
+                                            <div className="sm:col-span-2">
+                                                <label className={FORM_LABEL_CLASS}>
+                                                    Arah Transaksi <span className="text-rose-500">*</span>
+                                                </label>
+                                                <div className="grid grid-cols-2 gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            createForm.setData((prev) => ({
+                                                                ...prev,
+                                                                direction: 'payable',
+                                                                record_mode: 'cash_in',
+                                                            }))
+                                                        }
+                                                        className={cn(
+                                                            'h-9 rounded-[8px] border text-xs font-semibold transition',
+                                                            createForm.data.direction === 'payable'
+                                                                ? 'border-blue-500 bg-blue-50 text-blue-700'
+                                                                : 'border-slate-200 bg-[#EEF2F6] text-slate-600 hover:bg-slate-100',
+                                                        )}
+                                                    >
+                                                        Hutang (Kewajiban)
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            createForm.setData((prev) => ({
+                                                                ...prev,
+                                                                direction: 'receivable',
+                                                                record_mode: 'opening',
+                                                            }))
+                                                        }
+                                                        className={cn(
+                                                            'h-9 rounded-[8px] border text-xs font-semibold transition',
+                                                            createForm.data.direction === 'receivable'
+                                                                ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
+                                                                : 'border-slate-200 bg-[#EEF2F6] text-slate-600 hover:bg-slate-100',
+                                                        )}
+                                                    >
+                                                        Piutang (Tagihan)
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
+
                                         <div>
                                             <label className={FORM_LABEL_CLASS}>
                                                 Kategori / Jenis <span className="text-rose-500">*</span>
@@ -1165,12 +1398,30 @@ export function ProjectDebtsTab({
                                             <label className={FORM_LABEL_CLASS}>
                                                 Proyek Terkait <span className="text-rose-500">*</span>
                                             </label>
-                                            <input
-                                                type="text"
-                                                disabled
-                                                value={`${projectCode ? `${projectCode} — ` : ''}${projectName}`}
-                                                className={FORM_DISABLED_CLASS}
-                                            />
+                                            {isMultiProject ? (
+                                                <div className="relative">
+                                                    <select
+                                                        value={createForm.data.project_id}
+                                                        onChange={(e) => createForm.setData('project_id', e.target.value)}
+                                                        className={FORM_SELECT_CLASS}
+                                                    >
+                                                        <option value="">Kantor (Umum)</option>
+                                                        {projects.map((pr) => (
+                                                            <option key={pr.id} value={String(pr.id)}>
+                                                                {pr.code} — {pr.name}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                                                </div>
+                                            ) : (
+                                                <input
+                                                    type="text"
+                                                    disabled
+                                                    value={`${projectCode ? `${projectCode} — ` : ''}${projectName}`}
+                                                    className={FORM_DISABLED_CLASS}
+                                                />
+                                            )}
                                         </div>
 
                                         <div>
