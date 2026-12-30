@@ -45,6 +45,7 @@ export interface ProjectWorkerRow {
 
 export interface WorkerAttendanceRow {
     id: number;
+    project_id?: number;
     worker_id: number;
     worker_code: string;
     worker_name: string;
@@ -192,6 +193,11 @@ export interface DailyReportAutoSnapshot {
 export interface DailyReportRow {
     id: number;
     ref_no: string;
+    project_id?: number;
+    project_code?: string;
+    project_name?: string;
+    client_name?: string;
+    project_progress_percent?: number;
     report_date: string;
     report_date_formatted: string;
     report_day_name?: string;

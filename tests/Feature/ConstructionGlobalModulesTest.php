@@ -6,7 +6,9 @@ use App\Models\ConstructionAccount;
 use App\Models\ConstructionClientPayment;
 use App\Models\ConstructionClientTerm;
 use App\Models\ConstructionDebt;
+use App\Models\ConstructionMaterialMovement;
 use App\Models\ConstructionPurchase;
+use App\Models\ConstructionPurchaseItem;
 use App\Models\ConstructionWorker;
 use App\Models\ConstructionWorkerAdvance;
 use App\Models\Employee;
@@ -117,8 +119,12 @@ class ConstructionGlobalModulesTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Construction/Office/Equipment')
+                ->has('todayIso')
                 ->has('equipments')
                 ->has('rentals')
+                ->has('projects')
+                ->has('suppliers')
+                ->has('accounts')
             );
 
         $this->actingAs($admin)
@@ -127,6 +133,10 @@ class ConstructionGlobalModulesTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Construction/Office/Materials')
                 ->where('summary.project_spend_total', 12500000)
+                ->has('todayIso')
+                ->has('projects')
+                ->has('locationStocks')
+                ->has('movements')
             );
 
         $this->actingAs($admin)
@@ -134,7 +144,11 @@ class ConstructionGlobalModulesTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Construction/Office/DailyReports')
+                ->has('todayIso')
+                ->has('projects')
                 ->has('reports')
+                ->has('workerAttendances')
+                ->has('purchases')
             );
 
         $this->actingAs($admin)
@@ -264,6 +278,109 @@ class ConstructionGlobalModulesTest extends TestCase
         $this->assertStringContainsString('application/pdf', (string) $previewResponse->headers->get('content-type'));
         $this->assertStringContainsString('inline', (string) $previewResponse->headers->get('content-disposition'));
         $this->assertStringContainsString('Kwitansi-Test.pdf', (string) $previewResponse->headers->get('content-disposition'));
+    }
+
+    public function test_material_opname_and_transfer_adjust_location_stocks_and_revert_on_delete(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $data = $this->seedSampleData($admin);
+
+        $secondProject = Project::factory()->create([
+            'name' => 'Rumah Cihampelas',
+            'project_type' => 'pembangunan',
+            'status' => 'ongoing',
+            'estimated_budget' => 250000000,
+            'owner_id' => $admin->id,
+        ]);
+
+        // Seed 50 sak Semen purchased on Villa Dago Atas
+        $projectPurchase = ConstructionPurchase::query()->create([
+            'ref_no' => 'PRC-202612-002',
+            'project_id' => $data['project']->id,
+            'supplier_name' => 'TB Sumber Bangunan',
+            'account_id' => $data['account']->id,
+            'purchase_date' => now()->format('Y-m-d'),
+            'payment_type' => 'cash',
+            'subtotal' => 3000000,
+            'discount_amount' => 0,
+            'total_amount' => 3000000,
+            'created_by' => $admin->id,
+        ]);
+        ConstructionPurchaseItem::query()->create([
+            'purchase_id' => $projectPurchase->id,
+            'material_name' => 'Semen Tiga Roda',
+            'category' => 'Material Utama',
+            'unit' => 'sak',
+            'quantity' => 50,
+            'unit_price' => 60000,
+            'total_price' => 3000000,
+        ]);
+
+        // Transfer 20 sak from Villa Dago Atas -> Rumah Cihampelas
+        $this->actingAs($admin)
+            ->post(route('construction.office.materials.transfer.store'), [
+                'from_project_id' => $data['project']->id,
+                'to_project_id' => $secondProject->id,
+                'material_name' => 'Semen Tiga Roda',
+                'unit' => 'sak',
+                'movement_date' => now()->format('Y-m-d'),
+                'quantity' => 20,
+                'notes' => 'Kirim tahap 1',
+            ])
+            ->assertRedirect();
+
+        // Reject same origin & destination transfer
+        $this->actingAs($admin)
+            ->post(route('construction.office.materials.transfer.store'), [
+                'from_project_id' => null,
+                'to_project_id' => null,
+                'material_name' => 'Semen Tiga Roda',
+                'unit' => 'sak',
+                'movement_date' => now()->format('Y-m-d'),
+                'quantity' => 5,
+            ])
+            ->assertSessionHasErrors('to_project_id');
+
+        // Record Stok Opname at secondProject: system 20 -> actual 17 (delta -3)
+        $this->actingAs($admin)
+            ->post(route('construction.office.materials.opname.store'), [
+                'project_id' => $secondProject->id,
+                'material_name' => 'Semen Tiga Roda',
+                'unit' => 'sak',
+                'movement_date' => now()->format('Y-m-d'),
+                'system_qty' => 20,
+                'actual_qty' => 17,
+                'notes' => '3 sak terpakai cor kolom',
+            ])
+            ->assertRedirect();
+
+        $opname = ConstructionMaterialMovement::query()
+            ->where('movement_type', 'opname')
+            ->firstOrFail();
+        $this->assertEquals(-3.0, $opname->qty_delta);
+
+        // Verify computed locationStocks: Villa Dago Atas = 30, Rumah Cihampelas = 17
+        $this->actingAs($admin)
+            ->get(route('construction.office.materials'))
+            ->assertOk()
+            ->assertInertia(function (Assert $page) use ($data, $secondProject): void {
+                $stocks = collect($page->toArray()['props']['locationStocks']);
+                $originRow = $stocks->firstWhere('project_id', $data['project']->id);
+                $destRow = $stocks->firstWhere('project_id', $secondProject->id);
+
+                $this->assertNotNull($originRow);
+                $this->assertNotNull($destRow);
+                $this->assertEquals(30.0, $originRow['current_qty']);
+                $this->assertEquals(17.0, $destRow['current_qty']);
+                $this->assertEquals(-3.0, $destRow['opname_delta_qty']);
+            });
+
+        // Deleting opname reverts destination stock back to 20
+        $this->actingAs($admin)
+            ->delete(route('construction.office.materials.movements.destroy', $opname))
+            ->assertRedirect();
+
+        $this->assertDatabaseMissing('construction_material_movements', ['id' => $opname->id]);
     }
 
     public function test_non_admin_field_worker_is_forbidden_from_global_construction_modules(): void

@@ -146,6 +146,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/kantor/pembayaran-klien', [ConstructionGlobalController::class, 'officeClientPayments'])->name('office.client-payments');
         Route::get('/kantor/inventaris-alat', [ConstructionGlobalController::class, 'officeEquipment'])->name('office.equipment');
         Route::get('/kantor/stok-material', [ConstructionGlobalController::class, 'officeMaterials'])->name('office.materials');
+        Route::post('/kantor/stok-material/opname', [ConstructionGlobalController::class, 'storeMaterialOpname'])->name('office.materials.opname.store');
+        Route::post('/kantor/stok-material/transfer', [ConstructionGlobalController::class, 'storeMaterialTransfer'])->name('office.materials.transfer.store');
+        Route::delete('/kantor/stok-material/mutasi/{movement}', [ConstructionGlobalController::class, 'destroyMaterialMovement'])->name('office.materials.movements.destroy');
         Route::get('/kantor/lhp', [ConstructionGlobalController::class, 'officeDailyReports'])->name('office.daily-reports');
         Route::get('/kantor/lhp/export-pdf', [ConstructionGlobalController::class, 'pdfPeriodicDailyReports'])->name('office.daily-reports.export-pdf');
         Route::get('/kantor/absensi', [ConstructionGlobalController::class, 'officeAttendance'])->name('office.attendance');

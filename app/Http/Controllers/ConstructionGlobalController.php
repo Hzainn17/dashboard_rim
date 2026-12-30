@@ -11,13 +11,17 @@ use App\Models\ConstructionDebt;
 use App\Models\ConstructionEquipment;
 use App\Models\ConstructionEquipmentRental;
 use App\Models\ConstructionMaterial;
+use App\Models\ConstructionMaterialMovement;
+use App\Models\ConstructionProjectMaterialImport;
 use App\Models\ConstructionPurchase;
 use App\Models\ConstructionPurchaseItem;
 use App\Models\ConstructionSubcontract;
+use App\Models\ConstructionSupplier;
 use App\Models\ConstructionTransaction;
 use App\Models\ConstructionWagePayroll;
 use App\Models\ConstructionWorker;
 use App\Models\ConstructionWorkerAdvance;
+use App\Models\ConstructionWorkerAttendance;
 use App\Models\Employee;
 use App\Models\OfficeSetting;
 use App\Models\Project;
@@ -465,10 +469,10 @@ class ConstructionGlobalController extends Controller
             ->values();
 
         $rentalsRaw = ConstructionEquipmentRental::query()
-            ->with(['project:id,name,project_code'])
+            ->with(['project:id,name,project_code', 'debt'])
             ->orderByRaw("CASE WHEN status = 'active' THEN 0 WHEN status = 'returned' THEN 1 ELSE 2 END")
             ->orderBy('end_date')
-            ->limit(100)
+            ->limit(150)
             ->get();
 
         $activeRentals = $rentalsRaw->where('status', 'active');
@@ -486,16 +490,51 @@ class ConstructionGlobalController extends Controller
             'vendor_name' => $r->vendor_name ?: '-',
             'quantity' => (float) $r->quantity,
             'duration' => (float) $r->duration,
+            'unit_rate' => (int) $r->unit_rate,
+            'rental_unit' => $r->rental_unit,
             'rental_unit_label' => ConstructionEquipmentRental::RENTAL_UNITS[$r->rental_unit] ?? $r->rental_unit,
             'total_cost' => (int) $r->total_cost,
+            'start_date' => $r->start_date?->format('Y-m-d'),
+            'end_date' => $r->end_date?->format('Y-m-d'),
             'start_date_formatted' => $r->start_date?->translatedFormat('d M Y') ?? '-',
             'end_date_formatted' => $r->end_date?->translatedFormat('d M Y') ?? '-',
+            'returned_at_formatted' => $r->returned_at?->translatedFormat('d M Y'),
+            'payment_type' => $r->payment_type,
+            'payment_status' => $r->paymentStatus(),
             'is_overdue' => $r->status === 'active' && $r->end_date !== null && $r->end_date->lt($today),
             'status' => $r->status,
             'status_label' => ConstructionEquipmentRental::STATUSES[$r->status] ?? $r->status,
+            'receipt_url' => $r->receipt_url,
+            'notes' => $r->notes,
         ])->values();
 
+        $projects = $this->accessibleFieldProjects()
+            ->map(fn (Project $p): array => [
+                'id' => $p->id,
+                'code' => $p->resolvedProjectCode(),
+                'name' => $p->name,
+            ])
+            ->values();
+
+        $suppliers = ConstructionSupplier::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'code', 'name', 'category'])
+            ->values();
+
+        $accountBalances = $this->finance->computeAccountBalances();
+        $accounts = collect($accountBalances['accounts'])
+            ->map(fn (array $acc): array => [
+                'id' => (int) $acc['id'],
+                'code' => (string) $acc['code'],
+                'name' => (string) $acc['name'],
+                'account_type' => (string) ($acc['account_type'] ?? 'bank'),
+                'balance' => (int) ($acc['balance'] ?? 0),
+            ])
+            ->values();
+
         return Inertia::render('Construction/Office/Equipment', [
+            'todayIso' => $today->format('Y-m-d'),
             'summary' => [
                 'master_count' => $masterEquipments->count(),
                 'owned_count' => $masterEquipments->where('ownership_type', 'owned')->count(),
@@ -505,6 +544,9 @@ class ConstructionGlobalController extends Controller
             ],
             'equipments' => $masterEquipments,
             'rentals' => $rentals,
+            'projects' => $projects,
+            'suppliers' => $suppliers,
+            'accounts' => $accounts,
         ]);
     }
 
@@ -585,17 +627,356 @@ class ConstructionGlobalController extends Controller
             ->whereNotNull('project_id')
             ->sum('total_amount');
 
+        $accessibleProjects = $this->accessibleFieldProjects();
+        $accessibleProjectIds = $accessibleProjects->pluck('id')->all();
+        $projectMap = $accessibleProjects->keyBy('id');
+
+        $projects = $accessibleProjects
+            ->map(fn (Project $p): array => [
+                'id' => $p->id,
+                'code' => $p->resolvedProjectCode(),
+                'name' => $p->name,
+            ])
+            ->values();
+
+        /** @var array<string, array{
+         *     key: string,
+         *     project_id: int|null,
+         *     location_code: string,
+         *     location_name: string,
+         *     material_id: int|null,
+         *     material_code: string,
+         *     material_name: string,
+         *     category: string,
+         *     unit: string,
+         *     purchased_qty: float,
+         *     transfer_in_qty: float,
+         *     transfer_out_qty: float,
+         *     opname_delta_qty: float,
+         *     total_spend: int,
+         *     avg_unit_price: int,
+         *     last_opname_formatted: string|null,
+         * }> $buckets */
+        $buckets = [];
+
+        $ensureBucket = function (?int $projectId, string $name, string $unit, ?int $materialId = null, string $materialCode = '-', string $category = 'Umum') use (&$buckets, $projectMap): string {
+            $locKey = $projectId === null ? 'office' : (string) $projectId;
+            $cleanName = trim($name);
+            $cleanUnit = trim($unit) !== '' ? trim($unit) : 'pcs';
+            $key = $locKey.'|'.mb_strtolower($cleanName).'|'.mb_strtolower($cleanUnit);
+
+            if (! isset($buckets[$key])) {
+                /** @var Project|null $proj */
+                $proj = $projectId !== null ? $projectMap->get($projectId) : null;
+                $buckets[$key] = [
+                    'key' => $key,
+                    'project_id' => $projectId,
+                    'location_code' => $proj ? $proj->resolvedProjectCode() : 'KANTOR',
+                    'location_name' => $proj ? $proj->name : 'Gudang Kantor',
+                    'material_id' => $materialId,
+                    'material_code' => $materialCode !== '' ? $materialCode : '-',
+                    'material_name' => $cleanName,
+                    'category' => $category !== '' ? $category : 'Umum',
+                    'unit' => $cleanUnit,
+                    'purchased_qty' => 0.0,
+                    'transfer_in_qty' => 0.0,
+                    'transfer_out_qty' => 0.0,
+                    'opname_delta_qty' => 0.0,
+                    'total_spend' => 0,
+                    'avg_unit_price' => 0,
+                    'last_opname_formatted' => null,
+                ];
+            } else {
+                if ($buckets[$key]['material_id'] === null && $materialId !== null) {
+                    $buckets[$key]['material_id'] = $materialId;
+                }
+                if ($buckets[$key]['material_code'] === '-' && $materialCode !== '' && $materialCode !== '-') {
+                    $buckets[$key]['material_code'] = $materialCode;
+                }
+            }
+
+            return $key;
+        };
+
+        $allPurchaseItems = ConstructionPurchaseItem::query()
+            ->with(['purchase:id,project_id,purchase_date', 'material:id,code'])
+            ->whereHas('purchase', function ($q) use ($accessibleProjectIds): void {
+                $q->whereNull('project_id');
+                if (! empty($accessibleProjectIds)) {
+                    $q->orWhereIn('project_id', $accessibleProjectIds);
+                }
+            })
+            ->get();
+
+        foreach ($allPurchaseItems as $item) {
+            $projId = $item->purchase?->project_id;
+            $key = $ensureBucket(
+                $projId,
+                $item->material_name,
+                $item->unit ?: 'pcs',
+                $item->material_id,
+                $item->material?->code ?? '-',
+                $item->category ?: 'Umum',
+            );
+            $buckets[$key]['purchased_qty'] += (float) $item->quantity;
+            $buckets[$key]['total_spend'] += (int) $item->total_price;
+        }
+
+        if (! empty($accessibleProjectIds)) {
+            $existingLiveKeys = array_keys($buckets);
+            $imports = ConstructionProjectMaterialImport::query()
+                ->with('material:id,code')
+                ->whereIn('project_id', $accessibleProjectIds)
+                ->get();
+
+            foreach ($imports as $imp) {
+                $candidateKey = $imp->project_id.'|'.mb_strtolower(trim($imp->name)).'|'.mb_strtolower(trim($imp->unit ?: 'pcs'));
+                if (in_array($candidateKey, $existingLiveKeys, true)) {
+                    continue;
+                }
+                $key = $ensureBucket(
+                    $imp->project_id,
+                    $imp->name,
+                    $imp->unit ?: 'pcs',
+                    $imp->material_id,
+                    $imp->code ?: ($imp->material?->code ?? '-'),
+                    $imp->category ?: 'Umum',
+                );
+                $buckets[$key]['purchased_qty'] += (float) $imp->quantity;
+                $buckets[$key]['total_spend'] += (int) $imp->total_value;
+            }
+        }
+
+        $movementsRaw = ConstructionMaterialMovement::query()
+            ->with(['fromProject:id,name,project_code', 'toProject:id,name,project_code', 'creator:id,name'])
+            ->orderBy('movement_date')
+            ->orderBy('id')
+            ->get();
+
+        $masterById = $masterMaterials->keyBy('id');
+
+        foreach ($movementsRaw as $mv) {
+            $defaultCat = $mv->category ?: ($mv->material_id ? ($masterById->get($mv->material_id)['category'] ?? 'Umum') : 'Umum');
+            $defaultCode = $mv->material_id ? ($masterById->get($mv->material_id)['code'] ?? '-') : '-';
+
+            if ($mv->movement_type === ConstructionMaterialMovement::TYPE_TRANSFER) {
+                $fromKey = $ensureBucket($mv->from_project_id, $mv->material_name, $mv->unit, $mv->material_id, $defaultCode, $defaultCat);
+                $toKey = $ensureBucket($mv->to_project_id, $mv->material_name, $mv->unit, $mv->material_id, $defaultCode, $defaultCat);
+                $qty = abs((float) $mv->qty_delta);
+                $buckets[$fromKey]['transfer_out_qty'] += $qty;
+                $buckets[$toKey]['transfer_in_qty'] += $qty;
+            } elseif ($mv->movement_type === ConstructionMaterialMovement::TYPE_OPNAME) {
+                $locKey = $ensureBucket($mv->to_project_id, $mv->material_name, $mv->unit, $mv->material_id, $defaultCode, $defaultCat);
+                $buckets[$locKey]['opname_delta_qty'] += (float) $mv->qty_delta;
+                $buckets[$locKey]['last_opname_formatted'] = $mv->movement_date?->translatedFormat('d M Y');
+            }
+        }
+
+        $locationStocks = collect($buckets)
+            ->map(function (array $b) use ($masterById): array {
+                $purchasedQty = round($b['purchased_qty'], 2);
+                $transferIn = round($b['transfer_in_qty'], 2);
+                $transferOut = round($b['transfer_out_qty'], 2);
+                $opnameDelta = round($b['opname_delta_qty'], 2);
+                $currentQty = round($purchasedQty + $transferIn - $transferOut + $opnameDelta, 2);
+
+                $avgPrice = $purchasedQty > 0
+                    ? (int) round($b['total_spend'] / $purchasedQty)
+                    : (int) ($b['material_id'] ? ($masterById->get($b['material_id'])['default_price'] ?? 0) : 0);
+
+                return [
+                    'key' => $b['key'],
+                    'project_id' => $b['project_id'],
+                    'location_code' => $b['location_code'],
+                    'location_name' => $b['location_name'],
+                    'material_id' => $b['material_id'],
+                    'material_code' => $b['material_code'],
+                    'material_name' => $b['material_name'],
+                    'category' => $b['category'],
+                    'unit' => $b['unit'],
+                    'purchased_qty' => $purchasedQty,
+                    'transfer_in_qty' => $transferIn,
+                    'transfer_out_qty' => $transferOut,
+                    'opname_delta_qty' => $opnameDelta,
+                    'current_qty' => $currentQty,
+                    'avg_unit_price' => $avgPrice,
+                    'estimated_value' => (int) round(max(0, $currentQty) * $avgPrice),
+                    'last_opname_formatted' => $b['last_opname_formatted'],
+                ];
+            })
+            ->sortByDesc('estimated_value')
+            ->values();
+
+        $movements = $movementsRaw
+            ->sortByDesc(fn (ConstructionMaterialMovement $m): string => ($m->movement_date?->format('Y-m-d') ?? '').'-'.str_pad((string) $m->id, 10, '0', STR_PAD_LEFT))
+            ->take(150)
+            ->map(fn (ConstructionMaterialMovement $m): array => [
+                'id' => $m->id,
+                'ref_no' => $m->ref_no,
+                'movement_type' => $m->movement_type,
+                'movement_date' => $m->movement_date?->format('Y-m-d') ?? '',
+                'movement_date_formatted' => $m->movement_date?->translatedFormat('d M Y') ?? '-',
+                'material_id' => $m->material_id,
+                'material_name' => $m->material_name,
+                'category' => $m->category ?: 'Umum',
+                'unit' => $m->unit ?: 'pcs',
+                'from_project_id' => $m->from_project_id,
+                'from_location_code' => $m->fromProject ? $m->fromProject->resolvedProjectCode() : 'KANTOR',
+                'from_location_name' => $m->fromProject ? $m->fromProject->name : 'Gudang Kantor',
+                'to_project_id' => $m->to_project_id,
+                'to_location_code' => $m->toProject ? $m->toProject->resolvedProjectCode() : 'KANTOR',
+                'to_location_name' => $m->toProject ? $m->toProject->name : 'Gudang Kantor',
+                'system_qty' => (float) $m->system_qty,
+                'actual_qty' => (float) $m->actual_qty,
+                'qty_delta' => (float) $m->qty_delta,
+                'notes' => $m->notes,
+                'creator_name' => $m->creator?->name ?? 'Admin',
+            ])
+            ->values();
+
         return Inertia::render('Construction/Office/Materials', [
+            'todayIso' => Carbon::today()->format('Y-m-d'),
             'summary' => [
                 'office_spend_total' => (int) $officeReceipts->sum('total_amount'),
                 'office_item_types' => $aggregatedStock->count(),
                 'project_spend_total' => $projectSpendTotal,
                 'master_materials_count' => $masterMaterials->count(),
+                'total_sku_all_locations' => $locationStocks->count(),
+                'opname_count' => $movementsRaw->where('movement_type', ConstructionMaterialMovement::TYPE_OPNAME)->count(),
+                'transfer_count' => $movementsRaw->where('movement_type', ConstructionMaterialMovement::TYPE_TRANSFER)->count(),
             ],
+            'projects' => $projects,
+            'locationStocks' => $locationStocks,
+            'movements' => $movements,
             'officeStock' => $aggregatedStock,
             'officeReceipts' => $officeReceipts,
             'masterMaterials' => $masterMaterials,
         ]);
+    }
+
+    /**
+     * Store a physical stock opname count for Gudang Kantor or a specific construction project.
+     */
+    public function storeMaterialOpname(Request $request): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request);
+
+        $validated = $request->validate([
+            'project_id' => ['nullable', 'exists:projects,id'],
+            'material_id' => ['nullable', 'exists:construction_materials,id'],
+            'material_name' => ['required', 'string', 'max:255'],
+            'category' => ['nullable', 'string', 'max:100'],
+            'unit' => ['required', 'string', 'max:32'],
+            'movement_date' => ['required', 'date'],
+            'system_qty' => ['required', 'numeric', 'min:0'],
+            'actual_qty' => ['required', 'numeric', 'min:0'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $date = Carbon::parse((string) $validated['movement_date']);
+        $systemQty = round((float) $validated['system_qty'], 2);
+        $actualQty = round((float) $validated['actual_qty'], 2);
+        $delta = round($actualQty - $systemQty, 2);
+
+        $movement = ConstructionMaterialMovement::query()->create([
+            'ref_no' => $this->finance->nextMonthlyRef('construction_material_movements', 'OPN', $date),
+            'movement_type' => ConstructionMaterialMovement::TYPE_OPNAME,
+            'movement_date' => $date->format('Y-m-d'),
+            'material_id' => ! empty($validated['material_id']) ? (int) $validated['material_id'] : null,
+            'material_name' => trim((string) $validated['material_name']),
+            'category' => ! empty($validated['category']) ? trim((string) $validated['category']) : 'Umum',
+            'unit' => trim((string) $validated['unit']) ?: 'pcs',
+            'from_project_id' => null,
+            'to_project_id' => ! empty($validated['project_id']) ? (int) $validated['project_id'] : null,
+            'system_qty' => $systemQty,
+            'actual_qty' => $actualQty,
+            'qty_delta' => $delta,
+            'notes' => ! empty($validated['notes']) ? trim((string) $validated['notes']) : null,
+            'created_by' => $user->id,
+        ]);
+
+        ActivityLog::record(
+            action: 'construction_material_opname',
+            description: "{$user->name} mencatat Stok Opname {$movement->ref_no}: {$movement->material_name} (sistem {$systemQty} → fisik {$actualQty} {$movement->unit})",
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Stok Opname {$movement->ref_no} berhasil disimpan.");
+    }
+
+    /**
+     * Store a material stock transfer between Gudang Kantor and a project (or between projects).
+     */
+    public function storeMaterialTransfer(Request $request): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request);
+
+        $validated = $request->validate([
+            'from_project_id' => ['nullable', 'exists:projects,id'],
+            'to_project_id' => ['nullable', 'exists:projects,id'],
+            'material_id' => ['nullable', 'exists:construction_materials,id'],
+            'material_name' => ['required', 'string', 'max:255'],
+            'category' => ['nullable', 'string', 'max:100'],
+            'unit' => ['required', 'string', 'max:32'],
+            'movement_date' => ['required', 'date'],
+            'quantity' => ['required', 'numeric', 'gt:0'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $fromId = ! empty($validated['from_project_id']) ? (int) $validated['from_project_id'] : null;
+        $toId = ! empty($validated['to_project_id']) ? (int) $validated['to_project_id'] : null;
+
+        if ($fromId === $toId) {
+            return redirect()->back()->withErrors([
+                'to_project_id' => 'Lokasi asal dan tujuan transfer tidak boleh sama.',
+            ]);
+        }
+
+        $date = Carbon::parse((string) $validated['movement_date']);
+        $qty = round((float) $validated['quantity'], 2);
+
+        $movement = ConstructionMaterialMovement::query()->create([
+            'ref_no' => $this->finance->nextMonthlyRef('construction_material_movements', 'TRF', $date),
+            'movement_type' => ConstructionMaterialMovement::TYPE_TRANSFER,
+            'movement_date' => $date->format('Y-m-d'),
+            'material_id' => ! empty($validated['material_id']) ? (int) $validated['material_id'] : null,
+            'material_name' => trim((string) $validated['material_name']),
+            'category' => ! empty($validated['category']) ? trim((string) $validated['category']) : 'Umum',
+            'unit' => trim((string) $validated['unit']) ?: 'pcs',
+            'from_project_id' => $fromId,
+            'to_project_id' => $toId,
+            'system_qty' => 0,
+            'actual_qty' => $qty,
+            'qty_delta' => $qty,
+            'notes' => ! empty($validated['notes']) ? trim((string) $validated['notes']) : null,
+            'created_by' => $user->id,
+        ]);
+
+        ActivityLog::record(
+            action: 'construction_material_transfer',
+            description: "{$user->name} mencatat Transfer Stok {$movement->ref_no}: {$movement->material_name} ({$qty} {$movement->unit})",
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Transfer stok {$movement->ref_no} berhasil dicatat.");
+    }
+
+    /**
+     * Delete a stock opname or transfer movement record, reverting its calculated stock effect.
+     */
+    public function destroyMaterialMovement(Request $request, ConstructionMaterialMovement $movement): RedirectResponse
+    {
+        $user = $this->authorizeWorkspace($request);
+        $ref = $movement->ref_no;
+        $movement->delete();
+
+        ActivityLog::record(
+            action: 'construction_material_movement_deleted',
+            description: "{$user->name} menghapus mutasi material {$ref}",
+            user: $user,
+        );
+
+        return redirect()->back()->with('success', "Mutasi stok {$ref} berhasil dihapus.");
     }
 
     /**
@@ -624,13 +1005,27 @@ class ConstructionGlobalController extends Controller
             Carbon::FRIDAY => 'JUMAT',
             Carbon::SATURDAY => 'SABTU',
         ];
+        $idDaysTitle = [
+            Carbon::SUNDAY => 'Minggu',
+            Carbon::MONDAY => 'Senin',
+            Carbon::TUESDAY => 'Selasa',
+            Carbon::WEDNESDAY => 'Rabu',
+            Carbon::THURSDAY => 'Kamis',
+            Carbon::FRIDAY => 'Jumat',
+            Carbon::SATURDAY => 'Sabtu',
+        ];
         $idMonthsShort = [
             1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
             5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
             9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
         ];
+        $idMonthsFull = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ];
 
-        $reports = $dailyReportsRaw->map(function (ConstructionDailyReport $rep) use ($phase2, $idDaysUpper, $idMonthsShort): array {
+        $reports = $dailyReportsRaw->map(function (ConstructionDailyReport $rep) use ($phase2, $idDaysUpper, $idDaysTitle, $idMonthsShort, $idMonthsFull): array {
             $d = $rep->report_date;
             $dStr = $d?->format('Y-m-d') ?? '';
             $snapshot = ($rep->project && $dStr !== '')
@@ -646,6 +1041,7 @@ class ConstructionGlobalController extends Controller
                         'total_overtime_hours' => 0,
                         'total_wage' => 0,
                         'by_role' => [],
+                        'workers' => [],
                     ],
                     'purchases' => [
                         'purchases_count' => 0,
@@ -656,7 +1052,9 @@ class ConstructionGlobalController extends Controller
                 ];
 
             $shortMonth = $d ? ($idMonthsShort[(int) $d->month] ?? $d->format('M')) : '';
+            $fullMonth = $d ? ($idMonthsFull[(int) $d->month] ?? $d->format('F')) : '';
             $dayName = $d ? ($idDaysUpper[$d->dayOfWeek] ?? strtoupper($d->format('l'))) : '-';
+            $dayTitle = $d ? ($idDaysTitle[$d->dayOfWeek] ?? $d->format('l')) : '-';
 
             return [
                 'id' => $rep->id,
@@ -669,6 +1067,7 @@ class ConstructionGlobalController extends Controller
                 'report_date' => $dStr,
                 'report_date_formatted' => $d ? $d->format('d')." {$shortMonth} ".$d->format('Y') : '-',
                 'report_date_short' => $d ? $d->format('d')." {$shortMonth} ".$d->format('Y') : '-',
+                'report_date_long' => $d ? "{$dayTitle}, ".$d->format('j')." {$fullMonth} ".$d->format('Y') : '-',
                 'report_day_name' => $dayName,
                 'weather_morning' => $rep->weather_morning ?? 'cerah',
                 'weather_afternoon' => $rep->weather_afternoon ?? ($rep->weather_morning ?? 'cerah'),
@@ -687,16 +1086,74 @@ class ConstructionGlobalController extends Controller
             ];
         })->values();
 
-        $projects = $this->accessibleFieldProjects()
+        $accessibleProjects = $this->accessibleFieldProjects();
+        $accessibleProjectIds = $accessibleProjects->pluck('id')->all();
+        $sinceDate = Carbon::today()->subDays(60)->format('Y-m-d');
+
+        $workerAttendances = ConstructionWorkerAttendance::query()
+            ->with('worker:id,code,name,role_type')
+            ->whereIn('project_id', $accessibleProjectIds)
+            ->whereDate('attendance_date', '>=', $sinceDate)
+            ->orderByDesc('attendance_date')
+            ->limit(500)
+            ->get()
+            ->map(fn (ConstructionWorkerAttendance $att): array => [
+                'id' => $att->id,
+                'project_id' => $att->project_id,
+                'worker_id' => $att->worker_id,
+                'worker_code' => $att->worker?->code ?? '',
+                'worker_name' => $att->worker?->name ?? 'Pekerja',
+                'attendance_date' => $att->attendance_date?->format('Y-m-d') ?? '',
+                'attendance_date_formatted' => $att->attendance_date?->format('d M Y') ?? '-',
+                'status' => $att->status,
+                'clock_in' => $att->clock_in,
+                'clock_out' => $att->clock_out,
+                'day_fraction' => (float) $att->day_fraction,
+                'overtime_hours' => (float) $att->overtime_hours,
+                'work_minutes' => (int) $att->work_minutes,
+                'daily_rate_snapshot' => (int) $att->daily_rate_snapshot,
+                'overtime_rate_snapshot' => (int) $att->overtime_rate_snapshot,
+                'base_wage' => (int) $att->base_wage,
+                'overtime_wage' => (int) $att->overtime_wage,
+                'deduction_amount' => (int) $att->deduction_amount,
+                'total_wage' => (int) $att->total_wage,
+                'notes' => $att->notes,
+            ])
+            ->values();
+
+        $purchases = ConstructionPurchase::query()
+            ->with('items')
+            ->whereIn('project_id', $accessibleProjectIds)
+            ->whereDate('purchase_date', '>=', $sinceDate)
+            ->orderByDesc('purchase_date')
+            ->limit(300)
+            ->get()
+            ->map(fn (ConstructionPurchase $p): array => [
+                'project_id' => $p->project_id,
+                'purchase_date' => $p->purchase_date?->format('Y-m-d'),
+                'total_amount' => (int) $p->total_amount,
+                'supplier_name' => $p->supplier_name ?: '-',
+                'items' => $p->items->map(fn ($it): array => [
+                    'material_name' => $it->material_name,
+                    'quantity' => (float) $it->quantity,
+                    'unit' => $it->unit,
+                    'total_price' => (int) $it->total_price,
+                ])->all(),
+            ])
+            ->values();
+
+        $projects = $accessibleProjects
             ->map(fn (Project $p): array => [
                 'id' => $p->id,
                 'code' => $p->resolvedProjectCode(),
                 'name' => $p->name,
                 'client_name' => $p->client_name,
+                'progress_percent' => (int) ($p->progress_percent ?? 0),
             ])
             ->values();
 
         return Inertia::render('Construction/Office/DailyReports', [
+            'todayIso' => Carbon::today()->format('Y-m-d'),
             'summary' => [
                 'total' => $reports->count(),
                 'final_count' => $reports->where('status', 'final')->count(),
@@ -705,6 +1162,8 @@ class ConstructionGlobalController extends Controller
             ],
             'projects' => $projects,
             'reports' => $reports,
+            'workerAttendances' => $workerAttendances,
+            'purchases' => $purchases,
         ]);
     }
 

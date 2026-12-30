@@ -6,6 +6,7 @@ import {
     ArrowLeft,
     Calendar,
     CalendarRange,
+    ChevronDown,
     ClipboardList,
     Cloud,
     CloudRain,
@@ -42,18 +43,30 @@ import {
 } from './types';
 
 interface PurchaseSummaryInput {
+    project_id?: number;
     purchase_date?: string;
     total_amount: number;
     supplier_name: string;
     items: Array<{ material_name: string; quantity: number; unit: string; total_price: number }>;
 }
 
+export interface DailyReportProjectOption {
+    id: number;
+    code: string;
+    name: string;
+    client_name?: string;
+    progress_percent?: number;
+}
+
 interface ProjectDailyReportsTabProps {
-    projectId: number;
-    projectCode: string;
-    projectName: string;
+    projectId?: number;
+    projectCode?: string;
+    projectName?: string;
     clientName?: string;
-    projectProgressPercent: number;
+    projectProgressPercent?: number;
+    projects?: DailyReportProjectOption[];
+    backLabel?: string;
+    subtitle?: string;
     currentUserName: string;
     todayIso: string;
     initialReportId?: number | null;
@@ -187,10 +200,13 @@ function parseVolume(raw: string | null | undefined): { volumeQty: string; volum
 
 export function ProjectDailyReportsTab({
     projectId,
-    projectCode,
-    projectName,
+    projectCode = '',
+    projectName = '',
     clientName = 'Klien',
-    projectProgressPercent,
+    projectProgressPercent = 0,
+    projects,
+    backLabel,
+    subtitle,
     currentUserName,
     todayIso,
     initialReportId = null,
@@ -201,6 +217,11 @@ export function ProjectDailyReportsTab({
     onOpenAttendanceTab,
     onOpenPurchasesTab,
 }: ProjectDailyReportsTabProps) {
+    const isMultiProject = Array.isArray(projects);
+    const [projectFilter, setProjectFilter] = useState<string>('all');
+    const [formProjectId, setFormProjectId] = useState<string>(
+        projectId ? String(projectId) : '',
+    );
     const [viewMode, setViewMode] = useState<'archive' | 'detail' | 'form'>(
         initialReportId ? 'detail' : 'archive',
     );
@@ -242,9 +263,29 @@ export function ProjectDailyReportsTab({
         [dailyReports, selectedReportId],
     );
 
+    const scopedReports = useMemo(() => {
+        if (!isMultiProject || projectFilter === 'all') {
+            return dailyReports;
+        }
+        return dailyReports.filter((rep) => String(rep.project_id) === projectFilter);
+    }, [dailyReports, isMultiProject, projectFilter]);
+
+    const selectedProjectFilterOption = useMemo(() => {
+        if (!isMultiProject || projectFilter === 'all') {
+            return null;
+        }
+        return projects.find((pr) => String(pr.id) === projectFilter) ?? null;
+    }, [isMultiProject, projects, projectFilter]);
+
+    const archiveScopeBadge = isMultiProject
+        ? selectedProjectFilterOption
+            ? `${selectedProjectFilterOption.code} · ${selectedProjectFilterOption.name}`
+            : 'Semua Proyek'
+        : projectName;
+
     const dominantWeather = useMemo(() => {
-        if (dailyReports.length === 0) return '-';
-        const recent = dailyReports.slice(0, 7);
+        if (scopedReports.length === 0) return '-';
+        const recent = scopedReports.slice(0, 7);
         const counts = new Map<string, number>();
         recent.forEach((r) => {
             counts.set(r.weather_morning, (counts.get(r.weather_morning) ?? 0) + 1);
@@ -258,11 +299,11 @@ export function ProjectDailyReportsTab({
             }
         });
         return best ? getWeatherTheme(best).label : '-';
-    }, [dailyReports]);
+    }, [scopedReports]);
 
     const filteredReports = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
-        return dailyReports.filter((rep) => {
+        return scopedReports.filter((rep) => {
             if (
                 weatherFilter !== 'all' &&
                 rep.weather_morning !== weatherFilter &&
@@ -276,17 +317,32 @@ export function ProjectDailyReportsTab({
                 rep.report_date_formatted.toLowerCase().includes(q) ||
                 (rep.report_date_short || '').toLowerCase().includes(q) ||
                 (rep.report_day_name || '').toLowerCase().includes(q) ||
+                (rep.project_code || '').toLowerCase().includes(q) ||
+                (rep.project_name || '').toLowerCase().includes(q) ||
                 rep.work_summary.toLowerCase().includes(q)
             );
         });
-    }, [dailyReports, searchQuery, weatherFilter]);
+    }, [scopedReports, searchQuery, weatherFilter]);
 
     const openCreateForm = () => {
         setEditingId(null);
+        if (isMultiProject) {
+            const initialProjId =
+                projectFilter !== 'all'
+                    ? projectFilter
+                    : projects[0]?.id
+                      ? String(projects[0].id)
+                      : '';
+            setFormProjectId(initialProjId);
+            const matched = projects.find((pr) => String(pr.id) === initialProjId);
+            setProgressPercent(String(matched?.progress_percent ?? 0));
+        } else {
+            setFormProjectId(projectId ? String(projectId) : '');
+            setProgressPercent(String(projectProgressPercent));
+        }
         setReportDate(todayIso);
         setWeatherMorning('cerah');
         setWeatherAfternoon('cerah');
-        setProgressPercent(String(projectProgressPercent));
         setSyncProgress(true);
         setWorkSummary('');
         setWorkItems([{ title: '', volumeQty: '', volumeUnit: '', area: '', status: 'proses', notes: '' }]);
@@ -299,10 +355,15 @@ export function ProjectDailyReportsTab({
 
     const openEditForm = (rep: DailyReportRow) => {
         setEditingId(rep.id);
+        setFormProjectId(String(rep.project_id ?? projectId ?? ''));
         setReportDate(rep.report_date);
         setWeatherMorning(rep.weather_morning);
         setWeatherAfternoon(rep.weather_afternoon);
-        setProgressPercent(rep.progress_percent !== null ? String(rep.progress_percent) : String(projectProgressPercent));
+        setProgressPercent(
+            rep.progress_percent !== null
+                ? String(rep.progress_percent)
+                : String(rep.project_progress_percent ?? projectProgressPercent),
+        );
         setSyncProgress(false);
         setWorkSummary(rep.work_summary);
         setWorkItems(
@@ -353,14 +414,34 @@ export function ProjectDailyReportsTab({
         );
     };
 
+    const activeFormProjectId = isMultiProject ? Number(formProjectId) || 0 : projectId ?? 0;
+
     const liveFormAttendance = useMemo(
-        () => workerAttendances.filter((a) => a.attendance_date === reportDate),
-        [reportDate, workerAttendances],
+        () =>
+            workerAttendances.filter((a) => {
+                if (a.attendance_date !== reportDate) {
+                    return false;
+                }
+                if (isMultiProject && activeFormProjectId > 0 && a.project_id !== undefined) {
+                    return a.project_id === activeFormProjectId;
+                }
+                return true;
+            }),
+        [reportDate, workerAttendances, isMultiProject, activeFormProjectId],
     );
 
     const liveFormPurchases = useMemo(
-        () => purchases.filter((p) => p.purchase_date === reportDate),
-        [reportDate, purchases],
+        () =>
+            purchases.filter((p) => {
+                if (p.purchase_date !== reportDate) {
+                    return false;
+                }
+                if (isMultiProject && activeFormProjectId > 0 && p.project_id !== undefined) {
+                    return p.project_id === activeFormProjectId;
+                }
+                return true;
+            }),
+        [reportDate, purchases, isMultiProject, activeFormProjectId],
     );
 
     const handleAddFiles = (
@@ -382,17 +463,19 @@ export function ProjectDailyReportsTab({
     };
 
     const toggleReportStatus = (rep: DailyReportRow) => {
+        const targetProjectId = rep.project_id ?? projectId ?? 0;
         const nextStatus = (rep.status || 'final') === 'final' ? 'draft' : 'final';
         router.patch(
-            route('construction.projects.daily-reports.status', [projectId, rep.id]),
+            route('construction.projects.daily-reports.status', [targetProjectId, rep.id]),
             { status: nextStatus },
             { preserveScroll: true },
         );
     };
 
     const handleDeleteReport = (rep: DailyReportRow) => {
+        const targetProjectId = rep.project_id ?? projectId ?? 0;
         if (confirm(`Hapus Laporan Harian ${rep.ref_no}?`)) {
-            router.delete(route('construction.projects.daily-reports.destroy', [projectId, rep.id]), {
+            router.delete(route('construction.projects.daily-reports.destroy', [targetProjectId, rep.id]), {
                 preserveScroll: true,
                 onSuccess: () => {
                     if (selectedReportId === rep.id) {
@@ -405,6 +488,10 @@ export function ProjectDailyReportsTab({
     };
 
     const submitReport = (targetStatus: 'draft' | 'final') => {
+        if (!activeFormProjectId) {
+            alert('Pilih proyek terlebih dahulu.');
+            return;
+        }
         const filledItems = workItems.filter((wi) => wi.title.trim() !== '');
 
         if (targetStatus === 'draft' && filledItems.length === 0 && !workSummary.trim() && !issues.trim() && !tomorrowPlan.trim()) {
@@ -457,7 +544,7 @@ export function ProjectDailyReportsTab({
         });
 
         setSaving(true);
-        router.post(route('construction.projects.daily-reports.store', projectId), formData, {
+        router.post(route('construction.projects.daily-reports.store', activeFormProjectId), formData, {
             preserveScroll: true,
             forceFormData: true,
             onSuccess: () => {
@@ -543,6 +630,38 @@ export function ProjectDailyReportsTab({
                                     </span>
                                     <h3 className="text-sm font-bold text-slate-900">Informasi Laporan</h3>
                                 </div>
+
+                                {isMultiProject && (
+                                    <div>
+                                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                                            Proyek <span className="text-rose-500">*</span>
+                                        </label>
+                                        <div className="relative">
+                                            <select
+                                                required
+                                                disabled={editingId !== null}
+                                                value={formProjectId}
+                                                onChange={(e) => {
+                                                    const nextId = e.target.value;
+                                                    setFormProjectId(nextId);
+                                                    const matched = projects.find((pr) => String(pr.id) === nextId);
+                                                    if (matched) {
+                                                        setProgressPercent(String(matched.progress_percent ?? 0));
+                                                    }
+                                                }}
+                                                className="h-10 w-full appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500 focus:bg-white disabled:cursor-not-allowed disabled:opacity-70"
+                                            >
+                                                <option value="">Pilih Proyek</option>
+                                                {projects.map((pr) => (
+                                                    <option key={pr.id} value={String(pr.id)}>
+                                                        {pr.code} · {pr.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                        </div>
+                                    </div>
+                                )}
 
                                 <div>
                                     <label className="mb-1 block text-[11px] font-semibold text-slate-700">
@@ -1123,10 +1242,10 @@ export function ProjectDailyReportsTab({
                                             <p className="mb-1 text-[11px] font-medium text-slate-400">Proyek</p>
                                             <div className="flex items-center gap-2">
                                                 <span className="shrink-0 rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-600">
-                                                    {projectCode}
+                                                    {selectedReport.project_code ?? projectCode}
                                                 </span>
                                                 <span className="text-xs leading-snug font-semibold text-slate-800">
-                                                    {projectName}
+                                                    {selectedReport.project_name ?? projectName}
                                                 </span>
                                             </div>
                                         </div>
@@ -1261,7 +1380,7 @@ export function ProjectDailyReportsTab({
                                                 <h2 className="text-sm font-bold text-slate-900">Pekerjaan Hari Ini</h2>
                                             </div>
                                             <span className="font-num rounded-md bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
-                                                Progres: {selectedReport.progress_percent ?? projectProgressPercent}%
+                                                Progres: {selectedReport.progress_percent ?? selectedReport.project_progress_percent ?? projectProgressPercent}%
                                             </span>
                                         </div>
 
@@ -1557,7 +1676,7 @@ export function ProjectDailyReportsTab({
                             <button
                                 type="button"
                                 onClick={onBackToHub}
-                                aria-label="Kembali ke Menu Proyek"
+                                aria-label={backLabel ?? 'Kembali ke Menu Proyek'}
                                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:bg-slate-50 hover:text-slate-900"
                             >
                                 <ArrowLeft className="h-4 w-4" />
@@ -1568,7 +1687,7 @@ export function ProjectDailyReportsTab({
                                 Laporan Harian
                             </h1>
                             <p className="text-xs text-slate-500">
-                                Catatan pekerjaan, cuaca, progress, foto, dan kendala.
+                                {subtitle ?? 'Catatan pekerjaan, cuaca, progress, foto, dan kendala.'}
                             </p>
                         </div>
                     </div>
@@ -1582,7 +1701,7 @@ export function ProjectDailyReportsTab({
                                 <p className="text-xs font-semibold text-slate-600">Total Laporan</p>
                             </div>
                             <p className="font-num mt-2.5 text-3xl font-bold tracking-tight text-slate-900">
-                                {dailyReports.length}
+                                {scopedReports.length}
                             </p>
                         </div>
 
@@ -1606,7 +1725,7 @@ export function ProjectDailyReportsTab({
                                 <p className="text-xs font-semibold text-slate-600">Update Terakhir</p>
                             </div>
                             <p className="mt-2.5 text-2xl font-bold tracking-tight text-slate-900">
-                                {dailyReports[0]?.report_date_short || dailyReports[0]?.report_date_formatted || '—'}
+                                {scopedReports[0]?.report_date_short || scopedReports[0]?.report_date_formatted || '—'}
                             </p>
                         </div>
                     </div>
@@ -1615,8 +1734,8 @@ export function ProjectDailyReportsTab({
                         <button
                             type="button"
                             onClick={() => setPeriodicModalOpen(true)}
-                            disabled={dailyReports.length === 0}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700 disabled:opacity-45"
+                            disabled={scopedReports.length === 0}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-blue-300 hover:bg-blue-50/60 hover:text-blue-700 disabled:opacity-45"
                         >
                             <CalendarRange className="h-3.5 w-3.5" />
                             Export Periodik
@@ -1624,7 +1743,7 @@ export function ProjectDailyReportsTab({
                         <button
                             type="button"
                             onClick={openCreateForm}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-r from-sky-400 to-blue-500 px-4 text-xs font-semibold text-white shadow-xs transition hover:opacity-95"
+                            className="inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0F3D91] to-[#1D63DC] px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-105"
                         >
                             <Plus className="h-3.5 w-3.5" />
                             Buat LHP Baru
@@ -1632,7 +1751,7 @@ export function ProjectDailyReportsTab({
                     </div>
 
                     <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs">
-                        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                             <div className="flex flex-wrap items-center gap-2">
                                 <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
                                     <FileText className="h-4 w-4" />
@@ -1641,23 +1760,45 @@ export function ProjectDailyReportsTab({
                                     Arsip Daily Reports (LHP)
                                 </h2>
                                 <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
-                                    {projectName}
+                                    {archiveScopeBadge}
                                 </span>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2">
-                                <select
-                                    value={weatherFilter}
-                                    onChange={(e) => setWeatherFilter(e.target.value)}
-                                    className="h-8 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700"
-                                >
-                                    <option value="all">Semua Cuaca</option>
-                                    {Object.entries(WEATHER_META).map(([k, v]) => (
-                                        <option key={k} value={k}>
-                                            {v.label}
-                                        </option>
-                                    ))}
-                                </select>
+                                {isMultiProject && (
+                                    <div className="relative">
+                                        <select
+                                            value={projectFilter}
+                                            onChange={(e) => setProjectFilter(e.target.value)}
+                                            aria-label="Filter proyek"
+                                            className="h-9 max-w-[220px] appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                        >
+                                            <option value="all">Semua Proyek</option>
+                                            {projects.map((pr) => (
+                                                <option key={pr.id} value={String(pr.id)}>
+                                                    {pr.code} · {pr.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                        <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                    </div>
+                                )}
+                                <div className="relative">
+                                    <select
+                                        value={weatherFilter}
+                                        onChange={(e) => setWeatherFilter(e.target.value)}
+                                        aria-label="Filter cuaca"
+                                        className="h-9 appearance-none rounded-[8px] border border-slate-200 bg-slate-50 pl-3 pr-8 text-xs font-semibold text-slate-700 outline-none focus:border-blue-400 focus:bg-white"
+                                    >
+                                        <option value="all">Semua Cuaca</option>
+                                        {Object.entries(WEATHER_META).map(([k, v]) => (
+                                            <option key={k} value={k}>
+                                                {v.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                </div>
                                 <div className="relative">
                                     <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                                     <input
@@ -1665,7 +1806,7 @@ export function ProjectDailyReportsTab({
                                         value={searchQuery}
                                         onChange={(e) => setSearchQuery(e.target.value)}
                                         placeholder="Cari tanggal/pekerjaan..."
-                                        className="h-8 w-48 rounded-lg border border-slate-200 bg-slate-50 pr-2.5 pl-8 text-xs outline-none focus:border-sky-400 focus:bg-white"
+                                        className="h-9 w-48 rounded-[8px] border border-slate-200 bg-slate-50 pr-2.5 pl-8 text-xs outline-none focus:border-blue-400 focus:bg-white"
                                     />
                                 </div>
                             </div>
@@ -1710,6 +1851,15 @@ export function ProjectDailyReportsTab({
                                                         </p>
                                                     </div>
                                                 </div>
+
+                                                {isMultiProject && rep.project_code && (
+                                                    <span
+                                                        title={rep.project_name}
+                                                        className="mt-2.5 inline-block max-w-full truncate rounded-md border border-slate-200/80 bg-white/85 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-slate-600"
+                                                    >
+                                                        {rep.project_code}
+                                                    </span>
+                                                )}
 
                                                 <div className="mt-3.5 grid grid-cols-3 gap-1">
                                                     <div>
@@ -1860,25 +2010,29 @@ export function ProjectDailyReportsTab({
             {/* Modal: Pratinjau A4 & Bagikan / Unduh PDF LHP */}
             <DailyReportShareModal
                 report={exportPdfReport}
-                projectId={projectId}
-                projectCode={projectCode}
-                projectName={projectName}
+                projectId={exportPdfReport?.project_id ?? projectId ?? 0}
+                projectCode={exportPdfReport?.project_code ?? projectCode}
+                projectName={exportPdfReport?.project_name ?? projectName}
                 onClose={() => setExportPdfReport(null)}
             />
 
             {/* Modal: Export Laporan Periodik (Mingguan / Bulanan / Pilih Tanggal) */}
             <PeriodicDailyReportModal
                 open={periodicModalOpen}
-                allowProjectSelection={false}
-                projects={[{ id: projectId, code: projectCode, name: projectName, client_name: clientName }]}
+                allowProjectSelection={isMultiProject}
+                projects={
+                    isMultiProject
+                        ? projects
+                        : [{ id: projectId ?? 0, code: projectCode, name: projectName, client_name: clientName }]
+                }
                 reports={dailyReports.map((r) => ({
                     id: r.id,
                     ref_no: r.ref_no,
-                    project_id: projectId,
-                    project_code: projectCode,
-                    project_name: projectName,
-                    client_name: clientName,
-                    project_progress_percent: projectProgressPercent,
+                    project_id: r.project_id ?? projectId ?? 0,
+                    project_code: r.project_code ?? projectCode,
+                    project_name: r.project_name ?? projectName,
+                    client_name: r.client_name ?? clientName,
+                    project_progress_percent: r.project_progress_percent ?? projectProgressPercent,
                     report_date: r.report_date,
                     report_date_formatted: r.report_date_short || r.report_date_formatted,
                     report_day_name: r.report_day_name,
