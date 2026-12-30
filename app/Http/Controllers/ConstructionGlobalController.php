@@ -7,7 +7,6 @@ use App\Models\Attendance;
 use App\Models\ConstructionClientPayment;
 use App\Models\ConstructionClientTerm;
 use App\Models\ConstructionDailyReport;
-use App\Models\ConstructionDebt;
 use App\Models\ConstructionEquipment;
 use App\Models\ConstructionEquipmentRental;
 use App\Models\ConstructionMaterial;
@@ -15,9 +14,7 @@ use App\Models\ConstructionMaterialMovement;
 use App\Models\ConstructionProjectMaterialImport;
 use App\Models\ConstructionPurchase;
 use App\Models\ConstructionPurchaseItem;
-use App\Models\ConstructionSubcontract;
 use App\Models\ConstructionSupplier;
-use App\Models\ConstructionTransaction;
 use App\Models\ConstructionWagePayroll;
 use App\Models\ConstructionWorker;
 use App\Models\ConstructionWorkerAdvance;
@@ -26,6 +23,7 @@ use App\Models\Employee;
 use App\Models\OfficeSetting;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\ConstructionCompanyReportService;
 use App\Services\ConstructionFinanceService;
 use App\Services\ConstructionPhase2Service;
 use App\Services\HolsiteCsvImportService;
@@ -46,6 +44,7 @@ class ConstructionGlobalController extends Controller
     public function __construct(
         public ConstructionFinanceService $finance,
         public HolsiteCsvImportService $holsiteImporter,
+        public ConstructionCompanyReportService $companyReports,
     ) {}
 
     /**
@@ -75,9 +74,9 @@ class ConstructionGlobalController extends Controller
     }
 
     /**
-     * Parse report date range & PPh Final 4(2) rate from query string.
+     * Parse report date range, optional project scope & PPh Final 4(2) rate from query string.
      *
-     * @return array{start_date: string, end_date: string, start: Carbon, end: Carbon, pph_rate: float}
+     * @return array{start_date: string, end_date: string, start: Carbon, end: Carbon, pph_rate: float, project_id: int|null}
      */
     private function parseReportFilters(Request $request): array
     {
@@ -112,12 +111,16 @@ class ConstructionGlobalController extends Controller
             $pphRate = 0.0;
         }
 
+        $rawProjectId = $request->query('project_id');
+        $projectId = (is_numeric($rawProjectId) && (int) $rawProjectId > 0) ? (int) $rawProjectId : null;
+
         return [
             'start_date' => $start->format('Y-m-d'),
             'end_date' => $end->format('Y-m-d'),
             'start' => $start,
             'end' => $end,
             'pph_rate' => $pphRate,
+            'project_id' => $projectId,
         ];
     }
 
@@ -1706,486 +1709,104 @@ class ConstructionGlobalController extends Controller
     }
 
     /**
-     * Display the company-wide Laporan & Analisis Hub (Holsite /reports parity).
+     * Display the company-wide Laporan & Analisis Hub (Holsite 5-category / 20 unlocked reports).
      */
     public function reports(Request $request): Response
     {
         $this->authorizeWorkspace($request);
         $filters = $this->parseReportFilters($request);
-        $startStr = $filters['start_date'];
-        $endStr = $filters['end_date'];
-        $pphRate = $filters['pph_rate'];
-        $today = Carbon::today();
+        $payload = $this->companyReports->buildReportPayload($this->accessibleFieldProjects(), $filters);
 
-        $daysSpan = max(1, (int) $filters['start']->diffInDays($filters['end']) + 1);
-        $prevEnd = $filters['start']->copy()->subDay();
-        $prevStart = $prevEnd->copy()->subDays($daysSpan - 1);
-
-        $periodIncome = (int) ConstructionClientPayment::query()
-            ->whereDate('payment_date', '>=', $startStr)
-            ->whereDate('payment_date', '<=', $endStr)
-            ->sum('amount');
-
-        $prevIncome = (int) ConstructionClientPayment::query()
-            ->whereDate('payment_date', '>=', $prevStart->format('Y-m-d'))
-            ->whereDate('payment_date', '<=', $prevEnd->format('Y-m-d'))
-            ->sum('amount');
-
-        $otherIncome = (int) ConstructionTransaction::query()
-            ->where('type', 'income')
-            ->where('category', '!=', 'pembayaran_klien')
-            ->whereDate('transaction_date', '>=', $startStr)
-            ->whereDate('transaction_date', '<=', $endStr)
-            ->sum('amount');
-
-        $totalRevenue = $periodIncome + $otherIncome;
-
-        $expenseTxs = ConstructionTransaction::query()
-            ->where('type', 'expense')
-            ->whereDate('transaction_date', '>=', $startStr)
-            ->whereDate('transaction_date', '<=', $endStr)
-            ->get();
-
-        $prevExpenseTotal = (int) ConstructionTransaction::query()
-            ->where('type', 'expense')
-            ->whereDate('transaction_date', '>=', $prevStart->format('Y-m-d'))
-            ->whereDate('transaction_date', '<=', $prevEnd->format('Y-m-d'))
-            ->sum('amount');
-
-        $expenseCategories = [
-            'pembelian_material' => 0,
-            'gaji_upah' => 0,
-            'subkon' => 0,
-            'sewa_alat' => 0,
-            'kasbon' => 0,
-            'operasional' => 0,
-            'lainnya' => 0,
-        ];
-
-        $totalExpense = 0;
-        foreach ($expenseTxs as $tx) {
-            $amt = (int) $tx->amount;
-            $totalExpense += $amt;
-            $cat = array_key_exists($tx->category, $expenseCategories) ? $tx->category : 'lainnya';
-            $expenseCategories[$cat] += $amt;
-        }
-
-        $grossProfit = $totalRevenue - $totalExpense;
-        $pphFinalEstimate = (int) round(max(0, $totalRevenue) * ($pphRate / 100));
-        $netProfit = $grossProfit - $pphFinalEstimate;
-        $prevNetProfit = $prevIncome - $prevExpenseTotal - (int) round(max(0, $prevIncome) * ($pphRate / 100));
-
-        $accountBalances = $this->finance->computeAccountBalances();
-        $projectVirtualBalances = $accountBalances['project_virtual_balances'];
-        $projects = $this->accessibleFieldProjects();
-
-        $pnlProjects = [];
-        $receivablesByProject = [];
-
-        foreach ($projects as $project) {
-            $metrics = $this->finance->computeProjectMetrics($project, $projectVirtualBalances);
-            $overdueTermsCount = 0;
-            foreach ($project->constructionClientTerms as $term) {
-                if ($term->remainingAmount() > 0 && $term->target_date && $term->target_date->lt($today)) {
-                    $overdueTermsCount++;
-                }
-            }
-
-            $pnlProjects[] = [
-                'id' => $project->id,
-                'code' => $project->resolvedProjectCode(),
-                'name' => $project->name,
-                'client_name' => $project->client_name ?: '-',
-                'status' => $project->status,
-                'progress_percent' => (int) ($project->progress_percent ?? 0),
-                'contract_value' => (int) $metrics['contract_value'],
-                'client_paid' => (int) $metrics['client_paid'],
-                'client_receivable' => (int) $metrics['client_receivable'],
-                'total_expenses' => (int) $metrics['total_expenses'],
-                'unpaid_payables' => (int) $metrics['unpaid_payables'],
-                'est_margin' => (int) $metrics['est_margin'],
-                'margin_pct' => (float) $metrics['est_margin_percent'],
-                'health' => $metrics['health'],
-            ];
-
-            $receivablesByProject[] = [
-                'id' => $project->id,
-                'code' => $project->resolvedProjectCode(),
-                'name' => $project->name,
-                'client_name' => $project->client_name ?: '-',
-                'contract_value' => (int) $metrics['contract_value'],
-                'client_paid' => (int) $metrics['client_paid'],
-                'client_receivable' => (int) $metrics['client_receivable'],
-                'retention_percent' => (float) $metrics['retention_percent'],
-                'retention_amount' => (int) $metrics['retention_amount'],
-                'overdue_terms_count' => $overdueTermsCount,
-                'billing_percent' => (float) $metrics['billing_percent'],
-            ];
-        }
-
-        // Payable Aging (unfiltered snapshot so outstanding debt is always accurate)
-        $unpaidDebtsRaw = ConstructionDebt::query()
-            ->with(['project:id,name,project_code'])
-            ->where('direction', 'payable')
-            ->get()
-            ->filter(fn (ConstructionDebt $d): bool => $d->remainingAmount() > 0);
-
-        $agingBuckets = [
-            'current_0_30' => 0,
-            'days_31_60' => 0,
-            'days_61_90' => 0,
-            'over_90' => 0,
-            'total_unpaid' => 0,
-        ];
-
-        $unpaidPayablesList = [];
-        foreach ($unpaidDebtsRaw->sortBy('due_date') as $debt) {
-            $rem = $debt->remainingAmount();
-            $agingBuckets['total_unpaid'] += $rem;
-            $refDate = $debt->due_date ?: $debt->transaction_date;
-            $ageDays = $refDate ? max(0, (int) $refDate->diffInDays($today, false)) : 0;
-
-            if ($ageDays <= 30) {
-                $agingBuckets['current_0_30'] += $rem;
-            } elseif ($ageDays <= 60) {
-                $agingBuckets['days_31_60'] += $rem;
-            } elseif ($ageDays <= 90) {
-                $agingBuckets['days_61_90'] += $rem;
-            } else {
-                $agingBuckets['over_90'] += $rem;
-            }
-
-            $unpaidPayablesList[] = [
-                'id' => $debt->id,
-                'ref_no' => $debt->ref_no,
-                'project_code' => $debt->project?->resolvedProjectCode() ?? 'CMPNY',
-                'project_name' => $debt->project?->name ?? 'Perusahaan / Kantor',
-                'counterparty_name' => $debt->counterparty_name,
-                'category' => $debt->category,
-                'due_date_formatted' => $debt->due_date?->translatedFormat('d M Y') ?? '-',
-                'is_overdue' => $debt->due_date !== null && $debt->due_date->lt($today),
-                'age_days' => $ageDays,
-                'total_amount' => (int) $debt->total_amount,
-                'remaining_amount' => $rem,
-            ];
-        }
-
-        // Purchases & Equipment in range
-        $purchaseItems = ConstructionPurchaseItem::query()
-            ->whereHas('purchase', function ($q) use ($startStr, $endStr): void {
-                $q->whereDate('purchase_date', '>=', $startStr)
-                    ->whereDate('purchase_date', '<=', $endStr);
-            })
-            ->get();
-
-        $purchasesByCategory = $purchaseItems
-            ->groupBy(fn (ConstructionPurchaseItem $i): string => $i->category ?: 'Lainnya')
-            ->map(fn (Collection $group, string $cat): array => [
-                'category' => $cat,
-                'total' => (int) $group->sum('total_price'),
-                'items_count' => $group->count(),
-            ])
-            ->sortByDesc('total')
-            ->values();
-
-        $purchasesInRange = ConstructionPurchase::query()
-            ->whereDate('purchase_date', '>=', $startStr)
-            ->whereDate('purchase_date', '<=', $endStr)
-            ->get();
-
-        $topSuppliers = $purchasesInRange
-            ->groupBy(fn (ConstructionPurchase $p): string => $p->supplier_name ?: 'Tanpa Supplier')
-            ->map(fn (Collection $group, string $name): array => [
-                'supplier_name' => $name,
-                'total' => (int) $group->sum('total_amount'),
-                'invoices_count' => $group->count(),
-                'credit_count' => $group->where('payment_type', 'credit')->count(),
-            ])
-            ->sortByDesc('total')
-            ->take(10)
-            ->values();
-
-        $equipmentRentals = ConstructionEquipmentRental::query()
-            ->with(['project:id,name,project_code'])
-            ->where(function ($q) use ($startStr, $endStr): void {
-                $q->where('status', 'active')
-                    ->orWhere(function ($sub) use ($startStr, $endStr): void {
-                        $sub->whereDate('start_date', '>=', $startStr)
-                            ->whereDate('start_date', '<=', $endStr);
-                    });
-            })
-            ->orderByDesc('start_date')
-            ->get()
-            ->map(fn (ConstructionEquipmentRental $r): array => [
-                'id' => $r->id,
-                'ref_no' => $r->ref_no,
-                'project_code' => $r->project?->resolvedProjectCode() ?? '-',
-                'project_name' => $r->project?->name ?? '-',
-                'equipment_name' => $r->equipment_name,
-                'vendor_name' => $r->vendor_name ?: '-',
-                'total_cost' => (int) $r->total_cost,
-                'start_date_formatted' => $r->start_date?->translatedFormat('d M Y') ?? '-',
-                'end_date_formatted' => $r->end_date?->translatedFormat('d M Y') ?? '-',
-                'status' => $r->status,
-            ])
-            ->values();
-
-        // Workforce & Subcontracts
-        $payrollsInRange = ConstructionWagePayroll::query()
-            ->with(['project:id,name,project_code'])
-            ->whereDate('payment_date', '>=', $startStr)
-            ->whereDate('payment_date', '<=', $endStr)
-            ->get();
-
-        $payrollByProject = $payrollsInRange
-            ->groupBy('project_id')
-            ->map(function (Collection $group): array {
-                /** @var ConstructionWagePayroll $first */
-                $first = $group->first();
-
-                return [
-                    'project_id' => $first->project_id,
-                    'project_code' => $first->project?->resolvedProjectCode() ?? '-',
-                    'project_name' => $first->project?->name ?? '-',
-                    'runs_count' => $group->count(),
-                    'gross_total' => (int) $group->sum('gross_total'),
-                    'kasbon_deduction_total' => (int) $group->sum('kasbon_deduction_total'),
-                    'net_paid_total' => (int) $group->sum('net_paid_total'),
-                ];
-            })
-            ->sortByDesc('net_paid_total')
-            ->values();
-
-        $openAdvances = ConstructionWorkerAdvance::query()
-            ->with(['project:id,name,project_code', 'worker:id,name,code'])
-            ->get()
-            ->filter(fn (ConstructionWorkerAdvance $a): bool => $a->remainingAmount() > 0)
-            ->map(fn (ConstructionWorkerAdvance $a): array => [
-                'id' => $a->id,
-                'ref_no' => $a->ref_no,
-                'project_code' => $a->project?->resolvedProjectCode() ?? '-',
-                'worker_name' => $a->worker?->name ?? '-',
-                'advance_date_formatted' => $a->advance_date?->translatedFormat('d M Y') ?? '-',
-                'amount' => (int) $a->amount,
-                'repaid_amount' => (int) $a->repaid_amount,
-                'remaining_amount' => $a->remainingAmount(),
-            ])
-            ->values();
-
-        $subcontracts = ConstructionSubcontract::query()
-            ->with(['project:id,name,project_code', 'payments'])
-            ->orderByDesc('id')
-            ->get()
-            ->map(fn (ConstructionSubcontract $s): array => [
-                'id' => $s->id,
-                'ref_no' => $s->ref_no,
-                'project_id' => $s->project_id,
-                'project_code' => $s->project?->resolvedProjectCode() ?? '-',
-                'project_name' => $s->project?->name ?? '-',
-                'vendor_name' => $s->vendor_name,
-                'scope_title' => $s->scope_title,
-                'contract_value' => (int) $s->contract_value,
-                'progress_percent' => (int) $s->progress_percent,
-                'paid_total' => $s->paidAmount(),
-                'remaining_amount' => $s->remainingAmount(),
-                'status' => $s->status,
-            ])
-            ->values();
+        $rawReport = strtolower(trim((string) $request->query('report', '')));
+        $initialReport = $rawReport !== '' ? $this->companyReports->normalizeReportSlug($rawReport) : '';
 
         return Inertia::render('Construction/Reports/Index', [
-            'filters' => [
-                'start_date' => $startStr,
-                'end_date' => $endStr,
-                'pph_rate' => $pphRate,
-            ],
-            'pnlCompany' => [
-                'client_income' => $periodIncome,
-                'other_income' => $otherIncome,
-                'total_revenue' => $totalRevenue,
-                'total_expense' => $totalExpense,
-                'gross_profit' => $grossProfit,
-                'pph_rate' => $pphRate,
-                'pph_final_estimate' => $pphFinalEstimate,
-                'net_profit' => $netProfit,
-                'expense_categories' => collect($expenseCategories)
-                    ->map(fn (int $amount, string $key): array => [
-                        'key' => $key,
-                        'label' => ConstructionTransaction::CATEGORIES[$key] ?? $key,
-                        'amount' => $amount,
-                    ])
-                    ->values(),
-                'previous' => [
-                    'revenue' => $prevIncome,
-                    'expense' => $prevExpenseTotal,
-                    'net_profit' => $prevNetProfit,
-                ],
-            ],
-            'pnlProjects' => $pnlProjects,
-            'cashAndBank' => [
-                'cashflow12m' => $this->finance->computeCashflow12Months(null),
-                'total_cash' => (int) $accountBalances['total_cash'],
-                'bank_cash' => (int) $accountBalances['bank_cash'],
-                'petty_cash' => (int) $accountBalances['petty_cash'],
-                'company_virtual_balance' => (int) $accountBalances['company_virtual_balance'],
-                'accounts' => $accountBalances['accounts'],
-            ],
-            'receivablesAndPayables' => [
-                'receivablesByProject' => $receivablesByProject,
-                'payableAging' => $agingBuckets,
-                'unpaidPayables' => array_slice($unpaidPayablesList, 0, 30),
-            ],
-            'purchasesAndEquipment' => [
-                'total_purchases' => (int) $purchasesInRange->sum('total_amount'),
-                'purchases_count' => $purchasesInRange->count(),
-                'purchasesByCategory' => $purchasesByCategory,
-                'topSuppliers' => $topSuppliers,
-                'equipmentRentals' => $equipmentRentals,
-            ],
-            'workforceAndSubcontracts' => [
-                'payrollByProject' => $payrollByProject,
-                'total_payroll_net' => (int) $payrollsInRange->sum('net_paid_total'),
-                'openAdvances' => $openAdvances,
-                'total_open_advances' => (int) $openAdvances->sum('remaining_amount'),
-                'subcontracts' => $subcontracts,
-            ],
+            ...$payload,
+            'initialReport' => $initialReport,
         ]);
     }
 
     /**
-     * Stream company-wide CSV report export with UTF-8 BOM.
+     * Stream company-wide PDF report export (or inline preview) for any of the 20 report types.
+     */
+    public function exportReportPdf(Request $request): HttpResponse
+    {
+        $this->authorizeWorkspace($request);
+        $filters = $this->parseReportFilters($request);
+        $allProjects = $this->accessibleFieldProjects();
+        $payload = $this->companyReports->buildReportPayload($allProjects, $filters);
+
+        $rawType = (string) $request->query('type', 'ringkasan-bisnis');
+        $table = $this->companyReports->buildExportTable($rawType, $payload);
+
+        $paperRaw = strtolower((string) $request->query('paper', 'a4'));
+        $paper = in_array($paperRaw, ['a4', 'letter', 'legal'], true) ? $paperRaw : 'a4';
+
+        $orientationRaw = strtolower((string) $request->query('orientation', ''));
+        $orientation = in_array($orientationRaw, ['portrait', 'landscape'], true)
+            ? $orientationRaw
+            : $table['default_orientation'];
+
+        $customName = Str::slug((string) $request->query('filename', ''));
+        $filename = ($customName !== '' ? $customName : 'laporan-'.$table['slug'].'-'.$filters['end_date']).'.pdf';
+
+        $selectedProject = $payload['filters']['project_id']
+            ? $allProjects->firstWhere('id', $payload['filters']['project_id'])
+            : null;
+        $projectLabel = $selectedProject
+            ? $selectedProject->resolvedProjectCode().' · '.$selectedProject->name
+            : 'Semua Proyek';
+
+        $office = OfficeSetting::current();
+        $logoDataUri = $this->resolveDataUri($office->company_logo_url ?: '/rim-projects-logo.png');
+        $stampDataUri = $this->resolveBrandAssetDataUri('rim-stamp.png');
+        $signatureDataUri = $this->resolveBrandAssetDataUri('rim-signature.png');
+
+        $periodLabel = $filters['start']->translatedFormat('d M Y').' s/d '.$filters['end']->translatedFormat('d M Y');
+        $generatedDateLong = Carbon::today()->translatedFormat('d F Y');
+
+        $pdf = Pdf::loadView('construction.company-report-pdf', [
+            'table' => $table,
+            'periodLabel' => $periodLabel,
+            'projectLabel' => $projectLabel,
+            'generatedDateLong' => $generatedDateLong,
+            'office' => $office,
+            'logoDataUri' => $logoDataUri,
+            'stampDataUri' => $stampDataUri,
+            'signatureDataUri' => $signatureDataUri,
+        ])
+            ->setPaper($paper, $orientation)
+            ->setOption('isPhpEnabled', true);
+
+        return $request->boolean('inline')
+            ? $pdf->stream($filename)
+            : $pdf->download($filename);
+    }
+
+    /**
+     * Stream company-wide CSV report export with UTF-8 BOM for all 20 report types & legacy aliases.
      */
     public function exportReportCsv(Request $request): StreamedResponse
     {
         $this->authorizeWorkspace($request);
         $filters = $this->parseReportFilters($request);
-        $type = (string) $request->query('type', 'pnl_projects');
-        $allowedTypes = ['pnl_projects', 'aging_payables', 'aging_receivables', 'purchases', 'payroll', 'subcontracts'];
-        if (! in_array($type, $allowedTypes, true)) {
-            $type = 'pnl_projects';
-        }
+        $rawType = (string) $request->query('type', 'pnl_projects');
+        $payload = $this->companyReports->buildReportPayload($this->accessibleFieldProjects(), $filters);
+        $table = $this->companyReports->buildExportTable($rawType, $payload);
 
-        $filename = "laporan-konstruksi-{$type}-{$filters['start_date']}-sd-{$filters['end_date']}.csv";
+        $customName = Str::slug((string) $request->query('filename', ''));
+        $filename = ($customName !== '' ? $customName : "laporan-konstruksi-{$table['slug']}-{$filters['start_date']}-sd-{$filters['end_date']}").'.csv';
 
-        return response()->streamDownload(function () use ($type, $filters): void {
+        return response()->streamDownload(function () use ($table): void {
             $out = fopen('php://output', 'w');
             if ($out === false) {
                 return;
             }
             fwrite($out, "\xEF\xBB\xBF");
 
-            $accountBalances = $this->finance->computeAccountBalances();
-            $projectVirtualBalances = $accountBalances['project_virtual_balances'];
-
-            if ($type === 'pnl_projects') {
-                fputcsv($out, ['Kode Proyek', 'Nama Proyek', 'Klien', 'Status', 'Progres (%)', 'Nilai Kontrak', 'Termin Masuk', 'Piutang Klien', 'Biaya Terealisasi', 'Hutang Belum Lunas', 'Est. Margin', 'Margin (%)']);
-                foreach ($this->accessibleFieldProjects() as $project) {
-                    $m = $this->finance->computeProjectMetrics($project, $projectVirtualBalances);
-                    fputcsv($out, [
-                        $project->resolvedProjectCode(),
-                        $project->name,
-                        $project->client_name ?: '-',
-                        $project->status,
-                        (int) ($project->progress_percent ?? 0),
-                        (int) $m['contract_value'],
-                        (int) $m['client_paid'],
-                        (int) $m['client_receivable'],
-                        (int) $m['total_expenses'],
-                        (int) $m['unpaid_payables'],
-                        (int) $m['est_margin'],
-                        (float) $m['est_margin_percent'],
-                    ]);
-                }
-            } elseif ($type === 'aging_payables') {
-                $today = Carbon::today();
-                fputcsv($out, ['No Ref', 'Proyek', 'Supplier / Pihak', 'Kategori', 'Jatuh Tempo', 'Umur (Hari)', 'Total Hutang', 'Sisa Belum Lunas']);
-                $debts = ConstructionDebt::query()->with('project:id,name,project_code')->where('direction', 'payable')->orderBy('due_date')->get();
-                foreach ($debts as $d) {
-                    $rem = $d->remainingAmount();
-                    if ($rem <= 0) {
-                        continue;
-                    }
-                    $refDate = $d->due_date ?: $d->transaction_date;
-                    $ageDays = $refDate ? max(0, (int) $refDate->diffInDays($today, false)) : 0;
-                    fputcsv($out, [
-                        $d->ref_no,
-                        $d->project ? $d->project->resolvedProjectCode().' - '.$d->project->name : 'Perusahaan / Kantor',
-                        $d->counterparty_name,
-                        $d->category,
-                        $d->due_date?->format('Y-m-d') ?? '-',
-                        $ageDays,
-                        (int) $d->total_amount,
-                        $rem,
-                    ]);
-                }
-            } elseif ($type === 'aging_receivables') {
-                fputcsv($out, ['Kode Proyek', 'Nama Proyek', 'Klien', 'Nilai Kontrak', 'Termin Masuk', 'Piutang Klien', 'Retensi (%)', 'Nominal Retensi']);
-                foreach ($this->accessibleFieldProjects() as $project) {
-                    $m = $this->finance->computeProjectMetrics($project, $projectVirtualBalances);
-                    fputcsv($out, [
-                        $project->resolvedProjectCode(),
-                        $project->name,
-                        $project->client_name ?: '-',
-                        (int) $m['contract_value'],
-                        (int) $m['client_paid'],
-                        (int) $m['client_receivable'],
-                        (float) $m['retention_percent'],
-                        (int) $m['retention_amount'],
-                    ]);
-                }
-            } elseif ($type === 'purchases') {
-                fputcsv($out, ['No Ref', 'Tanggal', 'Proyek', 'Supplier', 'No Nota', 'Metode', 'Total']);
-                $purchases = ConstructionPurchase::query()
-                    ->with('project:id,name,project_code')
-                    ->whereDate('purchase_date', '>=', $filters['start_date'])
-                    ->whereDate('purchase_date', '<=', $filters['end_date'])
-                    ->orderByDesc('purchase_date')
-                    ->get();
-                foreach ($purchases as $p) {
-                    fputcsv($out, [
-                        $p->ref_no,
-                        $p->purchase_date?->format('Y-m-d') ?? '-',
-                        $p->project ? $p->project->resolvedProjectCode().' - '.$p->project->name : 'Perusahaan / Kantor',
-                        $p->supplier_name ?: '-',
-                        $p->invoice_number ?: '-',
-                        $p->payment_type,
-                        (int) $p->total_amount,
-                    ]);
-                }
-            } elseif ($type === 'payroll') {
-                fputcsv($out, ['No Ref', 'Tanggal Bayar', 'Proyek', 'Periode', 'Total Bruto', 'Potongan Kasbon', 'Total Netto Dibayar']);
-                $payrolls = ConstructionWagePayroll::query()
-                    ->with('project:id,name,project_code')
-                    ->whereDate('payment_date', '>=', $filters['start_date'])
-                    ->whereDate('payment_date', '<=', $filters['end_date'])
-                    ->orderByDesc('payment_date')
-                    ->get();
-                foreach ($payrolls as $p) {
-                    fputcsv($out, [
-                        $p->ref_no,
-                        $p->payment_date?->format('Y-m-d') ?? '-',
-                        $p->project ? $p->project->resolvedProjectCode().' - '.$p->project->name : '-',
-                        ($p->period_start?->format('Y-m-d') ?? '-').' s/d '.($p->period_end?->format('Y-m-d') ?? '-'),
-                        (int) $p->gross_total,
-                        (int) $p->kasbon_deduction_total,
-                        (int) $p->net_paid_total,
-                    ]);
-                }
-            } elseif ($type === 'subcontracts') {
-                fputcsv($out, ['No SPK', 'Proyek', 'Subkontraktor', 'Lingkup Pekerjaan', 'Nilai Kontrak', 'Progres (%)', 'Sudah Dibayar', 'Sisa', 'Status']);
-                $subs = ConstructionSubcontract::query()->with(['project:id,name,project_code', 'payments'])->get();
-                foreach ($subs as $s) {
-                    fputcsv($out, [
-                        $s->ref_no,
-                        $s->project ? $s->project->resolvedProjectCode().' - '.$s->project->name : '-',
-                        $s->vendor_name,
-                        $s->scope_title,
-                        (int) $s->contract_value,
-                        (int) $s->progress_percent,
-                        $s->paidAmount(),
-                        $s->remainingAmount(),
-                        $s->status,
-                    ]);
-                }
+            fputcsv($out, $table['csv_headers']);
+            foreach ($table['csv_rows'] as $row) {
+                fputcsv($out, $row);
             }
 
             fclose($out);

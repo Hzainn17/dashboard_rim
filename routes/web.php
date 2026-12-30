@@ -158,6 +158,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/kantor/migrasi-data', [ConstructionGlobalController::class, 'officeMigration'])->name('office.migration');
         Route::post('/kantor/migrasi-data', [ConstructionGlobalController::class, 'storeOfficeMigration'])->name('office.migration.store');
         Route::get('/laporan', [ConstructionGlobalController::class, 'reports'])->name('reports.index');
+        Route::get('/laporan/pdf', [ConstructionGlobalController::class, 'exportReportPdf'])->name('reports.pdf');
         Route::get('/laporan/csv', [ConstructionGlobalController::class, 'exportReportCsv'])->name('reports.csv');
         Route::post('/master-data/seed-defaults', [ConstructionController::class, 'seedDefaults'])->name('master-data.seed');
         Route::post('/master-data/accounts', [ConstructionController::class, 'storeAccount'])->name('accounts.store');

@@ -199,14 +199,50 @@ class ConstructionGlobalModulesTest extends TestCase
             );
 
         $this->actingAs($admin)
-            ->get(route('construction.reports.index'))
+            ->get(route('construction.reports.index', ['report' => 'neraca']))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Construction/Reports/Index')
+                ->where('initialReport', 'neraca')
                 ->where('receivablesAndPayables.payableAging.total_unpaid', 12500000)
                 ->has('pnlProjects', 1)
                 ->where('pnlProjects.0.name', 'Villa Dago Atas')
+                ->has('projects', 1)
+                ->has('balanceSheet.assets.total_assets')
+                ->has('receivablesAndPayables.receivableAging.items')
+                ->has('receivablesAndPayables.retentions.client_retentions')
+                ->has('purchasesAndEquipment.stockSummary.stocks')
+                ->has('workforceAndSubcontracts.attendanceSummary.by_worker')
+                ->has('cashAndBank.transactions')
             );
+    }
+
+    public function test_company_reports_pdf_and_new_csv_slugs_work(): void
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $data = $this->seedSampleData($admin);
+
+        foreach (['ringkasan-bisnis', 'neraca', 'aging-piutang', 'stok-opname'] as $slug) {
+            $pdfResponse = $this->actingAs($admin)
+                ->get(route('construction.reports.pdf', [
+                    'type' => $slug,
+                    'inline' => 1,
+                    'project_id' => $data['project']->id,
+                ]));
+
+            $pdfResponse->assertOk();
+            $this->assertStringContainsString('application/pdf', (string) $pdfResponse->headers->get('content-type'));
+            $this->assertStringContainsString('inline', (string) $pdfResponse->headers->get('content-disposition'));
+        }
+
+        foreach (['neraca', 'stok-opname', 'laporan-absensi'] as $slug) {
+            $csvResponse = $this->actingAs($admin)
+                ->get(route('construction.reports.csv', ['type' => $slug]));
+
+            $csvResponse->assertOk();
+            $this->assertStringContainsString('text/csv', (string) $csvResponse->headers->get('content-type'));
+            $this->assertNotEmpty($csvResponse->streamedContent());
+        }
     }
 
     public function test_company_reports_csv_export_streams_valid_csv(): void
@@ -508,6 +544,7 @@ class ConstructionGlobalModulesTest extends TestCase
         $this->actingAs($fieldWorker)->get(route('construction.office.attendance'))->assertForbidden();
         $this->actingAs($fieldWorker)->get(route('construction.office.workforce'))->assertForbidden();
         $this->actingAs($fieldWorker)->get(route('construction.reports.index'))->assertForbidden();
+        $this->actingAs($fieldWorker)->get(route('construction.reports.pdf'))->assertForbidden();
         $this->actingAs($fieldWorker)->get(route('construction.reports.csv'))->assertForbidden();
     }
 }
